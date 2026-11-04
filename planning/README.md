@@ -11,7 +11,7 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 | 3 | [Local architecture](./03-local-architecture.md) | Three services + Aspire, Dev vs Production-style modes, auth, APIs, data model, UI layout |
 | 4 | [Workflow (BPMN)](./04-workflow-bpmn.md) | BPMN-style diagrams + every case scenario (happy path, conflicts, OCR, missing data, failures, human review) |
 | 5 | [AWS architecture](./05-aws-architecture.md) | How to run everything natively on AWS with **Amazon Bedrock as the only AI provider** |
-| 6 | [Telemetry page](./06-telemetry.md) | Metrics page (documents, data quality, Copilot token/AI-credit cost, cost per document, time to done): definitions + implementation phases |
+| 6 | [Telemetry page](./06-telemetry.md) | Metrics page (documents, data quality, Copilot token/AI-credit cost, cost per document, time to done): definitions + implementation phases. **Implemented** (§5) |
 | 7 | [Laya as the classifier](./07-laya-pipeline.md) | Laya becomes the classifier (Llama keeps extraction); probe results that ruled out Laya for field extraction |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
@@ -19,6 +19,7 @@ Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io 
 - [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio)
 - [diagrams/workflow-run-bpmn.drawio](./diagrams/workflow-run-bpmn.drawio): run-level orchestration (operator → frontend → backend → worker → human)
 - [diagrams/workflow-document-bpmn.drawio](./diagrams/workflow-document-bpmn.drawio): per-document subprocess (parse → Llama → validation → Copilot → routing)
+- [diagrams/document-journey.drawio](./diagrams/document-journey.drawio): **document journey**, the path of one notice from upload to decision across frontend, backend, worker, models and storage, with the technology used at each step
 - [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio)
 
 ## Stack at a glance

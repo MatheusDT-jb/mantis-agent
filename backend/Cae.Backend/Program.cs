@@ -13,6 +13,7 @@ builder.AddServiceDefaults();
 builder.Services.Configure<CaeOptions>(builder.Configuration.GetSection("Cae"));
 builder.Services.Configure<BlobOptions>(builder.Configuration.GetSection("Blob"));
 builder.Services.Configure<GitHubOptions>(builder.Configuration.GetSection("GitHub"));
+builder.Services.Configure<TelemetryOptions>(builder.Configuration.GetSection("Telemetry"));
 var cae = builder.Configuration.GetSection("Cae").Get<CaeOptions>() ?? new CaeOptions();
 var dataDir = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, cae.DataDirectory));
 Directory.CreateDirectory(dataDir);
@@ -71,6 +72,7 @@ using (var scope = app.Services.CreateScope())
     if (args.Contains("--migrate-only")) return;
 }
 await Seeder.SeedAsync(app.Services);
+await TelemetryBackfill.RunAsync(app.Services);
 
 app.UseExceptionHandler();
 app.UseAuthentication();
@@ -98,6 +100,7 @@ app.MapAuth();
 app.MapDocuments();
 app.MapGolden();
 app.MapRuns();
+app.MapTelemetry();
 app.MapInternal();
 app.MapHub<RunHub>("/hubs/runs");
 

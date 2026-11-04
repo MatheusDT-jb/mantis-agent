@@ -204,3 +204,94 @@ export interface Proposal {
   new_value: string
   justification: string
 }
+
+// ---------------------------------------------------------------- telemetry (planning/06-telemetry.md)
+export interface TelemetryStat { count: number; avgMs: number | null; p50Ms: number | null; p90Ms: number | null }
+
+export interface UsageTotals {
+  key: string
+  provider?: string | null
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  premiumRequests: number
+  aiCredits: number
+  estUsd: number
+  durationMs: number
+}
+
+export interface TelemetrySummary {
+  documents: {
+    total: number
+    processed: number
+    done: number
+    inReview: number
+    investigated: number
+    byDecision: Record<string, number>
+    byReviewState: Record<string, number>
+    byEventType: Record<string, number>
+  }
+  quality: {
+    fieldsTotal: number
+    confident: number
+    uncertain: number
+    humanCorrected: number
+    humanConfirmed: number
+    confidentPct: number | null
+    uncertainPct: number | null
+    correctedPct: number | null
+  }
+  timing: {
+    processing: TelemetryStat
+    timeToDone: TelemetryStat
+    reviewWait: TelemetryStat
+    byStage: { stage: string; stat: TelemetryStat }[]
+  }
+  usage: {
+    since: string | null
+    total: UsageTotals
+    pipeline: UsageTotals
+    chat: UsageTotals
+    byModel: UsageTotals[]
+    byPurpose: UsageTotals[]
+    byProvider: UsageTotals[]
+  }
+  costPerDocument: {
+    allDocuments: number | null
+    investigatedOnly: number | null
+    aiCreditsPerDocument: number | null
+    processedDocuments: number
+    investigatedDocuments: number
+  }
+  daily: { date: string; documents: number; aiCredits: number; estUsd: number; tokens: number }[]
+  rates: { usdPerAiCredit: number; usdPerPremiumRequest: number }
+}
+
+export interface TelemetryDocument {
+  runId: string
+  runShortId: string
+  runCreatedAt: string
+  documentName: string
+  status: string
+  eventType: string | null
+  decision: string | null
+  reviewState: string | null
+  done: boolean
+  fieldsTotal: number
+  fieldsConfident: number
+  fieldsUncertain: number
+  fieldsCorrected: number
+  llmCalls: number
+  inputTokens: number
+  outputTokens: number
+  premiumRequests: number
+  aiCredits: number
+  estUsd: number
+  investigated: boolean
+  processingMs: number | null
+  timeToDoneMs: number | null
+}
+
+export interface TelemetryRun { id: string; shortId: string; createdAt: string; status: string; documents: number }

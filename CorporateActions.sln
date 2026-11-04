@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cae.Migrations.Postgres", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cae.Migrations.Sqlite", "backend\Cae.Migrations.Sqlite\Cae.Migrations.Sqlite.csproj", "{838B3DA6-29A1-4134-B5BF-4EFE2FA2F6F0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cae.Backend.Tests", "backend\Cae.Backend.Tests\Cae.Backend.Tests.csproj", "{F20618C3-9B03-4F37-AA1B-743D84E14918}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -105,6 +107,18 @@ Global
 		{838B3DA6-29A1-4134-B5BF-4EFE2FA2F6F0}.Release|x64.Build.0 = Release|Any CPU
 		{838B3DA6-29A1-4134-B5BF-4EFE2FA2F6F0}.Release|x86.ActiveCfg = Release|Any CPU
 		{838B3DA6-29A1-4134-B5BF-4EFE2FA2F6F0}.Release|x86.Build.0 = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|x64.Build.0 = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Debug|x86.Build.0 = Debug|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|x64.ActiveCfg = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|x64.Build.0 = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|x86.ActiveCfg = Release|Any CPU
+		{F20618C3-9B03-4F37-AA1B-743D84E14918}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -118,5 +132,6 @@ Global
 		{0BC15DFA-7079-492A-A50F-A2CEED6D7A5F} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
 		{A74D93FC-AA52-4707-8CF7-7D62915CAD9B} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
 		{838B3DA6-29A1-4134-B5BF-4EFE2FA2F6F0} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
+		{F20618C3-9B03-4F37-AA1B-743D84E14918} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
 	EndGlobalSection
 EndGlobal

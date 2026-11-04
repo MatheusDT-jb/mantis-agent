@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import asdict
 from typing import Any, AsyncIterator
 
 from copilot import ToolSet, define_tool
 from copilot import PermissionHandler
 from pydantic import BaseModel, Field
+
+from core.usage import UsageCollector
 
 from .copilot_investigator import CopilotInvestigator
 
@@ -124,6 +127,8 @@ class ChatAgent:
                 queue.put_nowait({"type": "delta", "content": delta})
 
         session.on(on_event)
+        collector = UsageCollector(purpose="chat")
+        session.on(collector.on_event)
         convo = "\n".join(f"{m['role']}: {m['content']}" for m in history[-10:])
         prompt = (f"Conversation so far:\n{convo}\n\n" if convo else "") + f"User: {question}"
 
@@ -135,6 +140,8 @@ class ChatAgent:
             except Exception as e:  # noqa: BLE001
                 queue.put_nowait({"type": "error", "message": f"{type(e).__name__}: {e}"})
             finally:
+                if collector.entries:
+                    queue.put_nowait({"type": "usage", "usage": [asdict(u) for u in collector.entries]})
                 queue.put_nowait(None)
                 try:
                     await session.disconnect()

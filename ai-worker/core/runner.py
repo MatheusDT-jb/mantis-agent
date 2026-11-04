@@ -62,7 +62,7 @@ async def run_batch(inputs: list[Path], out_dir: Path, cfg: RunConfig) -> RunRes
             cfg.emit({"type": "document", "run_id": cfg.run_id, "record_id": rec.record_id,
                       "document": rec.document.file_name, "decision": rec.routing.decision,
                       "priority": rec.routing.priority, "confidence": rec.routing.document_confidence,
-                      "output": result.outputs[-1].name})
+                      "output": result.outputs[-1].name, "at": datetime.now(timezone.utc).isoformat()})
         md, csv_path = write_exceptions(result.records, out_dir, cfg.run_id, cfg.golden.summary)
         result.outputs += [md, csv_path]
         manifest = write_manifest(out_dir, cfg.run_id, files, result.outputs, {

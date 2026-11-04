@@ -279,11 +279,15 @@ public static class RunEndpoints
                     try
                     {
                         var data = JsonNode.Parse(line[5..].Trim());
-                        if (data?["type"]?.GetValue<string>() == "message")
+                        var dtype = data?["type"]?.GetValue<string>();
+                        if (dtype == "message")
                         {
-                            final = data["content"]?.GetValue<string>();
+                            final = data!["content"]?.GetValue<string>();
                             proposals = data["proposals"];
                         }
+                        else if (dtype == "usage" && data!["usage"] is JsonArray calls)
+                            foreach (var call in calls.OfType<JsonObject>())
+                                await runs.AddUsageAsync(id, call, cu.Login, CancellationToken.None);
                     }
                     catch (JsonException) { }
                 }
@@ -295,8 +299,8 @@ public static class RunEndpoints
                     RunId = id, Role = "assistant", Content = final, Author = "copilot",
                     MetaJson = proposals is null ? null : new JsonObject { ["proposals"] = proposals.DeepClone() }.ToJsonString(),
                 });
-                await db.SaveChangesAsync(CancellationToken.None);
             }
+            await db.SaveChangesAsync(CancellationToken.None);
         });
     }
 

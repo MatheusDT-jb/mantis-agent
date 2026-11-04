@@ -20,6 +20,7 @@ from ports.investigator import InvestigationContext, Investigator, NullInvestiga
 
 from . import classify as classify_mod
 from . import extract as extract_mod
+from . import usage as usage_mod
 from .confidence import document_confidence, fuse
 from .extract import build_fields, to_jsonable, typed_value
 from .fields import FIELDS
@@ -70,6 +71,7 @@ class DocState(TypedDict, total=False):
     timings: dict[str, int]
     warnings: list[str]
     llm_meta: dict[str, Any]
+    usage: list[usage_mod.UsageEntry]
 
 
 class DocumentPipeline:
@@ -97,6 +99,13 @@ class DocumentPipeline:
         self.cfg.emit({"type": "step", "run_id": self.cfg.run_id, "record_id": s.get("record_id"),
                        "document": Path(s["path"]).name, "stage": stage, "status": status, "message": message,
                        "at": datetime.now(timezone.utc).isoformat(), **extra})
+
+    def _usage(self, s: DocState, entries: list[usage_mod.UsageEntry]) -> list[usage_mod.UsageEntry]:
+        """Emit one telemetry `usage` event per model call and return the document's accumulated usage."""
+        for e in entries:
+            self.cfg.emit({**e.to_event(document=Path(s["path"]).name, run_id=self.cfg.run_id),
+                           "at": datetime.now(timezone.utc).isoformat()})
+        return [*(s.get("usage") or []), *entries]
 
     async def _timed(self, s: DocState, stage: str, fn):
         if self.cfg.cancelled():
@@ -130,7 +139,9 @@ class DocumentPipeline:
 
     async def _classify(self, s: DocState) -> dict:
         async def run():
-            cls, laya = await asyncio.to_thread(classify_mod.classify, s["doc"])
+            collector = usage_mod.UsageCollector(purpose="classify", provider="local")
+            with usage_mod.collecting(collector):
+                cls, laya = await asyncio.to_thread(classify_mod.classify, s["doc"])
             status = "warning" if cls.conflict or cls.confidence < self.cfg.policy.classification_accept else "success"
             msg = f"{cls.event_type} ({cls.confidence:.2f})" + (f" — title says {cls.declared_type_in_title}" if cls.conflict else "")
             msg += f"; Laya {laya.label} ({laya.probability:.2f})" if laya else "; Laya unavailable (keywords only)"
@@ -140,7 +151,8 @@ class DocumentPipeline:
                 msg += f"; body markers → {cls.event_type}"
             meta = {"laya_ms": laya.duration_ms} if laya else {}
             timings = {"classify_laya": laya.duration_ms} if laya else {}
-            return {"classification": cls, "llm_meta": meta, "timings": timings}, status, msg
+            return ({"classification": cls, "llm_meta": meta, "timings": timings,
+                     "usage": self._usage(s, collector.entries)}, status, msg)
         return await self._timed(s, "classify", run)
 
     async def _extract(self, s: DocState) -> dict:
@@ -149,15 +161,19 @@ class DocumentPipeline:
             if cls.event_type == "NAO_EVENTO":
                 out = build_fields(s["doc"], cls.event_type, None)
                 return {"fields": out.fields}, "skipped", "Not a corporate-action notice: extraction skipped"
-            res = await asyncio.to_thread(extract_mod.run_llm_extraction, s["doc"], cls.event_type, self.cfg.model)
-            refined = await asyncio.to_thread(extract_mod.refine_uncertain, s["doc"], cls.event_type, res, self.cfg.model)
+            collector = usage_mod.UsageCollector(purpose="extract", provider="local")
+            with usage_mod.collecting(collector):
+                res = await asyncio.to_thread(extract_mod.run_llm_extraction, s["doc"], cls.event_type, self.cfg.model)
+                refined = await asyncio.to_thread(extract_mod.refine_uncertain, s["doc"], cls.event_type, res,
+                                                  self.cfg.model)
             out = build_fields(s["doc"], cls.event_type, res)
             for k in refined:
                 out.fields[k].annotations.append(Annotation(
                     author="pipeline", verdict="NOTE",
                     text="Re-asked in a focused single-field pass (first answer was an uncertain null or unparseable)"))
             n = sum(1 for f in out.fields.values() if f.status in ("EXTRACTED", "INFERRED"))
-            return ({"fields": out.fields, "llm_meta": {**s.get("llm_meta", {}), "extract_ms": res.duration_ms}},
+            return ({"fields": out.fields, "llm_meta": {**s.get("llm_meta", {}), "extract_ms": res.duration_ms},
+                     "usage": self._usage(s, collector.entries)},
                     "success", f"{n} fields extracted and grounded" + (f"; re-asked {', '.join(refined)}" if refined else ""))
         return await self._timed(s, "extract", run)
 
@@ -190,7 +206,7 @@ class DocumentPipeline:
             inv = await self.cfg.investigator.investigate(ctx)
             inv.triggered = True
             inv.trigger_reasons = s["triggers"]
-            update: dict[str, Any] = {"investigation": inv}
+            update: dict[str, Any] = {"investigation": inv, "usage": self._usage(s, list(inv.usage))}
             if inv.error:
                 return update, "warning", f"Investigation unavailable: {inv.error}"
             changed = self._merge_verdicts(s, inv)
@@ -305,7 +321,8 @@ class DocumentPipeline:
         audit = Audit(prompt_versions={"classify": classify_mod.PROMPT_VERSION, "laya": laya_client.QUESTION_VERSION,
                                        "extract": extract_mod.PROMPT_VERSION,
                                        "investigate": "investigate.v1"},
-                      timings_ms=s.get("timings", {}), warnings=(doc.warnings if doc else []))
+                      timings_ms=s.get("timings", {}), warnings=(doc.warnings if doc else []),
+                      llm_usage=usage_mod.summarize(s.get("usage") or []))
         if s.get("error"):
             code, msg = s["error"]
             routing = Routing(decision="REJECTED" if code not in ("LLM_UNAVAILABLE", "PIPELINE_ERROR") else "HUMAN_REVIEW",

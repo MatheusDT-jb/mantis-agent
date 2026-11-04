@@ -10,6 +10,7 @@ import CopilotPanel from './components/CopilotPanel'
 import CompletionModal from './components/CompletionModal'
 import ReviewDrawer from './components/ReviewDrawer'
 import RecordModal from './components/RecordModal'
+import TelemetryModal from './components/TelemetryModal'
 import { StatusIcon } from './components/common'
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
   const toggleTheme = useUi((s) => s.toggleTheme)
   const currentRunId = useUi((s) => s.currentRunId)
   const setCompletionRunId = useUi((s) => s.setCompletionRunId)
+  const setTelemetryOpen = useUi((s) => s.setTelemetryOpen)
   const qc = useQueryClient()
 
   useEffect(() => {
@@ -58,6 +60,9 @@ export default function App() {
           </div>
         )}
         <div className="spacer" />
+        <button className="icon-btn" title="Telemetry" onClick={() => setTelemetryOpen(true)}>
+          <i className="codicon codicon-graph" />
+        </button>
         <button className="icon-btn" title="Toggle theme" onClick={toggleTheme}>
           <i className={`codicon codicon-${theme === 'light' ? 'color-mode' : 'lightbulb'}`} />
         </button>
@@ -105,6 +110,7 @@ export default function App() {
       <CompletionModal />
       <ReviewDrawer />
       <RecordModal />
+      <TelemetryModal />
     </div>
   )
 }

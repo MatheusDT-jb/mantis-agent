@@ -16,6 +16,8 @@ from typing import Any
 
 import ollama
 
+from .. import usage
+
 DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "llama3.1:8b")
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 
@@ -83,6 +85,8 @@ def chat_json(system: str, user: str, schema: dict[str, Any], *, model: str = DE
             content = r.message.content or "{}"
             data = json.loads(content)
             res = LLMResult(data=data, raw=content, model=model, duration_ms=int((time.perf_counter() - t0) * 1000))
+            usage.record("ollama", model, input_tokens=int(getattr(r, "prompt_eval_count", 0) or 0),
+                         output_tokens=int(getattr(r, "eval_count", 0) or 0), duration_ms=res.duration_ms)
             if r.logprobs:
                 res.confidences, res.value_tokens = _value_confidences(content, r.logprobs)
             else:

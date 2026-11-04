@@ -110,6 +110,10 @@ public class RunDocument
     public string FileName { get; set; } = "";
     public string Status { get; set; } = "queued";
     public string? Decision { get; set; }
+    /// <summary>First pipeline stage started (telemetry: processing time).</summary>
+    public DateTime? StartedAt { get; set; }
+    /// <summary>Pipeline finished for the document (telemetry: processing time / time to done).</summary>
+    public DateTime? FinishedAt { get; set; }
 }
 
 public class RunStep
@@ -138,6 +142,10 @@ public class Record
     public string? Priority { get; set; }
     public double DocumentConfidence { get; set; }
     public string ReviewState { get; set; } = "none"; // none | pending | approved_by_human | rejected_by_human
+    /// <summary>Applicable fields (NOT_APPLICABLE excluded). Confident/uncertain follow planning/06-telemetry.md §2.</summary>
+    public int FieldsTotal { get; set; }
+    public int FieldsConfident { get; set; }
+    public int FieldsUncertain { get; set; }
     public string PayloadJson { get; set; } = "{}";
     public int Version { get; set; } = 1;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -206,4 +214,26 @@ public class AuditEvent
     public string? EntityType { get; set; }
     public string? EntityId { get; set; }
     public string? DataJson { get; set; }
+}
+
+/// <summary>One LLM call (telemetry). Copilot reports premium requests and AI credits; local models (Ollama, Laya) cost 0.</summary>
+public class AiUsage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? RunId { get; set; }
+    public string? DocumentName { get; set; }
+    public string Purpose { get; set; } = "investigate"; // classify | extract | investigate | chat
+    public string Provider { get; set; } = "copilot";     // copilot | ollama | laya
+    public string? Model { get; set; }
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+    public long CacheReadTokens { get; set; }
+    public long CacheWriteTokens { get; set; }
+    public double PremiumRequests { get; set; }
+    public double NanoAiu { get; set; }
+    public int DurationMs { get; set; }
+    public string? User { get; set; }
+    /// <summary>Worker event id, so retried event batches are not counted twice.</summary>
+    public string? EventId { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
 }

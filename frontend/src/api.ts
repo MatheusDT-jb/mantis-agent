@@ -1,6 +1,6 @@
 import type {
   ChatMessage, CopilotStatus, CorporateActionRecord, DocumentItem, GoldenRecord, GoldenSet, Me, ReviewTask, RunDetail,
-  RunListItem,
+  RunListItem, TelemetryDocument, TelemetryRun, TelemetrySummary,
 } from './types'
 
 export class ApiError extends Error {
@@ -15,15 +15,21 @@ export class ApiError extends Error {
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    headers: {
-      'X-CAE-Client': 'web',
-      ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: {
+        'X-CAE-Client': 'web',
+        ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+    })
+  } catch {
+    // fetch only rejects on network errors (server down, connection refused), never on HTTP status codes
+    throw new ApiError(0, 'Cannot reach the backend. Is the environment running? (scripts\\start.cmd)', undefined)
+  }
   const text = await res.text()
   const data = text ? safeJson(text) : undefined
   if (!res.ok) {
@@ -101,6 +107,26 @@ export const api = {
     request<{ status: string; decision: string; reviewState: string }>('POST', `/api/reviews/${id}/resolve`, { action, justification, corrections }),
   // chat
   chatHistory: (runId: string) => request<ChatMessage[]>('GET', `/api/runs/${runId}/chat`),
+  // telemetry
+  telemetrySummary: (f: TelemetryFilter) => request<TelemetrySummary>('GET', `/api/telemetry/summary${telemetryQuery(f)}`),
+  telemetryDocuments: (f: TelemetryFilter) => request<TelemetryDocument[]>('GET', `/api/telemetry/documents${telemetryQuery(f)}`),
+  telemetryRuns: () => request<TelemetryRun[]>('GET', '/api/telemetry/runs'),
+}
+
+export interface TelemetryFilter { from?: string; to?: string; runId?: string }
+
+/** `from`/`to` are dates (yyyy-mm-dd, inclusive); the API takes an exclusive upper bound. */
+function telemetryQuery(f: TelemetryFilter) {
+  const p = new URLSearchParams()
+  if (f.from) p.set('from', `${f.from}T00:00:00Z`)
+  if (f.to) {
+    const end = new Date(`${f.to}T00:00:00Z`)
+    end.setUTCDate(end.getUTCDate() + 1)
+    p.set('to', end.toISOString())
+  }
+  if (f.runId) p.set('runId', f.runId)
+  const s = p.toString()
+  return s ? `?${s}` : ''
 }
 
 export type ChatStreamEvent =

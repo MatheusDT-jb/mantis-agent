@@ -16,6 +16,7 @@ from typing import Any
 from copilot import CopilotClient, PermissionHandler, ToolSet, define_tool
 
 from core.models import FieldVerdict, Investigation, ToolCall
+from core.usage import UsageCollector
 from ports.investigator import InvestigationContext
 
 from .tools import build_tool_functions
@@ -143,8 +144,11 @@ class CopilotInvestigator:
 
     async def investigate(self, ctx: InvestigationContext, attempts: int = 2) -> Investigation:
         inv = Investigation(triggered=True, trigger_reasons=ctx.triggers, agent=self.name, model=self.model)
+        spent: list = []  # usage of failed attempts is still billed
         for attempt in range(1, attempts + 1):
             inv = await self._investigate_once(ctx)
+            spent.extend(inv.usage)
+            inv.usage = spent
             if not inv.error:
                 return inv
             inv.error = f"{inv.error} (attempt {attempt}/{attempts})"
@@ -168,6 +172,9 @@ class CopilotInvestigator:
                 on_permission_request=PermissionHandler.approve_all,
                 github_token=self.token,
             )
+            collector = UsageCollector(purpose="investigate")
+            session.on(collector.on_event)
+            inv.usage = collector.entries
             try:
                 attachments = []
                 for pno, img in sorted(ctx.doc.page_images.items())[:2]:

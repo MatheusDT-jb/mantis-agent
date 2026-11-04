@@ -24,6 +24,7 @@ uv run uvicorn app.main:app --port 8000   # HTTP API (normally started by Aspire
 | `core/confidence.py`, `core/routing.py` | Confidence fusion and routing decisions (thresholds in `config/policy.yaml`) |
 | `core/pipeline.py`, `core/runner.py` | LangGraph per-document graph and batch runner |
 | `core/report.py`, `core/revalidate.py` | Output writers; revalidation after human corrections |
+| `core/usage.py` | Telemetry: `UsageCollector` (Copilot `assistant.usage` events → tokens, premium requests, AI credits) and context-bound recording of local Ollama/Laya calls at $0; emitted as `usage` events, summarized in `audit.llm_usage` |
 | `agents/` | Copilot investigator, run-scoped chat agent, shared tools |
 | `ports/` | Provider-agnostic interfaces (Copilot locally, Bedrock on AWS) |
 | `app/main.py`, `app/cli.py` | FastAPI service and CLI |

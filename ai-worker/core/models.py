@@ -151,6 +151,8 @@ class Investigation(BaseModel):
     classification_verdict: str | None = None
     summary: str | None = None
     error: str | None = None
+    # Raw per-call usage (core.usage.UsageEntry) — sent as telemetry events, summarized under audit.llm_usage.
+    usage: list[Any] = Field(default_factory=list, exclude=True)
 
 
 class ReviewReason(BaseModel):
@@ -195,6 +197,8 @@ class Audit(BaseModel):
     timings_ms: dict[str, int] = Field(default_factory=dict)
     trace_id: str | None = None
     warnings: list[str] = Field(default_factory=list)
+    # Per (provider, model, purpose): calls, tokens, premium requests, AI credits, duration. Local models cost 0.
+    llm_usage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CorporateActionRecord(BaseModel):

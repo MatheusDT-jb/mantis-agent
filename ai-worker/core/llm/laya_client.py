@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import usage
+
 os.environ.setdefault("USE_TF", "0")  # transformers otherwise probes TensorFlow and can hang on import
 
 log = logging.getLogger(__name__)
@@ -130,7 +132,9 @@ def raw_event_probabilities(text: str) -> tuple[dict[str, float], int] | None:
     except Exception as e:  # noqa: BLE001
         log.warning("Laya prediction failed: %s", e)
         return None
-    return probs, int((time.perf_counter() - t0) * 1000)
+    ms = int((time.perf_counter() - t0) * 1000)
+    usage.record("laya", f"convaiinnovations/laya:{LAYA_MODEL}", duration_ms=ms)
+    return probs, ms
 
 
 def classify_event(text: str) -> LayaVote | None:

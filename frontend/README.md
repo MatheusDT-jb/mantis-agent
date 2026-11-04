@@ -17,3 +17,4 @@ npm.cmd run build      # type-check + production build (served by nginx in Produ
 | `src/components/Dashboard.tsx` | Stage graph, document × stage job matrix, step logs, records |
 | `src/components/Chat.tsx` | Streaming Copilot chat with tool chips and correction proposals |
 | `src/components/ReviewDrawer.tsx`, `RecordModal.tsx`, `CompletionModal.tsx` | Human review, record inspection, downloads |
+| `src/components/TelemetryModal.tsx` | Telemetry page (header **graph** button): KPIs, quality, decisions, stage timing, daily chart, AI usage by model/purpose, per-document table (`/api/telemetry/*`) |

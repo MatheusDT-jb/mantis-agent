@@ -18,6 +18,7 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<Artifact> Artifacts => Set<Artifact>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<AiUsage> AiUsages => Set<AiUsage>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -47,6 +48,13 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
         b.Entity<ChatMessage>().HasIndex(m => new { m.RunId, m.At });
         b.Entity<Artifact>().HasIndex(a => new { a.RunId, a.Name });
         b.Entity<AuditEvent>().HasIndex(a => a.At);
+        b.Entity<AiUsage>().HasIndex(u => u.At);
+        b.Entity<AiUsage>().HasIndex(u => new { u.RunId, u.DocumentName });
+        b.Entity<AiUsage>().HasIndex(u => u.EventId).IsUnique();
+        b.Entity<AiUsage>().Property(u => u.Purpose).HasMaxLength(40);
+        b.Entity<AiUsage>().Property(u => u.Provider).HasMaxLength(40);
+        b.Entity<AiUsage>().Property(u => u.Model).HasMaxLength(200);
+        b.Entity<AiUsage>().Property(u => u.EventId).HasMaxLength(120);
     }
 }
 

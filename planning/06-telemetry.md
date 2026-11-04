@@ -101,3 +101,30 @@ Create migrations for both Postgres and SQLite via [add-migration.ps1](../script
 - Chat cost is shown but excluded from cost per document.
 - Telemetry is global (all users); a per-user filter can come later.
 - Local Llama/Ollama token counts can be added later as `AiUsage` rows with `provider = ollama` at $0. The table is already designed for it.
+
+## 5. Implementation status (implemented)
+
+All five phases are implemented.
+
+| Phase | Where |
+|---|---|
+| 1 · Capture | [core/usage.py](../ai-worker/core/usage.py) `UsageCollector` subscribed to the Copilot sessions in [copilot_investigator.py](../ai-worker/agents/copilot_investigator.py) (failed attempts included, since they are billed) and [chat_agent.py](../ai-worker/agents/chat_agent.py) (`usage` SSE item). The pipeline emits one `usage` event per call and writes `audit.llm_usage` into every record |
+| 2 · Data model | `AiUsage` table, `RunDocument.StartedAt/FinishedAt`, `Record.FieldsTotal/Confident/Uncertain`; migration `AddTelemetry` for SQLite and PostgreSQL; idempotent startup backfill (`TelemetryBackfill`) |
+| 3 · API | `RunService` stores `usage` events, de-duplicated by worker `event_id`; chat proxy stores chat usage; [TelemetryEndpoints.cs](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs): `GET /api/telemetry/summary`, `/documents`, `/runs`; maths in the pure [TelemetryCalculator](../backend/Cae.Backend/Infrastructure/Telemetry.cs) |
+| 4 · Frontend | Header **graph** button → [TelemetryModal.tsx](../frontend/src/components/TelemetryModal.tsx): filters (dates, run), KPI cards, quality, decisions, event types, stage timing, daily chart (inline SVG), usage by model/purpose, per-document tab |
+| 5 · Validation | `ai-worker/tests/test_usage.py` (fake `assistant.usage` events); `backend/Cae.Backend.Tests` (bucket rules, summary maths, events → rows → summary on in-memory SQLite) |
+
+Differences from the plan:
+- **Pricing.** GitHub Copilot moved to usage-based billing on 2026-06-01: premium requests were replaced by **AI credits, 1 credit = US$ 0.01** ([GitHub Docs, Models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)). So `Telemetry:UsdPerAiCredit` defaults to `0.01`. `Telemetry:UsdPerPremiumRequest` (`0.04`) is used only for a call that reports no AI credits.
+- **Local models are already recorded.** Ollama (prompt/eval token counts) and Laya (calls and latency) are stored at $0 with `provider = ollama | laya`. If [07](./07-laya-pipeline.md) removes Ollama, those rows simply stop; nothing else changes.
+
+First real measurement (docs 01 and 07, Copilot `claude-sonnet-5.5`, chat excluded):
+
+| Metric | Value |
+|---|---|
+| Doc 07 investigation | 2 Copilot calls, 20,073 input / 1,765 output tokens (8,660 cached), 4.70 AI credits ≈ US$ 0.047 |
+| Doc 01 | Local models only: Llama ×2 + Laya ×1, $0 |
+| Cost per document | US$ 0.0235 across all documents; US$ 0.047 per investigated document |
+| One chat question | 2 calls, 1.46 credits ≈ US$ 0.015 |
+
+Compare these figures with the GitHub billing page to confirm the rate.

@@ -15,6 +15,8 @@ It reads corporate-action notices (PDF, scans, Office files, e-mails, …) and, 
 7. **Routes**: `AUTO_APPROVED`, `APPROVED_WITH_NOTES`, `HUMAN_REVIEW` (with justification), or `REJECTED`.
 8. **Emits** one JSON per document + `exceptions_report.md/.csv` + `run_manifest.json`.
 
+Diagram of this path, with the technology at each step: [planning/diagrams/document-journey.drawio](./planning/diagrams/document-journey.drawio).
+
 ## Local version
 
 ```
@@ -29,13 +31,13 @@ Browser ──► Frontend (React) ──REST/SignalR──► Backend (.NET) �
 |---|---|---|
 | **Aspire AppHost** | `aspire/AppHost` | One command to start everything. Asks for **Dev** (SQLite, native processes) or **Production-style** (all containers, PostgreSQL). Wires connection strings, health checks, and the dashboard |
 | **Aspire ServiceDefaults** | `aspire/ServiceDefaults` | OpenTelemetry, health endpoints, and resilience defaults for .NET services |
-| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat). Completion pop-up with downloads, and a review drawer |
+| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat). Completion pop-up with downloads, a review drawer, and a **Telemetry** page (header button): documents, confident vs. uncertain data, AI credits/tokens/est. USD, cost per document, processing time and time to done |
 | **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads, golden-record sets, runs, review tasks, artifacts, chat proxy, SignalR live events. **EF Core** with tracked migrations for SQLite and PostgreSQL |
 | **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Llama client, rules engine, Copilot investigator and chat agent, report writers. Also a **CLI** (`cae run`) that works without the UI |
 | **Ollama** | host or container | Runs the open-source **Llama** model locally. JSON-schema-constrained output with token logprobs |
 | **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents |
 | **GitHub Copilot** | external | Investigator + chat via the **Copilot SDK**, with the user's token. Only our custom tools are allowed; built-in shell/file tools are denied |
-| **Database** | `data/app.db` (Dev, initial data) · `data/clean/<timestamp>/app.db` (Dev, no data, recreated each start) / Postgres | Users, credentials, golden sets, documents, runs, steps, records, field results, validations, annotations, review tasks, corrections, chat, audit |
+| **Database** | `data/app.db` (Dev, initial data) · `data/clean/<timestamp>/app.db` (Dev, no data, recreated each start) / Postgres | Users, credentials, golden sets, documents, runs, steps, records, field results, validations, annotations, review tasks, corrections, chat, audit, **AI usage** (one row per LLM call: tokens, AI credits, model, purpose; feeds `/api/telemetry/*`) |
 | **Blob store** | `data/blobs` / SeaweedFS (S3) | Uploaded documents and generated artifacts |
 
 ### Inside the AI worker

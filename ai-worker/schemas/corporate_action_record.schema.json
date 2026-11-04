@@ -93,6 +93,14 @@
           },
           "title": "Warnings",
           "type": "array"
+        },
+        "llm_usage": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Llm Usage",
+          "type": "array"
         }
       },
       "title": "Audit",
@@ -812,6 +820,11 @@
           ],
           "default": null,
           "title": "Error"
+        },
+        "usage": {
+          "items": {},
+          "title": "Usage",
+          "type": "array"
         }
       },
       "title": "Investigation",

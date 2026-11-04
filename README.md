@@ -53,7 +53,7 @@ Copilot investigation needs a GitHub token with Copilot access: set `COPILOT_GIT
 
 If PowerShell says *"running scripts is disabled on this system"*, use `scripts\start.cmd` (works under any execution policy), run `powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1`, or allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-The script checks prerequisites and starts the Aspire AppHost. Open the **Aspire dashboard** link printed in the console; from there open the **frontend** URL (Production-style: http://localhost:8088).
+The script checks prerequisites, **stops any environment of this repo that is already running** (Development processes and Production-style containers; data and Docker volumes are kept), and starts the Aspire AppHost. Open the **Aspire dashboard** link printed in the console; from there open the **frontend** URL (Production-style: http://localhost:8088).
 
 - **Sign in to Copilot** (third column): GitHub **Device Flow** (needs a GitHub OAuth App with Device Flow enabled; set its client id as the Aspire parameter `github-client-id`, or `GitHub:ClientId`) or a **fine-grained PAT** (`github_pat_…`, permission *Copilot Requests*).
 - **Upload documents** (first column, any supported format) and optionally your own **golden records CSV** (second column).
@@ -146,5 +146,6 @@ documents/ golden_records/ enunciado/   Inputs provided by the case
 
 ## 7. Tests
 
-- `ai-worker`: `uv run pytest` (rules, normalizers) and `uv run cae eval` (8-document labeled set).
+- `ai-worker`: `uv run pytest` (rules, normalizers, Laya calibration maths, telemetry usage capture) and `uv run cae eval` (8-document labeled set).
+- Backend: `dotnet test backend/Cae.Backend.Tests` (telemetry: field-quality buckets, cost/timing maths, worker `usage` events → `AiUsages` rows → summary, on in-memory SQLite).
 - Backend/frontend: `dotnet build`, `npm run build` (type-check); end-to-end verified through the UI (upload → run → dashboard → review correction → revalidation → regenerated artifacts).

@@ -6,6 +6,7 @@ Two BPMN-style diagrams (draw.io, with BPMN 2.0 shapes):
 |---|---|
 | [diagrams/workflow-run-bpmn.drawio](./diagrams/workflow-run-bpmn.drawio) | **Run level.** Lanes: Operator · Frontend · Backend · AI Worker · Human Reviewer |
 | [diagrams/workflow-document-bpmn.drawio](./diagrams/workflow-document-bpmn.drawio) | **Per-document subprocess** (multi-instance, one per document). Lanes: Parsing & OCR · Llama (Ollama) · Validation tools · Copilot investigator · Routing & output |
+| [diagrams/document-journey.drawio](./diagrams/document-journey.drawio) | **Document journey** (overview). One notice from upload to decision, with the technology at each step: format detection (filetype), text/OCR (pypdfium2, RapidOCR), type decision (Llama + keywords + Laya), extraction (Llama), grounding (rapidfuzz), validation (golden records + rules), confidence, Copilot investigation, routing, outputs |
 
 Notation: rounded rectangles = tasks (👤 user task, ⚙ service task), diamonds = exclusive gateways, thin circle = start, thick circle = end, circle on a task border = boundary (error) event, dashed arrow = message/data flow. Green labels are *yes/success* branches, red labels are *no/failure* branches.
 

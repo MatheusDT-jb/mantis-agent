@@ -22,6 +22,8 @@ interface UiState {
   toggleTheme: () => void
   policyProfile: string
   setPolicyProfile: (p: string) => void
+  telemetryOpen: boolean
+  setTelemetryOpen: (open: boolean) => void
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -56,4 +58,6 @@ export const useUi = create<UiState>((set) => ({
     }),
   policyProfile: 'case',
   setPolicyProfile: (policyProfile) => set({ policyProfile }),
+  telemetryOpen: false,
+  setTelemetryOpen: (telemetryOpen) => set({ telemetryOpen }),
 }))

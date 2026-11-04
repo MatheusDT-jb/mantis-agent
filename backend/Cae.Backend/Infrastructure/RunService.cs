@@ -29,15 +29,59 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             var type = e["type"]?.GetValue<string>();
             if (type == "step") await ApplyStep(run, e, ct);
             else if (type == "run") await ApplyRunEvent(run, e, ct);
+            else if (type == "usage") { await AddUsageAsync(run.Id, e, null, ct); continue; } // telemetry only, not broadcast
             else if (type == "document")
             {
                 var name = e["document"]?.GetValue<string>();
                 var rd = run.Documents.FirstOrDefault(d => d.FileName == name);
-                if (rd is not null) { rd.Status = "done"; rd.Decision = e["decision"]?.GetValue<string>(); }
+                if (rd is not null)
+                {
+                    rd.Status = "done";
+                    rd.Decision = e["decision"]?.GetValue<string>();
+                    rd.FinishedAt = ParseAt(e) ?? DateTime.UtcNow;
+                    rd.StartedAt ??= run.StartedAt;
+                }
             }
             await Broadcast(run.Id, "runEvent", e);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    private static DateTime? ParseAt(JsonObject e) =>
+        DateTime.TryParse(e["at"]?.GetValue<string>(), out var t) ? t.ToUniversalTime() : null;
+
+    /// <summary>Stores one LLM call (worker `usage` event or chat SSE `usage` item). Idempotent on the worker event id.</summary>
+    public async Task AddUsageAsync(Guid? runId, JsonObject e, string? user, CancellationToken ct)
+    {
+        var eventId = e["event_id"]?.GetValue<string>();
+        if (eventId is not null && (db.AiUsages.Local.Any(u => u.EventId == eventId)
+                                    || await db.AiUsages.AnyAsync(u => u.EventId == eventId, ct)))
+            return;
+        db.AiUsages.Add(new AiUsage
+        {
+            RunId = runId,
+            DocumentName = e["document"]?.GetValue<string>(),
+            Purpose = e["purpose"]?.GetValue<string>() ?? "investigate",
+            Provider = e["provider"]?.GetValue<string>() ?? "copilot",
+            Model = e["model"]?.GetValue<string>(),
+            InputTokens = Num<long>(e["input_tokens"]),
+            OutputTokens = Num<long>(e["output_tokens"]),
+            CacheReadTokens = Num<long>(e["cache_read_tokens"]),
+            CacheWriteTokens = Num<long>(e["cache_write_tokens"]),
+            PremiumRequests = Num<double>(e["premium_requests"]),
+            NanoAiu = Num<double>(e["nano_aiu"]),
+            DurationMs = (int)Num<long>(e["duration_ms"]),
+            User = user,
+            EventId = eventId,
+            At = ParseAt(e) ?? DateTime.UtcNow,
+        });
+    }
+
+    private static T Num<T>(JsonNode? n) where T : struct
+    {
+        if (n is not JsonValue v) return default;
+        if (v.TryGetValue<T>(out var x)) return x;
+        return v.TryGetValue<double>(out var d) ? (T)Convert.ChangeType(d, typeof(T)) : default;
     }
 
     private async Task ApplyStep(Run run, JsonObject e, CancellationToken ct)
@@ -56,13 +100,19 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         var at = DateTime.TryParse(e["at"]?.GetValue<string>(), out var t) ? t.ToUniversalTime() : DateTime.UtcNow;
         var msg = e["message"]?.GetValue<string>();
         step.Log += $"[{at:HH:mm:ss}] {status}{(string.IsNullOrEmpty(msg) ? "" : " — " + msg)}\n";
-        if (status == "running") { step.StartedAt ??= at; if (!Terminal.Contains(step.Status)) step.Status = "running"; return; }
+        var rd = run.Documents.FirstOrDefault(d => d.FileName == docName);
+        if (status == "running")
+        {
+            step.StartedAt ??= at;
+            if (!Terminal.Contains(step.Status)) step.Status = "running";
+            if (rd is not null) rd.StartedAt ??= at;
+            return;
+        }
         if (status == "queued") { if (step.Status == "queued") step.Message = msg; return; }
         step.Status = status;
         step.Message = msg;
         step.FinishedAt = at;
         step.DurationMs = e["duration_ms"]?.GetValue<int>();
-        var rd = run.Documents.FirstOrDefault(d => d.FileName == docName);
         if (rd is not null && rd.Status == "queued") rd.Status = "running";
     }
 
@@ -125,8 +175,28 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         rec.Decision = payload["routing"]?["decision"]?.GetValue<string>() ?? "";
         rec.Priority = payload["routing"]?["priority"]?.GetValue<string>();
         rec.DocumentConfidence = payload["routing"]?["document_confidence"]?.GetValue<double>() ?? 0;
+        (rec.FieldsTotal, rec.FieldsConfident, rec.FieldsUncertain) = CountFields(payload);
         rec.PayloadJson = payload.ToJsonString();
         rec.UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Field-level quality buckets (planning/06-telemetry.md §2). NOT_APPLICABLE fields are excluded.</summary>
+    public static (int Total, int Confident, int Uncertain) CountFields(JsonObject payload)
+    {
+        int total = 0, confident = 0, uncertain = 0;
+        if (payload["fields"] is not JsonObject fields) return (0, 0, 0);
+        foreach (var (_, node) in fields)
+        {
+            if (node is not JsonObject f) continue;
+            var status = f["status"]?.GetValue<string>() ?? "MISSING";
+            if (status == "NOT_APPLICABLE") continue;
+            total++;
+            var needsReview = f["needs_review"]?.GetValue<bool>() ?? false;
+            var required = f["required"]?.GetValue<bool>() ?? false;
+            if (needsReview || (required && status is "MISSING" or "ILLEGIBLE")) uncertain++;
+            else if (status is "EXTRACTED" or "INFERRED") confident++;
+        }
+        return (total, confident, uncertain);
     }
 
     public async Task<Artifact> SaveArtifactAsync(Guid runId, string name, byte[] bytes, CancellationToken ct)
