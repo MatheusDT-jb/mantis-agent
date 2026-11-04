@@ -18,11 +18,15 @@ Architecture overview: [ARCHITECTURE.md](./ARCHITECTURE.md) · Planning pack (ph
 
 ### Prerequisites
 
+`scripts\start.ps1` (Windows) and `scripts/start.sh` (Linux / macOS / WSL) check all of these for the chosen mode and offer to install/start whatever is missing; Ollama and the model are only needed for Development with local models. You can also install them by hand:
+
 | Tool | Install (Windows) |
 |---|---|
 | .NET 10 SDK | `winget install Microsoft.DotNet.SDK.10` |
+| Aspire CLI (same version as `Aspire.AppHost.Sdk`; the AppHost runs DCP and the dashboard from it) | `dotnet tool install -g Aspire.Cli --version 13.6.4` |
 | uv + Python 3.12 | `winget install astral-sh.uv` → `uv python install 3.12` |
-| Node.js 22 | `winget install OpenJS.NodeJS.LTS` |
+| Node.js 22 (≥ 22.12) | `winget install OpenJS.NodeJS.LTS` |
+| Visual C++ runtime (torch / onnxruntime) | `winget install Microsoft.VCRedist.2015+.x64` |
 | Ollama + model | `winget install Ollama.Ollama` → `ollama pull llama3.1:8b` |
 | Docker Desktop (WSL2) | only for Production-style mode |
 
@@ -42,9 +46,19 @@ Copilot investigation needs a GitHub token with Copilot access: set `COPILOT_GIT
 ### Run the full application
 
 ```powershell
-.\scripts\start.ps1          # asks: [1] Development  [2] Production-style; for Development, then: [1] No data  [2] Initial data
-.\scripts\start.ps1 -Mode Dev -Data Clean     # same, without prompts (scripts\start.cmd Dev Clean)
+.\scripts\start.ps1          # asks: [1] Development  [2] Production-style; for Development, then the AI models and the data
+.\scripts\start.ps1 -Mode Dev -Data Clean -Models Local     # same, without prompts (scripts\start.cmd Dev Clean Local)
 ```
+
+```bash
+./scripts/start.sh                         # Linux / macOS / WSL: same prompts and checks
+./scripts/start.sh Dev Initial Copilot --yes
+```
+
+| Development models | What you get |
+|---|---|
+| **Local models + Copilot** (`Local`) | Llama via Ollama extracts and Laya classifies on this machine; Copilot investigates uncertain items and powers the chat. Needs Ollama + the model |
+| **Copilot only** (`Copilot`) | No local models: nothing to install, download or run locally (Ollama and the Laya download are skipped), for machines that cannot run them. Needs a Copilot sign-in and network access to the Copilot API. *The start scripts already ask for it and pass `--models Copilot` to the AppHost; the AppHost/worker do not use it yet* |
 
 | Development data | What you get |
 |---|---|
@@ -53,7 +67,16 @@ Copilot investigation needs a GitHub token with Copilot access: set `COPILOT_GIT
 
 If PowerShell says *"running scripts is disabled on this system"*, use `scripts\start.cmd` (works under any execution policy), run `powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1`, or allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-The script checks prerequisites, **stops any environment of this repo that is already running** (Development processes and Production-style containers; data and Docker volumes are kept), and starts the Aspire AppHost. Open the **Aspire dashboard** link printed in the console; from there open the **frontend** URL (Production-style: http://localhost:8088).
+The script checks prerequisites (offering to install or start what is missing), checks the toolchain for updates (.NET SDK, Aspire CLI, uv, Python, Node.js, Ollama + model, Docker Desktop) and offers to apply them, **stops any environment of this repo that is already running** (Development processes and Production-style containers; data and Docker volumes are kept), sets up the project in Development (dotnet local tools, `uv sync`, `npm install`, and a one-time download of the RapidOCR models, the Laya model and the Copilot runtime), and starts the Aspire AppHost. Open the **Aspire dashboard** link printed in the console; from there open the **frontend** URL (Production-style: http://localhost:8088).
+
+| Switch (`start.ps1` / `start.sh`) | Effect |
+|---|---|
+| `-Yes` / `--yes` | Answer yes to every install/start/update prompt (unattended setup) |
+| `-SkipUpdates` / `--skip-updates` | Skip the toolchain update check (offline or faster start) |
+| `-CheckUpdates` / `--check-updates` | Also report outdated project packages (Aspire, NuGet, dotnet-ef, Python, npm); report only, nothing is changed |
+| `-SetupOnly` / `--setup-only` | Check and set up the environment, then exit without stopping or starting anything |
+
+On Linux/macOS `start.sh` installs per user where possible (.NET via `dotnet-install.sh` into `~/.dotnet`, uv, and the official Node.js 22 build into `~/.local`) and uses the package manager with `sudo` for system pieces (ICU and the OCR libraries libGL/GLib, Ollama, Docker Engine). On WSL it ignores the Windows programs on PATH and refuses to set up a checkout shared with Windows (e.g. `/mnt/c/...`), because that would replace the Windows `.venv`/`node_modules`: clone the repo into the Linux filesystem instead.
 
 - **Sign in to Copilot** (third column): GitHub **Device Flow** (needs a GitHub OAuth App with Device Flow enabled; set its client id as the Aspire parameter `github-client-id`, or `GitHub:ClientId`) or a **fine-grained PAT** (`github_pat_…`, permission *Copilot Requests*).
 - **Upload documents** (first column, any supported format) and optionally your own **golden records CSV** (second column).
@@ -138,7 +161,7 @@ ai-worker/   Python 3.12 · FastAPI · LangGraph · Ollama client · Copilot SDK
 backend/     .NET 10 API (Minimal APIs, SignalR, EF Core) + migrations (SQLite, PostgreSQL)
 frontend/    React + TypeScript (Vite) — 3-column VS Code-like workspace
 aspire/      Aspire AppHost (Dev / Production-style) + ServiceDefaults
-scripts/     start.ps1 / start.sh / start.cmd (mode + data prompts, prerequisite checks), add-migration.ps1
+scripts/     start.ps1 / start.sh / start.cmd (mode + models + data prompts, prerequisite checks with install/setup, update checks), add-migration.ps1
 output/      Case deliverable: record JSONs, exceptions report, run manifest
 planning/    Plan, domain spec, local + AWS architecture, BPMN diagrams
 documents/ golden_records/ enunciado/   Inputs provided by the case
