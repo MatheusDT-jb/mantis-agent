@@ -37,7 +37,7 @@ from .policy import Policy
 from .routing import decide, investigation_triggers
 from .rules.engine import RuleContext, run_all
 
-PIPELINE_VERSION = "1.0.0"
+PIPELINE_VERSION = "1.1.0"
 STAGES = ["parse", "classify", "extract", "validate", "investigate", "route"]
 
 Emit = Callable[[dict[str, Any]], None]
@@ -130,11 +130,15 @@ class DocumentPipeline:
 
     async def _classify(self, s: DocState) -> dict:
         async def run():
-            cls, res, laya = await asyncio.to_thread(classify_mod.classify, s["doc"], self.cfg.model)
+            cls, laya = await asyncio.to_thread(classify_mod.classify, s["doc"])
             status = "warning" if cls.conflict or cls.confidence < self.cfg.policy.classification_accept else "success"
             msg = f"{cls.event_type} ({cls.confidence:.2f})" + (f" — title says {cls.declared_type_in_title}" if cls.conflict else "")
-            msg += f"; Laya {laya.label} ({laya.probability:.2f})" if laya else "; Laya unavailable"
-            meta = {"classify_ms": res.duration_ms, **({"laya_ms": laya.duration_ms} if laya else {})}
+            msg += f"; Laya {laya.label} ({laya.probability:.2f})" if laya else "; Laya unavailable (keywords only)"
+            if cls.keyword_label and cls.keyword_label != cls.event_type:
+                msg += f"; keywords {cls.keyword_label}"
+            elif laya and laya.label != cls.event_type:
+                msg += f"; body markers → {cls.event_type}"
+            meta = {"laya_ms": laya.duration_ms} if laya else {}
             timings = {"classify_laya": laya.duration_ms} if laya else {}
             return {"classification": cls, "llm_meta": meta, "timings": timings}, status, msg
         return await self._timed(s, "classify", run)
@@ -292,9 +296,9 @@ class DocumentPipeline:
             info = DocumentInfo(file_name=path.name, sha256=sha256_of(path), mime_type=mime, size_bytes=path.stat().st_size)
         run = RunInfo(run_id=cfg.run_id, processed_at=datetime.now(timezone.utc).isoformat(), pipeline_version=PIPELINE_VERSION,
                       policy_profile=cfg.policy.profile,
-                      models={"extractor": f"{cfg.model}@ollama",
-                              "decision": f"convaiinnovations/laya:{laya_client.LAYA_MODEL}" if laya_client.ENABLED
-                              else "disabled",
+                      models={"classifier": f"convaiinnovations/laya:{laya_client.LAYA_MODEL}" if laya_client.ENABLED
+                              else "keywords-only (Laya disabled)",
+                              "extractor": f"{cfg.model}@ollama",
                               "investigator": f"{cfg.investigator.name}:"
                               f"{getattr(cfg.investigator, 'model', None) or 'default'}"},
                       golden_records=cfg.golden.summary)

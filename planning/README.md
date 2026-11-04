@@ -12,7 +12,7 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 | 4 | [Workflow (BPMN)](./04-workflow-bpmn.md) | BPMN-style diagrams + every case scenario (happy path, conflicts, OCR, missing data, failures, human review) |
 | 5 | [AWS architecture](./05-aws-architecture.md) | How to run everything natively on AWS with **Amazon Bedrock as the only AI provider** |
 | 6 | [Telemetry page](./06-telemetry.md) | Metrics page (documents, data quality, Copilot token/AI-credit cost, cost per document, time to done): definitions + implementation phases |
-| 7 | [Laya-first pipeline](./07-laya-pipeline.md) | Remove Ollama: Laya classifies and selects regex candidates for field extraction; Copilot decides on uncertain items |
+| 7 | [Laya as the classifier](./07-laya-pipeline.md) | Laya becomes the classifier (Llama keeps extraction); probe results that ruled out Laya for field extraction |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
 
@@ -30,7 +30,7 @@ Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io 
 | Backend | **ASP.NET Core (.NET 10)** Minimal APIs + SignalR + **EF Core** (migrations tracked in git) |
 | Database | **SQLite** (Dev mode) / **PostgreSQL** container (Production-style mode) |
 | AI worker | **Python 3.12**, FastAPI, **LangGraph/LangChain**, **GitHub Copilot SDK** (`github-copilot-sdk`) |
-| Local open-source model | **Llama via Ollama**: extraction (+ classification) with **token logprobs** → per-field confidence; **Laya** (open-source decision model) as a calibrated, non-generative event-type voter |
+| Local open-source models | **Laya** (open-source decision model, calibrated, non-generative) **classifies** the event type; **Llama via Ollama** **extracts** fields with **token logprobs** → per-field confidence |
 | Investigator / chat | **GitHub Copilot** (via Copilot SDK) with custom validation tools; Copilot built-in shell/file tools are disabled |
 | Document parsing | Format registry: fast native parsers first, **Docling** (+ RapidOCR) for layout/scans |
 | Auth | **GitHub OAuth Device Flow** (primary) + **Personal Access Token** (fallback) |

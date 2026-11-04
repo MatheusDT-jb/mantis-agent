@@ -72,7 +72,7 @@ gantt
 - [ ] Text-layer detection → OCR fallback (sample 07). Deskew + denoise before OCR. Record OCR confidence per word.
 - [ ] **Ollama client**: `/api/chat` with `format=<JSON schema>`, `temperature=0`, `logprobs=true`, `top_logprobs=5`, fixed `seed`.
 - [ ] **Token ↔ JSON value alignment**: rebuild the generated string from tokens, parse JSON while tracking character offsets of each value, and map tokens to values to compute `c_llm`, `min_token_p`, and the weakest-token alternative.
-- [ ] **Classifier**: (a) Llama enum classification (distribution from top logprobs) + (b) deterministic keyword classifier (JCP markers, *inplit*, *bonificação*, …) → agreement score + (c) **Laya** decision model (calibrated probability, fused by geometric mean); detect title vs. body conflict; detect multi-event notices.
+- [ ] **Classifier**: (a) **Laya** decision model picks the label (calibrated probability) + (b) deterministic keyword classifier (JCP markers, *inplit*, *bonificação*, …) as cross-check; strong markers set the label when Laya is unsure; detect title vs. body conflict; detect multi-event notices. (Superseded the original Llama enum classifier: see [07](./07-laya-pipeline.md).)
 - [ ] **Type-specific extraction prompts** (versioned in `prompts/`), few-shot with *non-sample* examples to avoid leakage.
 - [ ] **Grounding**: locate every value in the source (exact → normalized → fuzzy), map it to bbox. Without evidence the value can't be `EXTRACTED`.
 - [ ] Number/date normalization: pt-BR (`0,4275000000` → `Decimal("0.4275")`; `12 de junho de 2026` → `2026-06-12`). Use `Decimal` everywhere, never `float`.

@@ -1,83 +1,54 @@
-# 07 — Laya-first pipeline (no Ollama)
+# 07 — Laya as the classifier
 
-Replace the local Llama/Ollama model with a pipeline built on deterministic candidates, **Laya** and **Copilot**:
+**Status: implemented** (branch `feature/laya-pipeline`).
 
-`parse (text layer / RapidOCR) → classify (Laya) → extract (regex candidates + Laya picks) → validate (rules + golden record) → decide (Copilot, when uncertain) → route`
+`parse (text layer / RapidOCR) → classify (Laya + keyword guard) → extract (Llama via Ollama) → validate (rules + golden record) → investigate (Copilot, when uncertain) → route`
 
-**Decision:** the trade-off below is accepted. Llama handled unusual wording for free. Without it, anything the regex candidates miss goes to Copilot (paid) or human review.
+## 1. What changed
 
-## 1. The gap to close
-
-| Job | Done today by | Without Ollama |
+| Job | Before | Now |
 |---|---|---|
-| Reading text | PDF text layer; **RapidOCR** for scans | No change |
-| Classification | Llama proposes; keywords can override; Laya only adjusts the confidence | **Laya decides**; keywords become a cross-check |
-| **Field extraction** (dates, amounts, ISIN…) | **Llama** ([extract.py](../ai-worker/core/extract.py)) | **Needs a replacement.** RapidOCR gives text, not field values |
-| Field confidence | Llama token probabilities × evidence × OCR ([confidence.py](../ai-worker/core/confidence.py)) | Laya's calibrated probability replaces the Llama part |
+| Reading text | PDF text layer; **RapidOCR** for scans | No change. RapidOCR turns page images into text; it does not extract fields |
+| Classification | Llama proposed; keywords could override; Laya only adjusted the confidence | **Laya decides**; keyword legal/tax markers are a deterministic cross-check |
+| Field extraction | Llama (Ollama) | **No change**: Llama (Ollama) |
+| Investigation | Copilot on uncertainty | No change (prompt now describes Laya as the classifier) |
 
-### How Laya replaces Llama for extraction
-Laya cannot generate values. But its `choice` questions accept options built at runtime (confirmed in the installed `laya` package; types are `choice`, `score`, `noul`). So extraction becomes candidate selection:
+### Classification rules ([classify.py](../ai-worker/core/classify.py) `decide_label`)
+- Laya's top label and its temperature-calibrated probability are the label and the confidence.
+- Keywords agree or have no opinion → Laya's probability is the confidence.
+- Keywords disagree → confidence × 0.7 (always below 0.90 → Copilot / human review).
+- Laya not confident (< 0.90) **and** strong body markers (score ≥ 4: legal basis, tax) indicate another type → the markers set the label, with confidence `max(p_laya(markers), 1 − p_laya(top)) × 0.7`. Tax treatment depends on the legal basis, so deterministic evidence beats an unsure model.
+- Laya unavailable → markers decide with confidence capped at 0.6 (strong) / 0.4 (weak); no markers → `OUTRO` at 0.0. Every case is investigated.
+- Title-declared type and multi-event detection are now keyword/regex only.
 
-1. Regex finds every candidate in the text, each with its surrounding context: every date, `R$` amount, `%`, ISIN/ticker/CNPJ and ratio.
-2. Laya answers questions such as "Which of these is the *data com*?", with the candidates plus a `NOT_STATED` option.
+### Output schema 1.1.0
+- `classification.llm_label` / `llm_probability` are deprecated and always `null` (still present for older records; the review drawer shows them only when set).
+- `run.models`: `classifier` (Laya checkpoint), `extractor` (Ollama model), `investigator`.
 
-Every value is grounded in the source (no hallucination is possible) and comes with a probability. It needs no GPU and has no per-use cost.
+## 2. Why Laya does not extract fields
 
-## 2. Implementation phases
+The original plan was to have regex find candidate values and Laya pick the right one. Laya only supports `choice`, `score` and `noul` (yes/no) questions, so three framings were probed on the 8 labeled documents (dates only):
 
-### Phase 0 — Baseline
-- Run `cae eval` on the 8 documents with the current Llama pipeline and save the scores (field accuracy, classification, routing, hallucination check).
-- Every later phase must match or beat that baseline.
+| Framing | Correct |
+|---|---|
+| One `choice` question per field, options = every date in the document (+ `NOT_STATED`) | Same answer for every field in a document; unusable |
+| One yes/no question per field, per date, on a local context window | 13 / 28 (46%) |
+| Role of each date (`choice`: data com / ex / payment / approval / notice / credit / other), ~50 chars of context | 19 / 30 (63%) |
 
-### Phase 1 — Laya becomes the classifier ([classify.py](../ai-worker/core/classify.py))
-- The event type is Laya's top answer; the confidence is its calibrated probability. The alternatives come from Laya's distribution.
-- The keyword classifier no longer overrides the result. When it disagrees strongly, it lowers the confidence and raises `CLASSIFICATION_CONFLICT`, so the document goes to Copilot.
-- The type declared in the title and the multi-event check switch to keywords and regex only (today they partly come from Llama).
-- If Laya fails to load, classification falls back to keywords at reduced confidence, which always triggers investigation.
+Llama scores 100% on the same fields. **Decision:** Laya classifies, Llama keeps extraction. Removing Ollama would need another extractor (deterministic label rules or a small key-value model such as GLiNER / LayoutLM); that is a possible later experiment.
 
-### Phase 2 — Candidate generation (new `core/candidates.py`)
-- One regex finder per field kind (date, amount, rate, ratio, period, identifiers), reusing `_CORE_RX`, `_regex_candidates` and the `normalize` parsers.
-- Values written next to a known label win first ("Data com:", "Valor bruto por ação:", rows of the summary table).
-- Issuer name comes from the golden record matched by CNPJ/ISIN, falling back to the "… S.A." line.
+## 3. Results (`cae run --no-copilot` + `cae eval`, 8 documents)
 
-### Phase 3 — Laya picks the values (new `core/extract_laya.py`)
-- One batched `choice` question per applicable field, using `predict_batch` to share the processing.
-- Each option shows the candidate value with roughly 120 characters of context, plus a `NOT_STATED` option.
-- Rules for using the answer:
-  - A field with exactly one candidate and a label anchor skips Laya.
-  - If the top choice is `NOT_STATED`, the field is `MISSING`.
-  - If the top two options are close, the field gets low confidence, which triggers Copilot.
-- Keep `build_fields`, grounding, `_infer` and the hallucination guard.
-- `ConfidenceBreakdown` gets a new `selector` value (Laya's p) that replaces `llm`.
-- Extend `tests/eval/calibrate_laya.py` with a temperature per field kind.
-  - **Risk:** 8 labeled documents is a very small calibration set. Start with conservative temperatures and let Copilot handle the borderline cases.
+| Metric | Llama classifier (before) | Laya classifier (now) |
+|---|---|---|
+| Field accuracy | 100% | 100% |
+| Classification accuracy | 8/8 | 8/8 |
+| Routing accuracy | 8/8 | 8/8 |
+| Extracted fields / without evidence | 106 / 0 | 106 / 0 |
+| Classify time per document | ~4.5 s (Llama) | ~0.5 s (Laya, after a one-off ~7 s model load) |
 
-### Phase 4 — Copilot as the decider ([copilot_investigator.py](../ai-worker/agents/copilot_investigator.py), [pipeline.py](../ai-worker/core/pipeline.py))
-- The prompt shows Laya's candidates and probabilities instead of the Llama output.
-- Copilot keeps today's safeguards: its quotes must be verbatim and are re-checked, and it cannot override a failed rule.
-- New policy flag in [policy.yaml](../ai-worker/config/policy.yaml): `copilot_mode: on_uncertainty | always`.
-  - **Default `on_uncertainty`:** Copilot only sees documents that hit a trigger. This is cheaper and is what the telemetry cost-per-document metric measures.
-  - **`always`:** Copilot reviews every document, at a higher cost.
-- Without Copilot sign-in, uncertain documents go to human review, as they do today.
-- `_merge_verdicts` uses `selector` instead of `llm`.
+Per document the routing decisions are identical. Classification confidence changed where the voters disagree: doc 02 0.67 → 0.47, doc 03 0.16 → 0.36 (Laya leaned DIVIDENDO at 0.48; JCP markers set the label), doc 06 0.71 → 0.51, doc 07 0.42 → 0.57. All stay below 0.90, so they are still investigated.
 
-### Phase 5 — Remove Ollama
-- Delete [ollama_client.py](../ai-worker/core/llm/ollama_client.py), `run_llm_extraction` and `refine_uncertain`; remove the `ollama` dependency from [pyproject.toml](../ai-worker/pyproject.toml).
-- [main.py](../ai-worker/app/main.py) and [cli.py](../ai-worker/app/cli.py): the health check, `--model` and status report Laya instead of Ollama.
-- [AppHost.cs](../aspire/AppHost/AppHost.cs): remove the Ollama container, GPU support, `OLLAMA_HOST` and `CAE_LLM_MODEL`. Also update the start scripts.
-- Frontend status bar and review drawer: show "Laya" instead of the Ollama model, and drop the Llama token-probability fields.
-
-### Phase 6 — Schema and docs
-- Bump `schema_version` to 1.1.0 and regenerate the JSON schema.
-- New fields `confidence.selector` and `classification.candidates`; the `llm*` fields become deprecated and are left empty.
-- Update README, ARCHITECTURE, `planning/01`–`05`, the diagrams, and [06-telemetry.md](./06-telemetry.md). Laya reports its own token counts, which telemetry can record at $0 under `provider = laya`.
-
-### Phase 7 — Validation
-- Unit tests for each candidate finder against the 8 documents.
-- Run `cae eval` and compare with the Phase 0 baseline.
-- Check what share of documents trigger Copilot. If it rises a lot, cost per document rises with it.
-- Run the scanned document `07_telecom_norte_jcp_SCAN.pdf` end to end, so the OCR candidates are covered.
-
-## 3. Trade-off (accepted)
-
-Llama handled unusual wording for free. Without it, anything the regex candidates miss ends up at Copilot (paid) or human review. Phases 0 and 7 measure this, and the telemetry page ([06](./06-telemetry.md)) shows the cost effect.
+## 4. Follow-ups
+- Regenerate the committed `output/` with Copilot enabled so it reflects schema 1.1.0 (costs AI credits).
+- Telemetry ([06](./06-telemetry.md)) can record Laya calls (`provider = laya`, $0) next to Llama and Copilot.

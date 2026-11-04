@@ -20,8 +20,8 @@
 | Progress events | HTTP callback | **SQS** `runs-events` (+ DLQ) consumed by the backend (or EventBridge if fan-out grows) |
 | Database | SQLite / PostgreSQL | **Aurora PostgreSQL Serverless v2** (same EF Core Npgsql migrations as Production-style mode) |
 | Blob store | folder / SeaweedFS S3 | **S3** `documents` + `artifacts`, SSE-KMS, versioning, **Object Lock (compliance)** for audit artifacts |
-| Classification + extraction (Llama) | Ollama + logprobs | **Bedrock Custom Model Import** of Llama 3.x Instruct (open weights) → `InvokeModel` with `"return_logprobs": true` and `response_format` JSON schema. **Same confidence model, no code change beyond the adapter** |
-| Laya decision model | In-process in the worker | **Unchanged**: runs in-process in the worker Fargate task (CPU; weights baked into the ECR image). It is a self-hosted encoder, not an AI provider, so Bedrock remains the only provider |
+| Extraction (Llama) | Ollama + logprobs | **Bedrock Custom Model Import** of Llama 3.x Instruct (open weights) → `InvokeModel` with `"return_logprobs": true` and `response_format` JSON schema. **Same confidence model, no code change beyond the adapter** |
+| Laya decision model (event-type classifier) | In-process in the worker | **Unchanged**: runs in-process in the worker Fargate task (CPU; weights baked into the ECR image). It is a self-hosted encoder, not an AI provider, so Bedrock remains the only provider |
 | Investigator + chat agent | GitHub Copilot via Copilot SDK | **Bedrock Converse API** (tool use) with a reasoning model available in the region (for example Claude/Nova/gpt-oss on Bedrock), driven by LangGraph `ChatBedrockConverse` with the **same tool functions** |
 | OCR | RapidOCR / Docling in container | Same in-container OCR (an open-source library, not an AI provider). Low-confidence regions are re-read by a **Bedrock vision model** (image input). *Alternative:* Bedrock Data Automation |
 | Guardrails | Prompt framing + denied tools | **Bedrock Guardrails** (prompt-attack filter, PII masking in chat) + the same framing |
@@ -61,7 +61,7 @@ sequenceDiagram
   BE->>Q: Enqueue job (run_id, doc keys, golden set version)
   WK->>Q: Long-poll
   WK->>S3: Get documents (VPC gateway endpoint)
-  WK->>BR: InvokeModel Llama CMI (classify/extract, return_logprobs)
+  WK->>BR: InvokeModel Llama CMI (extract, return_logprobs)
   WK->>BR: Converse (investigator, tool use) when needed
   WK->>QE: Step / result events
   BE->>QE: Consume → persist → SignalR push (via ElastiCache backplane)

@@ -76,11 +76,15 @@ function TaskView({ task, runId, onOpenRecord }: { task: ReviewTask; runId: stri
           {rec.classification.event_type}{rec.classification.event_subtype ? ` (${rec.classification.event_subtype})` : ''} · classification confidence {rec.classification.confidence.toFixed(2)}
           {rec.classification.conflict ? ` · title declares ${rec.classification.declared_type_in_title}` : ''}
           <div>
-            Voters: Llama {rec.classification.llm_label ?? '—'}
-            {rec.classification.llm_probability != null ? ` (${rec.classification.llm_probability.toFixed(2)})` : ''}
-            {' · '}keywords {rec.classification.keyword_label ?? '—'}
-            {' · '}Laya {rec.classification.laya_label ?? 'unavailable'}
+            Voters: Laya {rec.classification.laya_label ?? 'unavailable'}
             {rec.classification.laya_probability != null ? ` (${rec.classification.laya_probability.toFixed(2)})` : ''}
+            {' · '}keywords {rec.classification.keyword_label ?? '—'}
+            {rec.classification.llm_label != null && (
+              <>
+                {' · '}Llama {rec.classification.llm_label}
+                {rec.classification.llm_probability != null ? ` (${rec.classification.llm_probability.toFixed(2)})` : ''}
+              </>
+            )}
           </div>
         </div>
       )}

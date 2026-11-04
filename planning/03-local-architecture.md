@@ -206,7 +206,7 @@ ai-worker/
   core/pipeline.py            LangGraph StateGraph (one graph per document, fan-out per run)
   core/parsing/               registry + handlers (pdf, ocr, office, email, iso20022, mt564, zip)
   core/llm/ollama_client.py   chat with format=schema + logprobs; token↔span alignment
-  core/classify.py            enum classification + keyword classifier + Laya fusion + conflict detection
+  core/classify.py            Laya classification + keyword cross-check + conflict detection
   core/llm/laya_client.py     Laya decision model (calibrated event-type probabilities)
   core/extract.py             per-type Pydantic schemas → JSON-schema-constrained extraction
   core/grounding.py           value → source span (exact / normalized / fuzzy), bbox mapping

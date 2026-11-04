@@ -153,7 +153,7 @@ Each field gets a decomposed confidence. **All components are stored**, so the f
 c_field = min( cap_rules , c_llm × c_evidence × c_ocr ) + c_cross      (clamped to [0, 1])
 ```
 
-**Classification confidence** = softmax probability of the chosen enum at the first distinguishing token (from `top_logprobs`), × agreement with the deterministic keyword classifier (1.0 agree / 0.7 disagree), then fused with the **Laya** decision model: `sqrt(that × p_laya(label))`, where `p_laya` is Laya's temperature-calibrated probability for the same label (`config/laya_calibration.json`). Laya never chooses the label; its disagreement lowers confidence and triggers investigation. Without Laya the first factor is used alone.
+**Classification confidence** = the **Laya** decision model's temperature-calibrated probability for its chosen label (`config/laya_calibration.json`), × 0.7 when the deterministic keyword classifier disagrees. When Laya is not confident (< 0.90) and strong body markers (legal basis, tax; score ≥ 4) indicate another type, the markers set the label with confidence `max(p_laya(markers), 1 − p_laya(top)) × 0.7`. Without Laya, the markers decide with confidence capped at 0.6 (always investigated). No generative model is used for classification.
 
 **Document confidence** = min over *required* fields (weakest-link). Optional fields are reported but don't drive routing.
 

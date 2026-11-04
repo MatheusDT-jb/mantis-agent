@@ -172,7 +172,9 @@ export interface CorporateActionRecord {
     declared_type_in_title?: string | null
     conflict: boolean
     confidence: number
+    /** @deprecated schema 1.1.0: classification no longer uses an LLM; only set on older records */
     llm_label?: string | null
+    /** @deprecated schema 1.1.0 */
     llm_probability?: number | null
     keyword_label?: string | null
     laya_label?: string | null

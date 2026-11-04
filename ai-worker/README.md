@@ -18,7 +18,7 @@ uv run uvicorn app.main:app --port 8000   # HTTP API (normally started by Aspire
 | `core/parsing/` | Format registry (magic bytes) → `ParsedDocument` (lines, char boxes, OCR confidence) |
 | `core/llm/ollama_client.py` | JSON-schema generation + token logprobs mapped onto each JSON value |
 | `core/llm/laya_client.py` | Laya decision model (multilingual checkpoint, lazy load, temperature calibration, graceful fallback) |
-| `core/classify.py`, `core/extract.py` | Classification (Llama + keyword cross-check + Laya probability fused by geometric mean) and Llama extraction (verbatim values), focused re-ask of uncertain fields |
+| `core/classify.py`, `core/extract.py` | Classification (Laya decides, keyword legal/tax markers cross-check) and Llama extraction (verbatim values), focused re-ask of uncertain fields |
 | `core/grounding.py` | Evidence for every value (exact → normalized → typed → fuzzy) |
 | `core/rules/engine.py` | Deterministic rules `GR/ID/DT/AM/RT/CY/CL-*` |
 | `core/confidence.py`, `core/routing.py` | Confidence fusion and routing decisions (thresholds in `config/policy.yaml`) |

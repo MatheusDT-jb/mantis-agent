@@ -7,7 +7,7 @@ A short guide to what each part of the **Corporate Actions Agent** does, locally
 It reads corporate-action notices (PDF, scans, Office files, e-mails, …) and, for each document:
 
 1. **Parses** it into text with positions (OCR when there is no text layer).
-2. **Classifies** the event type (dividend, JCP, bonus, reverse split, …) with three independent voters: Llama (generative), a keyword classifier (legal/tax markers), and **Laya**, an open-source *decision model* that returns calibrated probabilities instead of text.
+2. **Classifies** the event type (dividend, JCP, bonus, reverse split, …) with **Laya**, an open-source *decision model* that returns calibrated probabilities instead of text, guarded by a deterministic keyword classifier (legal/tax markers). No generative model is involved.
 3. **Extracts** the fields (issuer, ISIN, ticker, dates, amounts, ratio, currency) with Llama, keeping a **per-token confidence** (logprobs).
 4. **Grounds** each value in the source text, so nothing invented survives.
 5. **Validates** against `golden_records.csv` and coherence rules (dates, gross × IRRF = net, ratios).
@@ -33,7 +33,7 @@ Browser ──► Frontend (React) ──REST/SignalR──► Backend (.NET) �
 | **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads, golden-record sets, runs, review tasks, artifacts, chat proxy, SignalR live events. **EF Core** with tracked migrations for SQLite and PostgreSQL |
 | **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Llama client, rules engine, Copilot investigator and chat agent, report writers. Also a **CLI** (`cae run`) that works without the UI |
 | **Ollama** | host or container | Runs the open-source **Llama** model locally. JSON-schema-constrained output with token logprobs |
-| **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). Scores the event type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents |
+| **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents |
 | **GitHub Copilot** | external | Investigator + chat via the **Copilot SDK**, with the user's token. Only our custom tools are allowed; built-in shell/file tools are denied |
 | **Database** | `data/app.db` (Dev, initial data) · `data/clean/<timestamp>/app.db` (Dev, no data, recreated each start) / Postgres | Users, credentials, golden sets, documents, runs, steps, records, field results, validations, annotations, review tasks, corrections, chat, audit |
 | **Blob store** | `data/blobs` / SeaweedFS (S3) | Uploaded documents and generated artifacts |
@@ -44,21 +44,22 @@ Browser ──► Frontend (React) ──REST/SignalR──► Backend (.NET) �
 |---|---|
 | `core/parsing` | Detects the real file type and converts any format into `ParsedDocument` (pages, lines, bbox, OCR confidence) |
 | `core/llm` | Ollama client (structured JSON + logprobs, maps tokens to each JSON value to compute confidence) and the Laya client (lazy load, temperature calibration from `config/laya_calibration.json`) |
-| `core/classify`, `core/extract` | Event-type classification (Llama + keyword cross-check + Laya probability fused by geometric mean, title/body conflict) and per-type field extraction (Llama) |
+| `core/classify`, `core/extract` | Event-type classification (Laya decides; keyword legal/tax markers cross-check it; title/body conflict) and per-type field extraction (Llama) |
 | `core/grounding` | Finds each value's evidence span in the source. No evidence = not `EXTRACTED` |
 | `core/rules` | Deterministic validation rules (`GR-*`, `ID-*`, `DT-*`, `AM-*`, `RT-*`, `CL-*`), also exposed as agent tools |
 | `core/confidence`, `core/routing` | Combine confidence components; apply `config/policy.yaml` thresholds (0.90) and produce justified decisions |
 | `agents/` | Copilot investigator and chat agent, plus shared tool definitions |
 | `core/report` | Writes record JSONs, the exceptions report, and the manifest |
 
-### Why Laya and Llama together
+### Why Laya classifies and Llama extracts
 
-Laya cannot extract free values like dates, amounts or ISINs. Its schema mode accepts only enums, booleans and bounded integers, and in our tests zero-shot candidate selection for dates was near chance. So **Llama extracts** and **Laya decides**:
+Laya cannot extract free values like dates, amounts or ISINs. Its question types are only `choice`, `score` and `noul` (yes/no). In our tests, three candidate-selection framings for dates (choice over all dates, yes/no per date, role classification per date) reached at most 63% accuracy, versus 100% for Llama. So **Laya classifies** and **Llama extracts** ([planning/07](./planning/07-laya-pipeline.md)):
 
-- The final label comes from Llama, overridden by strong keyword markers (e.g. a JCP legal basis beats a "Dividendos" title).
-- The classification confidence is `sqrt(llama_keyword_confidence × laya_calibrated_p(label))`. When Laya disagrees, the document falls below 0.90 and goes to Copilot investigation, then to a human if still uncertain.
+- The label comes from Laya; its temperature-calibrated probability is the classification confidence.
+- The keyword classifier (legal/tax markers) cross-checks it. Any disagreement multiplies the confidence by 0.7, so the document goes to Copilot investigation, then to a human if still uncertain.
+- When Laya is not confident (< 0.90) and strong body markers point elsewhere, the markers set the label (e.g. a JCP legal basis beats a "Dividendos" title, doc 03), still with a low confidence.
 - Raw Laya is over-confident (doc 03: DIVIDENDO at 0.99 when it is JCP). `tests/eval/calibrate_laya.py` fits a temperature on the labeled documents plus label-preserving variants. Refit it after changing the question or the checkpoint.
-- If Laya is unavailable (or `CAE_LAYA=0`), classification falls back to Llama + keywords.
+- If Laya is unavailable (or `CAE_LAYA=0`), the keyword markers decide with a capped confidence (0.6), so every document is investigated.
 
 ## AWS version
 

@@ -64,7 +64,7 @@ The script checks prerequisites and starts the Aspire AppHost. Open the **Aspire
 ## 2. How it works
 
 ```
-document ─► parse/OCR ─► classify (Llama + keyword rules + Laya decision model) ─► extract (Llama, verbatim values + logprobs)
+document ─► parse/OCR ─► classify (Laya decision model + keyword rules) ─► extract (Llama, verbatim values + logprobs)
          ─► ground every value in the source ─► validate (golden records + coherence rules)
          ─► confidence fusion ─► [Copilot investigation with tools] ─► routing ─► JSON + exceptions report
 ```
@@ -72,7 +72,7 @@ document ─► parse/OCR ─► classify (Llama + keyword rules + Laya decision
 | Step | Implementation |
 |---|---|
 | Parse | Format registry with magic-byte sniffing: pypdfium2 (text + per-character boxes), **RapidOCR** for scans (with targeted re-OCR of weak lines), python-docx, openpyxl, e-mail (.eml/.msg + attachments), HTML, XML, JSON, CSV, Markdown, ZIP |
-| Classify | Llama 3.1 8B via Ollama, enum-constrained, probability from token logprobs; cross-checked by a deterministic keyword classifier (JCP legal/tax markers beat a "Dividendos" title) and by **[Laya](https://huggingface.co/convaiinnovations/laya)** (open-source decision model, multilingual checkpoint, ~1 s/doc on CPU). Laya's temperature-calibrated probability for the chosen label is fused by geometric mean, so a Laya disagreement sends the document to Copilot investigation. Refit with `uv run python tests/eval/calibrate_laya.py` |
+| Classify | **[Laya](https://huggingface.co/convaiinnovations/laya)** (open-source decision model, multilingual checkpoint, ~1 s/doc on CPU) picks the event type; its temperature-calibrated probability is the confidence. A deterministic keyword classifier cross-checks it: any disagreement lowers the confidence (→ Copilot investigation), and when Laya is unsure, strong JCP legal/tax markers set the label (they beat a "Dividendos" title). Refit the calibration with `uv run python tests/eval/calibrate_laya.py` |
 | Extract | Llama returns values **verbatim** (JSON schema); deterministic pt-BR normalizers produce typed values (dates, `Decimal`, rates, ratios). A focused second pass re-asks fields whose `null` was uncertain or whose value was unparseable |
 | Ground | Every value must be found in the source (exact → normalized → type-aware → fuzzy) with page, quote, char span, bbox and OCR confidence. **No evidence ⇒ not EXTRACTED** |
 | Validate | 30 deterministic rules (`GR-*` golden records, `ID-*` identifiers, `DT-*` dates on the B3 calendar, `AM-*` amounts, `RT-*` ratios, `CL-*` classification). Same functions are exposed as agent tools |

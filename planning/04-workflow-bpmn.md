@@ -42,7 +42,7 @@ flowchart LR
   t -- no --> ocr[OCR + word confidence]
   t -- yes --> lay[Layout parse +<br/>evidence index]
   ocr --> lay
-  lay --> cls[Llama + keywords + Laya:<br/>classify, calibrated p]
+  lay --> cls[Laya + keyword markers:<br/>classify, calibrated p]
   cls --> ca{Corporate-action<br/>notice?}
   ca -- no --> nca[HUMAN_REVIEW:<br/>NOT_A_CORPORATE_ACTION]
   ca -- yes --> ext[Llama: split multi-event,<br/>extract per type + logprobs]

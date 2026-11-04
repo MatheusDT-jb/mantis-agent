@@ -168,6 +168,7 @@
             }
           ],
           "default": null,
+          "description": "Deprecated (schema 1.1.0): classification no longer uses an LLM",
           "title": "Llm Label"
         },
         "llm_probability": {
@@ -180,6 +181,7 @@
             }
           ],
           "default": null,
+          "description": "Deprecated (schema 1.1.0): always null",
           "title": "Llm Probability"
         },
         "keyword_label": {
@@ -1084,7 +1086,7 @@
   },
   "properties": {
     "schema_version": {
-      "default": "1.0.0",
+      "default": "1.1.0",
       "title": "Schema Version",
       "type": "string"
     },
