@@ -4,20 +4,24 @@ POST /v1/runs                 start a batch (documents fetched from the backend,
 POST /v1/runs/{id}/cancel     cancel a running batch
 POST /v1/records/revalidate   apply human corrections and re-run rules/routing (no LLM)
 POST /v1/chat                 run-scoped Copilot chat (Server-Sent Events)
+POST /v1/reviews/assist       review assistant: analyst instruction → proposal (approve / reject / correct)
 POST /v1/auth/copilot-check   validate a GitHub token for Copilot and list models
+POST /v1/preview              extracted text of a document (UI preview of formats the browser can't render)
 GET  /health                  liveness + dependencies
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
+import shutil
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
@@ -26,12 +30,11 @@ from sse_starlette.sse import EventSourceResponse
 
 from core.golden import parse_golden_csv
 from core.llm import laya_client
-from core.llm.ollama_client import DEFAULT_MODEL, OLLAMA_HOST, health
+from core.llm.ollama_client import DEFAULT_MODEL, OLLAMA_HOST, health, list_models
 from core.pipeline import RunConfig
 from core.policy import load_policy
 from core.revalidate import CorrectionError, revalidate
 from core.runner import run_batch
-from ports.investigator import NullInvestigator
 
 log = logging.getLogger("cae.worker")
 logging.basicConfig(level=logging.INFO)
@@ -76,6 +79,9 @@ class RunRequest(BaseModel):
     model: str | None = None
     copilot_model: str | None = None
     use_copilot: bool = True
+    pipeline_mode: Literal["hybrid", "copilot"] = "hybrid"
+    # per-step models: classify / extract / investigate (Copilot model ids) and local_extract (Ollama model)
+    models: dict[str, str | None] = Field(default_factory=dict)
 
 
 class RevalidateRequest(BaseModel):
@@ -96,7 +102,10 @@ class ChatRequest(BaseModel):
 @app.get("/health")
 async def get_health():
     ok, msg = await asyncio.to_thread(health, DEFAULT_MODEL)
+    from agents.copilot_investigator import MODEL_PREFERENCE
+
     return {"status": "ok" if ok else "degraded", "ollama": msg, "model": DEFAULT_MODEL, "laya": laya_client.status(),
+            "ollama_models": await asyncio.to_thread(list_models), "copilot_preference": MODEL_PREFERENCE,
             "active_runs": list(ACTIVE)}
 
 
@@ -189,22 +198,22 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
                     p.write_bytes(r.content)
                     files.append(p)
                 golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
-                investigator = NullInvestigator()
-                if req.use_copilot and token:
-                    from agents.copilot_investigator import CopilotInvestigator
+                from agents.factory import build_copilot
 
-                    investigator = CopilotInvestigator(github_token=token, model=req.copilot_model)
-                elif req.use_copilot:
-                    investigator = NullInvestigator("No GitHub token: user is not signed in to Copilot")
+                wiring = build_copilot(req.pipeline_mode, req.use_copilot, token,
+                                       classify_model=req.models.get("classify"),
+                                       extract_model=req.models.get("extract"),
+                                       investigate_model=req.models.get("investigate") or req.copilot_model)
+                investigator = wiring.investigator
                 cfg = RunConfig(run_id=req.run_id, policy=load_policy(req.policy_profile), golden=golden,
-                                model=req.model or DEFAULT_MODEL, investigator=investigator, emit=emit,
-                                cancelled=lambda: req.run_id in CANCELLED)
+                                model=req.models.get("local_extract") or req.model or DEFAULT_MODEL,
+                                investigator=investigator, emit=emit, cancelled=lambda: req.run_id in CANCELLED,
+                                mode=req.pipeline_mode, cloud=wiring.cloud)
                 out_dir = work / "output"
                 try:
                     result = await run_batch(files, out_dir, cfg)
                 finally:
-                    if hasattr(investigator, "close"):
-                        await investigator.close()
+                    await wiring.close()
                 queue.put_nowait(None)
                 await pump_task
                 for rec in result.records:
@@ -231,6 +240,48 @@ class ReportsRequest(BaseModel):
     run_id: str
     records: list[dict[str, Any]]
     golden_summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class PreviewRequest(BaseModel):
+    file_name: str
+    content_b64: str
+
+
+@app.post("/v1/preview")
+async def preview(req: PreviewRequest, x_internal_key: str | None = Header(None)):
+    """Text the agent reads from a document (OCR included), for formats the browser can't display natively.
+    Containers (zip, e-mail attachments) return one part per file."""
+    _auth(x_internal_key)
+    from core.parsing.registry import UnsupportedDocument, expand, parse_file
+
+    try:
+        raw = base64.b64decode(req.content_b64, validate=True)
+    except ValueError as e:
+        raise HTTPException(400, "content_b64 is not valid base64") from e
+
+    def work() -> list[dict[str, Any]]:
+        tmp = Path(tempfile.mkdtemp(prefix="cae_prev_"))
+        try:
+            src = tmp / (Path(req.file_name).name or "document")
+            src.write_bytes(raw)
+            parts: list[dict[str, Any]] = []
+            for f in expand(src, tmp):
+                try:
+                    d = parse_file(f, tmp)
+                except UnsupportedDocument as e:
+                    parts.append({"file_name": f.name, "error": f"{e.reason}: {e}"})
+                    continue
+                parts.append({"file_name": f.name, "parser": d.parser, "source_kind": d.source_kind, "pages": d.pages,
+                              "ocr_mean": d.ocr_mean, "text": d.full_text, "warnings": d.warnings})
+            return parts
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    try:
+        parts = await asyncio.to_thread(work)
+    except UnsupportedDocument as e:
+        raise HTTPException(422, f"{e.reason}: {e}") from e
+    return {"parts": parts}
 
 
 @app.post("/v1/reports")
@@ -275,3 +326,31 @@ async def chat(req: ChatRequest, x_internal_key: str | None = Header(None), x_gi
         finally:
             await inv.close()
     return EventSourceResponse(gen())
+
+
+class ReviewAssistRequest(BaseModel):
+    record: dict[str, Any]
+    reasons: list[dict[str, Any]] = Field(default_factory=list)
+    message: str
+    history: list[dict[str, str]] = Field(default_factory=list)
+    copilot_model: str | None = None
+
+
+@app.post("/v1/reviews/assist")
+async def review_assist(req: ReviewAssistRequest, x_internal_key: str | None = Header(None),
+                        x_github_token: str | None = Header(None)):
+    """Turn an analyst's instruction about one flagged record into a proposal (never applied here)."""
+    _auth(x_internal_key)
+    if not x_github_token:
+        raise HTTPException(401, "Sign in to Copilot to use the review assistant")
+    from agents.copilot_investigator import CopilotInvestigator
+    from agents.review_agent import assist
+
+    inv = CopilotInvestigator(github_token=x_github_token, model=req.copilot_model)
+    try:
+        return await assist(inv, req.record, req.reasons, req.message, req.history)
+    except Exception as e:
+        log.exception("review assist failed")
+        raise HTTPException(502, f"Review assistant failed: {type(e).__name__}: {str(e)[:200]}") from e
+    finally:
+        await inv.close()

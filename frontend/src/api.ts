@@ -1,5 +1,5 @@
 import type {
-  ChatMessage, CopilotStatus, CorporateActionRecord, DocumentItem, GoldenRecord, GoldenSet, Me, ReviewTask, RunDetail,
+  ChatMessage, CopilotStatus, CorporateActionRecord, DocumentItem, DocumentText, GoldenRecord, GoldenSet, Me, ReviewAssistProposal, ReviewTask, RunDetail,
   RunListItem, TelemetryDocument, TelemetryRun, TelemetrySummary,
 } from './types'
 
@@ -52,7 +52,7 @@ function safeJson(text: string): unknown {
 }
 
 export const api = {
-  status: () => request<{ mode: string; data?: string; db: string; blob: string; worker?: { status: string; ollama: string; model: string } | null }>('GET', '/api/status'),
+  status: () => request<{ mode: string; data?: string; db: string; blob: string; worker?: WorkerHealth | null }>('GET', '/api/status'),
   // auth
   authConfig: () => request<{ deviceFlowEnabled: boolean; patEnabled: boolean }>('GET', '/api/auth/config'),
   me: () => request<Me>('GET', '/api/auth/me'),
@@ -71,6 +71,7 @@ export const api = {
     return request<{ id?: string; fileName: string; error?: string; duplicate?: boolean }[]>('POST', '/api/documents', fd)
   },
   deleteDocument: (id: string) => request('DELETE', `/api/documents/${id}`),
+  documentText: (id: string) => request<DocumentText>('GET', `/api/documents/${id}/text`),
   // golden records
   goldenSets: () => request<GoldenSet[]>('GET', '/api/golden-sets'),
   goldenRecords: (id: string) => request<GoldenRecord[]>('GET', `/api/golden-sets/${id}/records`),
@@ -88,9 +89,10 @@ export const api = {
   activateGolden: (id: string) => request('POST', `/api/golden-sets/${id}/activate`),
   // runs
   runs: () => request<RunListItem[]>('GET', '/api/runs'),
-  createRun: (documentIds: string[], goldenSetId: string | undefined, useCopilot: boolean, policyProfile: string) =>
+  createRun: (documentIds: string[], goldenSetId: string | undefined, useCopilot: boolean, policyProfile: string,
+    pipelineMode: 'hybrid' | 'copilot' = 'hybrid', models: Record<string, string> = {}) =>
     request<{ id: string; shortId: string; status: string; message?: string; useCopilot: boolean }>('POST', '/api/runs', {
-      documentIds, goldenSetId, useCopilot, policyProfile,
+      documentIds, goldenSetId, useCopilot, policyProfile, pipelineMode, models,
     }),
   run: (id: string) => request<RunDetail>('GET', `/api/runs/${id}`),
   cancelRun: (id: string) => request('POST', `/api/runs/${id}/cancel`),
@@ -104,7 +106,9 @@ export const api = {
   reviews: (runId: string) => request<ReviewTask[]>('GET', `/api/reviews?runId=${runId}`),
   resolveReview: (id: string, action: 'approve' | 'reject' | 'correct', justification: string,
     corrections?: { field: string; value: string | null; justification?: string }[]) =>
-    request<{ status: string; decision: string; reviewState: string }>('POST', `/api/reviews/${id}/resolve`, { action, justification, corrections }),
+    request<{ status: string; decision: string; reviewState: string; reasons?: import('./types').ReviewReason[] }>('POST', `/api/reviews/${id}/resolve`, { action, justification, corrections }),
+  reviewAssist: (id: string, message: string, history: { role: string; content: string }[], model?: string) =>
+    request<ReviewAssistProposal>('POST', `/api/reviews/${id}/assist`, { message, history, model: model || undefined }),
   // chat
   chatHistory: (runId: string) => request<ChatMessage[]>('GET', `/api/runs/${runId}/chat`),
   // telemetry
@@ -114,6 +118,15 @@ export const api = {
 }
 
 export interface TelemetryFilter { from?: string; to?: string; runId?: string }
+
+export interface WorkerHealth {
+  status: string
+  ollama: string
+  model: string
+  ollama_models?: string[]
+  copilot_preference?: string[]
+  laya?: { enabled: boolean; loaded: boolean; model: string; error?: string | null }
+}
 
 /** `from`/`to` are dates (yyyy-mm-dd, inclusive); the API takes an exclusive upper bound. */
 function telemetryQuery(f: TelemetryFilter) {
@@ -137,11 +150,11 @@ export type ChatStreamEvent =
   | { type: 'error'; message: string }
 
 /** POST a chat question; the backend proxies the worker's Server-Sent Events stream. */
-export async function streamChat(runId: string, question: string, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal) {
+export async function streamChat(runId: string, question: string, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal, model?: string) {
   const res = await fetch(`/api/runs/${runId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CAE-Client': 'web', Accept: 'text/event-stream' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, model: model || undefined }),
     signal,
   })
   if (!res.ok || !res.body) {

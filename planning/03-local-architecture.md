@@ -93,7 +93,7 @@ Docker runs on **WSL2** (Docker Desktop WSL backend or Docker Engine inside WSL)
 |---|---|---|
 | Frontend → Backend | REST (JSON), multipart uploads | Commands and queries |
 | Backend → Frontend | **SignalR** hub `/hubs/runs` | `StepUpdated`, `LogAppended`, `DocumentCompleted`, `RunCompleted`, `ReviewCreated`, `ChatDelta` |
-| Backend → Worker | HTTP `POST /v1/runs` (202 Accepted), `POST /v1/chat` (SSE), `POST /v1/records/{id}/revalidate` | Dispatch jobs. Headers: `X-Internal-Key`, `X-GitHub-Token` (per request, never stored by the worker) |
+| Backend → Worker | HTTP `POST /v1/runs` (202 Accepted), `POST /v1/chat` (SSE), `POST /v1/reviews/assist`, `POST /v1/records/{id}/revalidate` | Dispatch jobs. Headers: `X-Internal-Key`, `X-GitHub-Token` (per request, never stored by the worker) |
 | Worker → Backend | HTTP callback `POST /internal/runs/{id}/events` (batched, idempotent `event_id`) | Progress + results. The backend persists, then broadcasts |
 | Worker → Ollama | HTTP `/api/chat` with `format=<json schema>`, `logprobs=true`, `top_logprobs=5` | Classification + extraction |
 | Worker → GitHub Copilot | Copilot SDK (`CopilotClient(github_token=…)`), JSON-RPC to the bundled runtime | Investigation + chat with custom tools |
@@ -265,7 +265,9 @@ VS Code-like workspace, **blue** internal theme (`#0B3D91` header, `#1F6FEB` acc
   - *Chat:* Copilot chat scoped to the run (markdown, tool-call chips, citations that open the document at the evidence span). On completion the agent posts a summary: counts per decision, **missing data**, **uncertain fields with reasons**, and download links.
   - Switch with a segmented control `[Dashboard | Chat]`, available after sign-in.
 - **Completion pop-up:** modal with the decision summary, a *Download all (.zip)* button (JSONs + `exceptions_report.md/.csv` + `run_manifest.json`), per-file downloads, and *Open review queue*.
-- **Review drawer:** per flagged field, shows value, confidence breakdown, evidence snippet (with highlight), rule results, and Copilot annotation. Actions: Approve / Correct (with justification) / Reject. Corrections trigger worker revalidation, and the artifacts are regenerated as a new version.
+- **Human review modal:** opened from the review queue or any *Human review* badge.
+  - *Resolve* tab: each review reason explained in plain language, suggested replies, and a mini chat. The analyst types the fix; the worker's review assistant (`POST /v1/reviews/assist`, Copilot, no tools) returns a proposal (approve / reject / set field values), which the analyst applies with one click through the normal resolve endpoint (revalidated by the rules, kept in the audit trail).
+  - *Details* tab: per flagged field, shows value, confidence breakdown, evidence snippet (with highlight), rule results, and Copilot annotation. Actions: Approve / Correct (with justification) / Reject. Corrections trigger worker revalidation, and the artifacts are regenerated as a new version.
 
 ## 9. Observability & quality
 

@@ -57,6 +57,14 @@ def _client() -> ollama.Client:
     return ollama.Client(host=OLLAMA_HOST, timeout=180)
 
 
+def list_models() -> list[str]:
+    """Models pulled in the local Ollama (empty when Ollama is not reachable)."""
+    try:
+        return sorted(m.model for m in _client().list().models)
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def health(model: str = DEFAULT_MODEL) -> tuple[bool, str]:
     try:
         models = [m.model for m in _client().list().models]

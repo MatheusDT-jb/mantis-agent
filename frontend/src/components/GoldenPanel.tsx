@@ -50,10 +50,11 @@ export default function GoldenPanel() {
       <div className="panel-body">
         <div className="col" style={{ padding: 10 }}>
           {sets.data && sets.data.length === 0 && !validation && (
-            <div className="empty">
+            <div className="empty cta">
               <i className="codicon codicon-database" />
-              No golden records yet. Upload a CSV (emissor, cnpj, isin, ticker, classe, status) before starting a run.
-              <button className="btn primary small" onClick={() => input.current?.click()}>
+              <strong>No golden records yet</strong>
+              <span>Upload a CSV with the columns <span className="mono">emissor, cnpj, isin, ticker, classe, status</span> before starting a run.</span>
+              <button className="btn primary" onClick={() => input.current?.click()}>
                 <i className="codicon codicon-cloud-upload" /> Upload CSV
               </button>
             </div>
@@ -103,8 +104,9 @@ export default function GoldenPanel() {
             </div>
           )}
           {upload.error && <div className="error-text">{(upload.error as Error).message}</div>}
-          <input type="text" placeholder="Filter by issuer, ticker, ISIN…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          {active && <input type="text" placeholder="Filter by issuer, ticker, ISIN…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
         </div>
+        {active && (
         <table className="grid">
           <thead>
             <tr><th>Issuer</th><th>Ticker</th><th>ISIN</th><th>Class</th><th>Status</th></tr>
@@ -121,6 +123,7 @@ export default function GoldenPanel() {
             ))}
           </tbody>
         </table>
+        )}
         {records.isLoading && <div className="empty"><i className="codicon codicon-loading spin" /></div>}
       </div>
     </div>

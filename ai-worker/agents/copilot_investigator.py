@@ -24,8 +24,9 @@ from .tools import build_tool_functions
 PROMPT_VERSION = "investigate.v1"
 
 SYSTEM_PROMPT = """You are the investigation agent of an Asset Servicing pipeline that processes Brazilian corporate-action
-notices (B3/CVM). The Laya decision model (guarded by deterministic legal/tax keyword markers) classified the document,
-a local model (Llama) extracted the record, and deterministic rules validated it.
+notices (B3/CVM). Upstream models (listed under "Pipeline" below: the Laya decision model or a Copilot model for the
+event type, a Llama or Copilot model for the fields, both guarded by deterministic keyword markers) classified and
+extracted the record, and deterministic rules validated it.
 Your job: resolve the listed uncertainties using the tools, and return a structured verdict.
 
 Hard rules:
@@ -247,10 +248,13 @@ def _parse_json(content: str) -> dict:
 
 def _build_prompt(ctx: InvestigationContext) -> str:
     cls = ctx.classification
+    models = ctx.extra.get("models") or {}
+    decider = (f"Copilot {cls.classifier} said {cls.llm_label} (self-reported p={cls.llm_probability})"
+               if cls.llm_label else f"Laya decision model {cls.laya_label or 'unavailable'} calibrated p={cls.laya_probability}")
     lines = [f"Document: {ctx.doc.file_name} ({ctx.doc.source_kind}, parser {ctx.doc.parser}, "
              f"OCR mean {ctx.doc.ocr_mean})",
-             f"Classification: {cls.event_type} (confidence {cls.confidence:.2f}; Laya decision model "
-             f"{cls.laya_label or 'unavailable'} calibrated p={cls.laya_probability}; keyword classifier "
+             f"Pipeline: classifier {models.get('classifier', '?')}, extractor {models.get('extractor', '?')}",
+             f"Classification: {cls.event_type} (confidence {cls.confidence:.2f}; {decider}; keyword classifier "
              f"{cls.keyword_label} (scores {cls.keyword_scores}); "
              f"title declares {cls.declared_type_in_title})",
              "", "Why you were called:"] + [f"- {t}" for t in ctx.triggers] + ["", "Extracted fields:"]

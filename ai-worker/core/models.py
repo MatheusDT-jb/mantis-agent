@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 EventType = Literal[
     "DIVIDENDO",
@@ -49,7 +49,9 @@ class Evidence(BaseModel):
 
 class ConfidenceBreakdown(BaseModel):
     final: float = 0.0
-    llm: float | None = Field(default=None, description="Geometric mean of value-token probabilities (Llama logprobs)")
+    llm: float | None = Field(default=None, description="Extraction-model certainty: geometric mean of value-token "
+                              "probabilities (Llama logprobs, hybrid mode) or Copilot's self-reported confidence capped "
+                              "at 0.90 (Copilot-only mode)")
     min_token_p: float | None = None
     weakest_token_alternative: str | None = Field(default=None, description="Top alternative at the weakest token")
     evidence: float | None = None
@@ -113,6 +115,11 @@ class Classification(BaseModel):
     declared_type_in_title: str | None = None
     conflict: bool = False
     confidence: float = 0.0
+    classifier: str | None = Field(default=None, description="Decider: 'laya:<checkpoint>' (hybrid), "
+                                   "'copilot:<model>' (Copilot-only) or 'keywords' (fallback)")
+    llm_label: str | None = Field(default=None, description="Copilot-only mode: label returned by the Copilot model")
+    llm_probability: float | None = Field(default=None, description="Copilot-only mode: the model's self-reported "
+                                          "confidence (before the 0.90 cap)")
     keyword_label: str | None = None
     keyword_scores: dict[str, float] = Field(default_factory=dict)
     laya_label: str | None = None
@@ -188,6 +195,9 @@ class RunInfo(BaseModel):
     processed_at: str
     pipeline_version: str
     policy_profile: str
+    pipeline_mode: Literal["hybrid", "copilot"] = Field(
+        default="hybrid", description="hybrid: Laya classifies, Ollama extracts, Copilot investigates; "
+        "copilot: Copilot classifies, extracts and investigates (no local models besides OCR)")
     models: dict[str, str | None] = Field(default_factory=dict)
     golden_records: dict[str, Any] = Field(default_factory=dict)
 

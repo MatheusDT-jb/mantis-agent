@@ -65,6 +65,31 @@ public sealed class WorkerClient(HttpClient http, IOptions<CaeOptions> options)
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<JsonObject>(ct) : null;
     }
 
+    /// <summary>Extracted text of a document for the UI preview (worker parsers + OCR).</summary>
+    public async Task<(JsonObject? Result, string? Error)> PreviewAsync(object payload, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/preview");
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        if (resp.IsSuccessStatusCode) return (await resp.Content.ReadFromJsonAsync<JsonObject>(ct), null);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        try { return (null, JsonNode.Parse(body)?["detail"]?.GetValue<string>() ?? body); }
+        catch (JsonException) { return (null, body); }
+    }
+
+    /// <summary>Review assistant: analyst instruction → proposal (approve / reject / correct). Never applies anything.</summary>
+    public async Task<(JsonObject? Proposal, string? Error)> ReviewAssistAsync(object payload, string token, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/reviews/assist", token);
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (resp.IsSuccessStatusCode) return (JsonNode.Parse(body)!.AsObject(), null);
+        string? detail = null;
+        try { detail = (JsonNode.Parse(body) as JsonObject)?["detail"]?.ToString(); } catch (JsonException) { }
+        return (null, detail ?? $"worker returned {(int)resp.StatusCode}");
+    }
+
     /// <summary>Streams the worker's SSE chat response (raw lines) to the caller.</summary>
     public async Task<HttpResponseMessage> ChatAsync(object payload, string token, CancellationToken ct)
     {

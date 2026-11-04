@@ -1,6 +1,8 @@
 using Cae.Backend.Infrastructure;
 using Cae.Data;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace Cae.Backend.Endpoints;
@@ -12,6 +14,13 @@ public static class DocumentEndpoints
         ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".docx", ".doc", ".rtf", ".odt", ".xlsx", ".xlsm",
         ".xls", ".ods", ".csv", ".tsv", ".pptx", ".ppt", ".odp", ".txt", ".md", ".markdown", ".html", ".htm", ".xml", ".json",
         ".eml", ".msg", ".zip",
+    };
+
+    /// <summary>Formats served inline for the in-app preview (browser-native, no script execution).</summary>
+    public static readonly Dictionary<string, string> InlineTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".pdf"] = "application/pdf", [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg",
+        [".gif"] = "image/gif", [".webp"] = "image/webp", [".bmp"] = "image/bmp",
     };
 
     public static void MapDocuments(this IEndpointRouteBuilder app)
@@ -61,11 +70,43 @@ public static class DocumentEndpoints
             return Results.Ok(results);
         }).DisableAntiforgery();
 
-        g.MapGet("/{id:guid}/content", async (Guid id, CaeDbContext db, IBlobStore blobs, CancellationToken ct) =>
+        g.MapGet("/{id:guid}/content", async (Guid id, bool? inline, HttpContext http, CaeDbContext db, IBlobStore blobs, CancellationToken ct) =>
         {
             var d = await db.Documents.FindAsync([id], ct);
             if (d is null) return Results.NotFound();
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            var ext = Path.GetExtension(d.FileName).ToLowerInvariant();
+            if (inline == true && InlineTypes.TryGetValue(ext, out var inlineType))
+            {
+                // Shown inside the UI preview. Only formats the browser renders without running scripts (no HTML/SVG).
+                http.Response.Headers.ContentDisposition =
+                    new System.Net.Http.Headers.ContentDispositionHeaderValue("inline") { FileNameStar = d.FileName }.ToString();
+                return Results.File(await blobs.OpenReadAsync(d.BlobKey, ct), inlineType, enableRangeProcessing: true);
+            }
             return Results.File(await blobs.OpenReadAsync(d.BlobKey, ct), d.ContentType, d.FileName, enableRangeProcessing: true);
+        });
+
+        // Text the agent reads (OCR included), for the preview of formats the browser can't display (docx, xlsx, eml, tiff…).
+        g.MapGet("/{id:guid}/text", async (Guid id, CaeDbContext db, IBlobStore blobs, WorkerClient worker, IMemoryCache cache,
+            CancellationToken ct) =>
+        {
+            var d = await db.Documents.FindAsync([id], ct);
+            if (d is null) return Results.NotFound();
+            var key = $"preview-text:{d.Sha256}";
+            if (cache.TryGetValue(key, out JsonObject? hit)) return Results.Ok(hit);
+            using var ms = new MemoryStream();
+            await using (var s = await blobs.OpenReadAsync(d.BlobKey, ct)) await s.CopyToAsync(ms, ct);
+            try
+            {
+                var (result, error) = await worker.PreviewAsync(new { file_name = d.FileName, content_b64 = Convert.ToBase64String(ms.ToArray()) }, ct);
+                if (result is null) return Results.UnprocessableEntity(new { error = error ?? "The AI worker could not read this document" });
+                cache.Set(key, result, TimeSpan.FromHours(1));
+                return Results.Ok(result);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Json(new { error = "The AI worker is not reachable; extracted text is unavailable" }, statusCode: 503);
+            }
         });
 
         g.MapDelete("/{id:guid}", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>

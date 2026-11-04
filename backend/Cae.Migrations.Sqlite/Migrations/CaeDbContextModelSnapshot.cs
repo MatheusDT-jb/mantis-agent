@@ -520,6 +520,13 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.Property<string>("Message")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ModelsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PipelineMode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PolicyProfile")
                         .IsRequired()
                         .HasColumnType("TEXT");

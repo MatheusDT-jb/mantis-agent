@@ -11,10 +11,13 @@ namespace Cae.Backend.Endpoints;
 
 public static class RunEndpoints
 {
-    public record CreateRunRequest(List<Guid> DocumentIds, Guid? GoldenSetId, string? PolicyProfile, bool? UseCopilot);
+    public record CreateRunRequest(List<Guid> DocumentIds, Guid? GoldenSetId, string? PolicyProfile, bool? UseCopilot,
+        string? PipelineMode = null, Dictionary<string, string?>? Models = null);
     public record ResolveRequest(string Action, List<CorrectionInput>? Corrections, string? Justification);
     public record CorrectionInput(string Field, string? Value, string? Justification);
-    public record ChatRequest(string Question);
+    public record ChatRequest(string Question, string? Model = null);
+    public record AssistTurn(string Role, string Content);
+    public record AssistRequest(string Message, List<AssistTurn>? History, string? Model = null);
 
     public static void MapRuns(this IEndpointRouteBuilder app)
     {
@@ -36,10 +39,17 @@ public static class RunEndpoints
             if (golden is null) return Results.BadRequest(new { error = "No golden records set available" });
             var token = await cu.GetTokenAsync(ct);
             var useCopilot = (req.UseCopilot ?? true) && token is not null;
+            var mode = req.PipelineMode is "copilot" ? "copilot" : "hybrid";
+            if (mode == "copilot" && token is null)
+                return Results.BadRequest(new { error = "Copilot-only mode needs a Copilot sign-in" });
+            string[] allowedModelKeys = ["classify", "extract", "investigate", "local_extract"];
+            var models = (req.Models ?? []).Where(kv => allowedModelKeys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                .ToDictionary(kv => kv.Key, kv => kv.Value!.Trim());
             var run = new Run
             {
                 ShortId = Guid.NewGuid().ToString("N")[..10], GoldenSetId = golden.Id, StartedBy = cu.Login, UseCopilot = useCopilot,
                 PolicyProfile = req.PolicyProfile ?? opts.Value.DefaultPolicyProfile,
+                PipelineMode = mode, ModelsJson = models.Count > 0 ? JsonSerializer.Serialize(models) : null,
             };
             foreach (var d in docs)
             {
@@ -48,7 +58,7 @@ public static class RunEndpoints
                     run.Steps.Add(new RunStep { DocumentName = d.FileName, Stage = RunService.Stages[i], Order = i });
             }
             db.Runs.Add(run);
-            audit.Add(cu.Login, "run.create", "Run", run.Id.ToString(), new { documents = docs.Count, golden = golden.Name, useCopilot });
+            audit.Add(cu.Login, "run.create", "Run", run.Id.ToString(), new { documents = docs.Count, golden = golden.Name, useCopilot, mode, models });
             await db.SaveChangesAsync(ct);
 
             var callback = opts.Value.InternalBaseUrl ?? $"{http.Request.Scheme}://{http.Request.Host}";
@@ -63,7 +73,9 @@ public static class RunEndpoints
                     policy_profile = run.PolicyProfile,
                     callback_url = callback,
                     use_copilot = useCopilot,
-                }, useCopilot ? token : null, ct);
+                    pipeline_mode = mode,
+                    models,
+                }, useCopilot || mode == "copilot" ? token : null, ct);
                 run.Status = RunStatus.Running;
                 run.StartedAt = DateTime.UtcNow;
             }
@@ -88,6 +100,7 @@ public static class RunEndpoints
             {
                 run.Id, run.ShortId, run.Status, run.Message, run.PolicyProfile, run.UseCopilot, run.StartedBy, run.CreatedAt,
                 run.StartedAt, run.FinishedAt, golden = new { run.GoldenSet!.Id, run.GoldenSet.Name, run.GoldenSet.Version },
+                run.PipelineMode, models = run.ModelsJson is null ? null : JsonNode.Parse(run.ModelsJson),
                 summary = run.SummaryJson is null ? null : JsonNode.Parse(run.SummaryJson),
                 stages = RunService.Stages,
                 documents = run.Documents.OrderBy(d => d.FileName).Select(d => new { d.DocumentId, d.FileName, d.Status, d.Decision }),
@@ -230,6 +243,42 @@ public static class RunEndpoints
             return Results.Ok(new { task.Id, task.Status, task.Resolution, rec.ReviewState, decision = rec.Decision, reasons = JsonNode.Parse(task.ReasonsJson) });
         });
 
+        // Review assistant: the analyst describes the fix in plain language; Copilot returns a proposal that the
+        // analyst then applies through /resolve (nothing is changed here).
+        rv.MapPost("/{id:guid}/assist", async (Guid id, AssistRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
+            CurrentUser cu, Audit audit, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Message)) return Results.BadRequest(new { error = "Message is required" });
+            var token = await cu.GetTokenAsync(ct);
+            if (token is null) return Results.Json(new { error = "Sign in to Copilot to use the review assistant" }, statusCode: 401);
+            var task = await db.ReviewTasks.FindAsync([id], ct);
+            if (task is null) return Results.NotFound();
+            var rec = await db.Records.FindAsync([task.RecordRowId], ct);
+            if (rec is null) return Results.NotFound();
+            var (proposal, error) = await worker.ReviewAssistAsync(new
+            {
+                record = JsonNode.Parse(rec.PayloadJson),
+                reasons = JsonNode.Parse(task.ReasonsJson),
+                message = req.Message,
+                history = (req.History ?? []).TakeLast(8).Select(h => new { role = h.Role, content = h.Content }),
+                copilot_model = string.IsNullOrWhiteSpace(req.Model) ? null : req.Model,
+            }, token, ct);
+            if (proposal is null) return Results.Json(new { error = error ?? "Review assistant failed" }, statusCode: 502);
+            if (proposal["usage"] is JsonArray calls)
+                foreach (var call in calls.OfType<JsonObject>())
+                {
+                    call["document"] = task.DocumentName;
+                    await runs.AddUsageAsync(task.RunId, call, cu.Login, ct);
+                }
+            proposal.Remove("usage");
+            audit.Add(cu.Login, "review.assist", "Record", rec.RecordId, new
+            {
+                task = task.Id, req.Message, action = proposal["action"]?.GetValue<string>(), corrections = proposal["corrections"]?.ToJsonString(),
+            });
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(proposal);
+        });
+
         // ------------------------------------------------------------------ chat
         g.MapGet("/{id:guid}/chat", async (Guid id, CaeDbContext db, CancellationToken ct) =>
             Results.Ok(await db.ChatMessages.Where(m => m.RunId == id).OrderBy(m => m.At)
@@ -256,6 +305,7 @@ public static class RunEndpoints
                 history = history.TakeLast(12),
                 records = records.Select(p => JsonNode.Parse(p)),
                 exceptions_md = excMd,
+                copilot_model = string.IsNullOrWhiteSpace(req.Model) ? null : req.Model,
             }, token, ct);
             http.Response.ContentType = "text/event-stream";
             http.Response.Headers.CacheControl = "no-cache";
