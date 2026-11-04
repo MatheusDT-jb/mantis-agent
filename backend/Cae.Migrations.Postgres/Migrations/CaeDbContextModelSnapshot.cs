@@ -527,6 +527,13 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("Message")
                         .HasColumnType("text");
 
+                    b.Property<string>("ModelsJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PipelineMode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("PolicyProfile")
                         .IsRequired()
                         .HasColumnType("text");

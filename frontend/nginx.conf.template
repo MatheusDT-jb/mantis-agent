@@ -26,6 +26,12 @@ server {
         proxy_set_header Host $host;
     }
 
+    # pdf.js worker is an ES module: browsers refuse module scripts not served as JavaScript.
+    location ~* \.mjs$ {
+        types { text/javascript mjs; }
+        try_files $uri =404;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

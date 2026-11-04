@@ -81,6 +81,8 @@ export interface RunDetail {
   startedAt?: string
   finishedAt?: string
   golden: { id: string; name: string; version: number }
+  pipelineMode?: 'hybrid' | 'copilot'
+  models?: Record<string, string> | null
   stages: string[]
   documents: { documentId: string; fileName: string; status: string; decision?: string }[]
   steps: RunStep[]
@@ -165,13 +167,17 @@ export interface RuleResult {
 
 export interface CorporateActionRecord {
   record_id: string
-  document: { file_name: string; source_kind: string; parser: string; pages: number; ocr_mean_confidence?: number | null }
+  run?: { pipeline_mode?: 'hybrid' | 'copilot'; models?: Record<string, string | null> }
+  document: { file_name: string; source_kind: string; parser: string; pages: number; ocr_mean_confidence?: number | null; text_chars?: number }
   classification?: {
     event_type: string
     event_subtype?: string | null
     declared_type_in_title?: string | null
     conflict: boolean
     confidence: number
+    classifier?: string | null
+    llm_label?: string | null
+    llm_probability?: number | null
     keyword_label?: string | null
     laya_label?: string | null
     laya_probability?: number | null
@@ -180,9 +186,27 @@ export interface CorporateActionRecord {
   } | null
   fields: Record<string, FieldResult>
   validation?: { golden_record: { status: string; matched_by?: string; checks: RuleResult[] }; rules: RuleResult[] } | null
-  investigation: { triggered: boolean; trigger_reasons: string[]; summary?: string | null; error?: string | null; tool_calls: { tool: string }[] }
+  investigation: {
+    triggered: boolean
+    trigger_reasons: string[]
+    agent?: string | null
+    model?: string | null
+    summary?: string | null
+    error?: string | null
+    tool_calls: { tool: string }[]
+    verdicts?: { field: string; verdict: 'CONFIRMED' | 'CORRECTED' | 'UNRESOLVED'; value?: string | null; confidence_after: number; evidence_verified?: boolean; note?: string }[]
+    classification_verdict?: string | null
+  }
   routing: { decision: string; priority?: string | null; reasons: ReviewReason[]; notes: string[]; justification: string; document_confidence: number }
   human_review?: { state: string; by: string; at: string; action: string; justification: string }
+}
+
+export interface ReviewAssistProposal {
+  reply: string
+  action: 'correct' | 'approve' | 'reject' | 'none'
+  corrections: { field: string; value: string | null }[]
+  justification: string
+  model?: string | null
 }
 
 export interface ChatMessage {
@@ -295,3 +319,17 @@ export interface TelemetryDocument {
 }
 
 export interface TelemetryRun { id: string; shortId: string; createdAt: string; status: string; documents: number }
+
+/** Text the AI worker extracts from a document (one part per file for zip / e-mail attachments). */
+export interface DocumentText {
+  parts: {
+    file_name: string
+    parser?: string
+    source_kind?: string
+    pages?: number
+    ocr_mean?: number | null
+    text?: string
+    warnings?: string[]
+    error?: string
+  }[]
+}

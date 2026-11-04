@@ -166,6 +166,45 @@
           "title": "Confidence",
           "type": "number"
         },
+        "classifier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Decider: 'laya:<checkpoint>' (hybrid), 'copilot:<model>' (Copilot-only) or 'keywords' (fallback)",
+          "title": "Classifier"
+        },
+        "llm_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Copilot-only mode: label returned by the Copilot model",
+          "title": "Llm Label"
+        },
+        "llm_probability": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Copilot-only mode: the model's self-reported confidence (before the 0.90 cap)",
+          "title": "Llm Probability"
+        },
         "keyword_label": {
           "anyOf": [
             {
@@ -276,7 +315,7 @@
             }
           ],
           "default": null,
-          "description": "Geometric mean of value-token probabilities (Llama logprobs)",
+          "description": "Extraction-model certainty: geometric mean of value-token probabilities (Llama logprobs, hybrid mode) or Copilot's self-reported confidence capped at 0.90 (Copilot-only mode)",
           "title": "Llm"
         },
         "min_token_p": {
@@ -999,6 +1038,16 @@
           "title": "Policy Profile",
           "type": "string"
         },
+        "pipeline_mode": {
+          "default": "hybrid",
+          "description": "hybrid: Laya classifies, Ollama extracts, Copilot investigates; copilot: Copilot classifies, extracts and investigates (no local models besides OCR)",
+          "enum": [
+            "hybrid",
+            "copilot"
+          ],
+          "title": "Pipeline Mode",
+          "type": "string"
+        },
         "models": {
           "additionalProperties": {
             "anyOf": [
@@ -1073,7 +1122,7 @@
   },
   "properties": {
     "schema_version": {
-      "default": "1.1.0",
+      "default": "1.2.0",
       "title": "Schema Version",
       "type": "string"
     },

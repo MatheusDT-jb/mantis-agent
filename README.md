@@ -78,9 +78,18 @@ The script checks prerequisites (offering to install or start what is missing), 
 
 On Linux/macOS `start.sh` installs per user where possible (.NET via `dotnet-install.sh` into `~/.dotnet`, uv, and the official Node.js 22 build into `~/.local`) and uses the package manager with `sudo` for system pieces (ICU and the OCR libraries libGL/GLib, Ollama, Docker Engine). On WSL it ignores the Windows programs on PATH and refuses to set up a checkout shared with Windows (e.g. `/mnt/c/...`), because that would replace the Windows `.venv`/`node_modules`: clone the repo into the Linux filesystem instead.
 
-- **Sign in to Copilot** (third column): GitHub **Device Flow** (needs a GitHub OAuth App with Device Flow enabled; set its client id as the Aspire parameter `github-client-id`, or `GitHub:ClientId`) or a **fine-grained PAT** (`github_pat_…`, permission *Copilot Requests*).
+| Switch (`start.ps1` / `start.sh`) | Effect |
+|---|---|
+| `-Yes` / `--yes` | Answer yes to every install/start/update prompt (unattended setup) |
+| `-SkipUpdates` / `--skip-updates` | Skip the toolchain update check (offline or faster start) |
+| `-CheckUpdates` / `--check-updates` | Also report outdated project packages (Aspire, NuGet, dotnet-ef, Python, npm); report only, nothing is changed |
+| `-SetupOnly` / `--setup-only` | Check and set up the environment, then exit without stopping or starting anything |
+
+On Linux/macOS `start.sh` installs per user where possible (.NET via `dotnet-install.sh` into `~/.dotnet`, uv, and the official Node.js 22 build into `~/.local`) and uses the package manager with `sudo` for system pieces (ICU and the OCR libraries libGL/GLib, Ollama, Docker Engine). On WSL it ignores the Windows programs on PATH and refuses to set up a checkout shared with Windows (e.g. `/mnt/c/...`), because that would replace the Windows `.venv`/`node_modules`: clone the repo into the Linux filesystem instead.
+
+- **Sign in to Copilot** (third column): GitHub **Device Flow** (uses the project's GitHub OAuth App, client id `Ov23lisPW9jhekZcKOs9` in `aspire/AppHost/appsettings.json`; to use your own app, register one with *Device Flow* enabled and override `GitHub:ClientId` or the Aspire parameter `github-client-id`) or a **fine-grained PAT** (`github_pat_…`, permission *Copilot Requests*).
 - **Upload documents** (first column, any supported format) and optionally your own **golden records CSV** (second column).
-- **Run agent** → watch the GitHub-Actions-style dashboard → completion pop-up with downloads → chat about the results, and resolve the **human review queue** (approve / correct / reject; corrections are revalidated).
+- **Run agent** → watch the GitHub-Actions-style dashboard (click any job cell for a plain-language summary of that step) → completion pop-up with downloads → chat about the results, and resolve the **human review queue**: click a *Human review* badge, read the problems in plain language and type the fix (e.g. "the correct payment date is 17/07/2026"); Copilot prepares the change and you apply it with one click. The *Details* tab keeps the field-by-field view (approve / correct / reject; corrections are revalidated).
 
 ---
 
@@ -91,6 +100,8 @@ document ─► parse/OCR ─► classify (Laya decision model + keyword rules) 
          ─► ground every value in the source ─► validate (golden records + coherence rules)
          ─► confidence fusion ─► [Copilot investigation with tools] ─► routing ─► JSON + exceptions report
 ```
+
+Two **pipeline modes**, chosen per run in *Run settings* (gear next to *Run agent*), each LLM step with its own model picker: **Hybrid** (default, above: Laya + Ollama locally, Copilot only for uncertain documents) and **Copilot only** (Copilot classifies, extracts and investigates; no Laya/Ollama, RapidOCR still reads scans; extraction confidence is Copilot's self-reported value capped at 0.90). Both score 100% / 8/8 / 8/8 on the sample batch. See [planning/08](./planning/08-pipeline-modes.md).
 
 | Step | Implementation |
 |---|---|

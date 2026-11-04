@@ -34,6 +34,17 @@ class Investigator(Protocol):
     async def investigate(self, ctx: InvestigationContext) -> Investigation: ...
 
 
+class PipelineModels(Protocol):
+    """Cloud models replacing the local ones in Copilot-only mode (classification + extraction)."""
+    name: str
+    classify_model: str | None
+    extract_model: str | None
+
+    async def classify(self, doc: ParsedDocument) -> tuple[Any, list[Any]]: ...
+
+    async def extract(self, doc: ParsedDocument, event_type: str) -> tuple[Any, list[Any]]: ...
+
+
 class NullInvestigator:
     """Used with --no-copilot or when no credentials are available: escalates instead of investigating."""
 

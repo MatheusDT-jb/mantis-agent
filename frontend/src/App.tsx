@@ -8,7 +8,8 @@ import DocumentsPanel from './components/DocumentsPanel'
 import GoldenPanel from './components/GoldenPanel'
 import CopilotPanel from './components/CopilotPanel'
 import CompletionModal from './components/CompletionModal'
-import ReviewDrawer from './components/ReviewDrawer'
+import ReviewModal from './components/ReviewModal'
+import SettingsModal from './components/SettingsModal'
 import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
 import { StatusIcon } from './components/common'
@@ -108,7 +109,8 @@ export default function App() {
       </footer>
 
       <CompletionModal />
-      <ReviewDrawer />
+      <ReviewModal />
+      <SettingsModal />
       <RecordModal />
       <TelemetryModal />
     </div>

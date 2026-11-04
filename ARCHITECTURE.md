@@ -31,7 +31,7 @@ Browser ──► Frontend (React) ──REST/SignalR──► Backend (.NET) �
 |---|---|---|
 | **Aspire AppHost** | `aspire/AppHost` | One command to start everything. Asks for **Dev** (SQLite, native processes) or **Production-style** (all containers, PostgreSQL). Wires connection strings, health checks, and the dashboard |
 | **Aspire ServiceDefaults** | `aspire/ServiceDefaults` | OpenTelemetry, health endpoints, and resilience defaults for .NET services |
-| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat). Completion pop-up with downloads, a review drawer, and a **Telemetry** page (header button): documents, confident vs. uncertain data, AI credits/tokens/est. USD, cost per document, processing time and time to done |
+| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format; the eye button previews a document in place of the list, including the text the agent extracts), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat; clicking a job cell shows a plain-language summary of what passed, failed or was uncertain, with the raw log one click away). Completion pop-up with downloads, a **human review modal** (*Resolve*: problems in plain language + a mini chat where the analyst types the fix and Copilot prepares a proposal to apply; *Details*: every flagged field with evidence and manual corrections), and a **Telemetry** page (header button): documents, confident vs. uncertain data, AI credits/tokens/est. USD, cost per document, processing time and time to done |
 | **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads, golden-record sets, runs, review tasks, artifacts, chat proxy, SignalR live events. **EF Core** with tracked migrations for SQLite and PostgreSQL |
 | **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Llama client, rules engine, Copilot investigator and chat agent, report writers. Also a **CLI** (`cae run`) that works without the UI |
 | **Ollama** | host or container | Runs the open-source **Llama** model locally. JSON-schema-constrained output with token logprobs |
@@ -62,6 +62,10 @@ Laya cannot extract free values like dates, amounts or ISINs. Its question types
 - When Laya is not confident (< 0.90) and strong body markers point elsewhere, the markers set the label (e.g. a JCP legal basis beats a "Dividendos" title, doc 03), still with a low confidence.
 - Raw Laya is over-confident (doc 03: DIVIDENDO at 0.99 when it is JCP). `tests/eval/calibrate_laya.py` fits a temperature on the labeled documents plus label-preserving variants. Refit it after changing the question or the checkpoint.
 - If Laya is unavailable (or `CAE_LAYA=0`), the keyword markers decide with a capped confidence (0.6), so every document is investigated.
+
+### Pipeline modes
+
+That is the default **Hybrid** mode. A **Copilot-only** mode replaces Laya and Ollama with Copilot for classification and extraction (`agents/copilot_pipeline.py`; RapidOCR still reads scans). The same keyword guard, grounding, rules and routing apply; because Copilot exposes no token probabilities, its self-reported confidence is capped at 0.90 unless corroborated. The mode and the model of every LLM step (classify, extract, investigate, chat, review assistant) are chosen in *Run settings* and stored with each run and record ([planning/08](./planning/08-pipeline-modes.md)).
 
 ## AWS version
 

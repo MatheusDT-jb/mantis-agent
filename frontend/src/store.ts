@@ -1,6 +1,19 @@
 import { create } from 'zustand'
 
 type RightTab = 'dashboard' | 'chat'
+export type PipelineMode = 'hybrid' | 'copilot'
+/** Copilot model ids for classify / extract / investigate / chat / review; Ollama model for local_extract */
+export interface ModelChoices { classify: string; extract: string; investigate: string; local_extract: string; chat: string; review: string }
+
+const EMPTY_MODELS: ModelChoices = { classify: '', extract: '', investigate: '', local_extract: '', chat: '', review: '' }
+
+function loadModels(): ModelChoices {
+  try {
+    return { ...EMPTY_MODELS, ...(JSON.parse(localStorage.getItem('cae.models') ?? '{}') as Partial<ModelChoices>) }
+  } catch {
+    return EMPTY_MODELS
+  }
+}
 
 interface UiState {
   selectedDocs: Set<string>
@@ -16,14 +29,30 @@ interface UiState {
   setCompletionRunId: (id?: string) => void
   reviewOpen: boolean
   setReviewOpen: (open: boolean) => void
+  /** recordId to focus when the review modal opens (e.g. from a "Human review" badge) */
+  reviewFocus?: string
+  openReview: (recordId?: string) => void
   recordView?: { runId: string; recordId: string }
   setRecordView: (v?: { runId: string; recordId: string }) => void
   theme: 'light' | 'dark'
   toggleTheme: () => void
   policyProfile: string
   setPolicyProfile: (p: string) => void
+  /** run setting: let Copilot double-check uncertain documents */
+  useCopilot: boolean
+  setUseCopilot: (on: boolean) => void
+  /** hybrid: Laya + Ollama + Copilot · copilot: Copilot classifies, extracts and investigates */
+  pipelineMode: PipelineMode
+  setPipelineMode: (m: PipelineMode) => void
+  /** model per LLM step ('' = default) */
+  models: ModelChoices
+  setModel: (step: keyof ModelChoices, model: string) => void
+  settingsOpen: boolean
+  setSettingsOpen: (open: boolean) => void
   telemetryOpen: boolean
   setTelemetryOpen: (open: boolean) => void
+  previewDocId?: string
+  setPreviewDocId: (id?: string) => void
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -47,7 +76,8 @@ export const useUi = create<UiState>((set) => ({
   setRightTab: (rightTab) => set({ rightTab }),
   setCompletionRunId: (completionRunId) => set({ completionRunId }),
   reviewOpen: false,
-  setReviewOpen: (reviewOpen) => set({ reviewOpen }),
+  setReviewOpen: (reviewOpen) => set({ reviewOpen, ...(reviewOpen ? {} : { reviewFocus: undefined }) }),
+  openReview: (reviewFocus) => set({ reviewOpen: true, reviewFocus }),
   setRecordView: (recordView) => set({ recordView }),
   theme: (localStorage.getItem('cae.theme') as 'light' | 'dark') ?? 'light',
   toggleTheme: () =>
@@ -56,8 +86,31 @@ export const useUi = create<UiState>((set) => ({
       localStorage.setItem('cae.theme', theme)
       return { theme }
     }),
-  policyProfile: 'case',
-  setPolicyProfile: (policyProfile) => set({ policyProfile }),
+  policyProfile: localStorage.getItem('cae.policyProfile') ?? 'case',
+  setPolicyProfile: (policyProfile) => {
+    localStorage.setItem('cae.policyProfile', policyProfile)
+    set({ policyProfile })
+  },
+  useCopilot: localStorage.getItem('cae.useCopilot') !== 'false',
+  setUseCopilot: (useCopilot) => {
+    localStorage.setItem('cae.useCopilot', String(useCopilot))
+    set({ useCopilot })
+  },
+  pipelineMode: localStorage.getItem('cae.pipelineMode') === 'copilot' ? 'copilot' : 'hybrid',
+  setPipelineMode: (pipelineMode) => {
+    localStorage.setItem('cae.pipelineMode', pipelineMode)
+    set({ pipelineMode })
+  },
+  models: loadModels(),
+  setModel: (step, model) =>
+    set((s) => {
+      const models = { ...s.models, [step]: model }
+      localStorage.setItem('cae.models', JSON.stringify(models))
+      return { models }
+    }),
+  settingsOpen: false,
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   telemetryOpen: false,
   setTelemetryOpen: (telemetryOpen) => set({ telemetryOpen }),
+  setPreviewDocId: (previewDocId) => set({ previewDocId }),
 }))
