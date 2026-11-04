@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "record_id": "05_aurora_saneamento_dividendo_datas#1",
   "document": {
     "file_name": "05_aurora_saneamento_dividendo_datas.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1068
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:15:57.748603+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:27:42.260104+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": "INTERCALAR",
     "declared_type_in_title": "DIVIDENDO",
     "conflict": false,
-    "confidence": 0.9982,
-    "llm_label": "DIVIDENDO",
-    "llm_probability": 0.999,
+    "confidence": 0.9975,
     "keyword_label": "DIVIDENDO",
     "keyword_scores": {
       "DIVIDENDO": 6.5
@@ -51,19 +49,23 @@
     "alternatives": [
       {
         "event_type": "DIVIDENDO",
-        "p": 0.9998
-      },
-      {
-        "event_type": "OUTRO",
-        "p": 0.0001
+        "p": 0.9975
       },
       {
         "event_type": "JCP",
-        "p": 0.0001
+        "p": 0.0003
+      },
+      {
+        "event_type": "BONIFICACAO",
+        "p": 0.0003
+      },
+      {
+        "event_type": "GRUPAMENTO",
+        "p": 0.0003
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → DIVIDENDO (p=1.00); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 6.5}); Laya → DIVIDENDO (calibrated p=1.00, p(DIVIDENDO)=1.00, T=2.5); LLM rationale: distribution of profits/reserves as dividends (incl. intercalares/intermediários); Copilot confirmed DIVIDENDO (0.98) with verified evidence: The body describes interim dividends paid from profit reserves. It cites no JCP legal basis and no 17.5% IRRF.",
+    "justification": "Laya → DIVIDENDO (calibrated p=1.00, p(DIVIDENDO)=1.00, T=2.5); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 6.5}); body markers agree; Copilot confirmed DIVIDENDO (0.98) with verified evidence: The body describes interim dividends paid from profit reserves. It has no JCP or Lei 9.249 reference and no IRRF withholding.",
     "evidence": [
       {
         "page": 1,
@@ -128,22 +130,6 @@
         ],
         "match": "AGENT",
         "ocr_confidence": null
-      },
-      {
-        "page": 1,
-        "quote": "Tipo de evento Dividendo intercalar",
-        "char_span": [
-          675,
-          710
-        ],
-        "bbox": [
-          62.9,
-          276.9,
-          326.9,
-          286.0
-        ],
-        "match": "AGENT",
-        "ocr_confidence": null
       }
     ],
     "tax_treatment_note": "Since 2026 (Lei 15.270/2025) dividends are subject to 10% IRRF only on the portion above R$ 50,000/month per beneficiary from the same payer: net per share is holder-dependent."
@@ -157,8 +143,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9942,
-        "min_token_p": 0.9471,
+        "llm": 0.9937,
+        "min_token_p": 0.9414,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -202,7 +188,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9996,
-        "min_token_p": 0.9978,
+        "min_token_p": 0.9975,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -245,8 +231,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9933,
-        "min_token_p": 0.9489,
+        "llm": 0.9953,
+        "min_token_p": 0.9639,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -399,7 +385,7 @@
       "confidence": {
         "final": 0.9985,
         "llm": 0.9985,
-        "min_token_p": 0.9899,
+        "min_token_p": 0.9897,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -439,8 +425,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.992,
-        "min_token_p": 0.9542,
+        "llm": 0.9907,
+        "min_token_p": 0.9463,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -484,9 +470,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9994,
-        "llm": 0.9994,
-        "min_token_p": 0.9977,
+        "final": 0.9996,
+        "llm": 0.9996,
+        "min_token_p": 0.9982,
         "weakest_token_alternative": null,
         "evidence": 0.95,
         "ocr": null,
@@ -548,13 +534,13 @@
       "confidence": {
         "final": 0.5,
         "llm": 0.9998,
-        "min_token_p": 0.9994,
+        "min_token_p": 0.9995,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 0.5,
         "cross": 0.05,
-        "investigation": null
+        "investigation": 0.9998
       },
       "evidence": [
         {
@@ -572,6 +558,22 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data “ex-dividendos” 16/07/2026",
+          "char_span": [
+            820,
+            851
+          ],
+          "bbox": [
+            63.4,
+            360.7,
+            288.0,
+            368.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
         }
       ],
       "rules_applied": [
@@ -583,8 +585,8 @@
       "annotations": [
         {
           "author": "copilot",
-          "verdict": "UNRESOLVED",
-          "text": "The document states ex-date 16/07/2026 in both the body and the table. That is consistent with record date 15/07 and passes DT-002 and DT-003. DT-004 still fails because the payment date is earlier. I can't override a blocking rule.",
+          "verdict": "CONFIRMED",
+          "text": "The ex-date of 16/07/2026 is consistent with the record date of 15/07/2026 and appears twice in the document. The DT-004 failure comes from the payment date, not from this date.",
           "evidence_verified": true
         }
       ],
@@ -600,8 +602,8 @@
       "derivation": null,
       "confidence": {
         "final": 0.5,
-        "llm": 0.9924,
-        "min_token_p": 0.9625,
+        "llm": 0.992,
+        "min_token_p": 0.9622,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -635,7 +637,7 @@
         {
           "author": "copilot",
           "verdict": "UNRESOLVED",
-          "text": "The document states payment date 10/07/2026, which is before the record date (15/07) and ex-date (16/07). This looks like an error in the source notice. Nothing in the document supports a different date, so I did not correct it. DT-004 is a blocking failure, so this needs manual review.",
+          "text": "The document states a payment date of 10/07/2026, which is before the record date (15/07) and the ex-date (16/07). This is probably an error in the source notice. I cannot override the failed blocking rule DT-004 and the document gives no other date, so this stays unresolved and needs manual review.",
           "evidence_verified": true
         }
       ],
@@ -652,7 +654,7 @@
       "confidence": {
         "final": 0.9997,
         "llm": 0.9997,
-        "min_token_p": 0.9985,
+        "min_token_p": 0.9986,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -694,8 +696,8 @@
       "derivation": null,
       "confidence": {
         "final": 0.0,
-        "llm": 0.9701,
-        "min_token_p": 0.9701,
+        "llm": 0.9717,
+        "min_token_p": 0.9717,
         "weakest_token_alternative": null,
         "evidence": null,
         "ocr": null,
@@ -904,9 +906,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9352,
-        "llm": 0.9352,
-        "min_token_p": 0.6116,
+        "final": 0.9193,
+        "llm": 0.9193,
+        "min_token_p": 0.5294,
         "weakest_token_alternative": "'01' (alt 'B')",
         "evidence": 1.0,
         "ocr": null,
@@ -1235,45 +1237,35 @@
           "page": 1
         },
         "result_summary": "[{\"line\": 1, \"text\": \"AURORA SANEAMENTO S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 22.333.444/0001-77 | NIRE 33.300.000.005\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Pagamento de Dividendos Intercalares\", \"ocr_confidence\": null}, {"
-      },
-      {
-        "tool": "check_dates",
-        "args": {
-          "approval_date": "2026-06-01",
-          "record_date": "2026-07-15",
-          "ex_date": "2026-07-16",
-          "payment_date": "2026-07-10"
-        },
-        "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-01 ≤ record 2026-07-15\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-07-15 < ex 2026-07-16\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
       }
     ],
     "verdicts": [
       {
         "field": "ex_date",
-        "verdict": "UNRESOLVED",
-        "value": "2026-07-16",
-        "confidence_after": 0.5,
+        "verdict": "CONFIRMED",
+        "value": "16/07/2026",
+        "confidence_after": 0.95,
         "evidence_quotes": [
           "Data “ex-dividendos” 16/07/2026",
           "As ações serão negociadas “ex-dividendos” a partir de 16 de julho de 2026."
         ],
         "evidence_verified": true,
-        "note": "The document states ex-date 16/07/2026 in both the body and the table. That is consistent with record date 15/07 and passes DT-002 and DT-003. DT-004 still fails because the payment date is earlier. I can't override a blocking rule."
+        "note": "The ex-date of 16/07/2026 is consistent with the record date of 15/07/2026 and appears twice in the document. The DT-004 failure comes from the payment date, not from this date."
       },
       {
         "field": "payment_date",
         "verdict": "UNRESOLVED",
-        "value": "2026-07-10",
-        "confidence_after": 0.5,
+        "value": null,
+        "confidence_after": 0.3,
         "evidence_quotes": [
           "Data de pagamento 10/07/2026"
         ],
         "evidence_verified": true,
-        "note": "The document states payment date 10/07/2026, which is before the record date (15/07) and ex-date (16/07). This looks like an error in the source notice. Nothing in the document supports a different date, so I did not correct it. DT-004 is a blocking failure, so this needs manual review."
+        "note": "The document states a payment date of 10/07/2026, which is before the record date (15/07) and the ex-date (16/07). This is probably an error in the source notice. I cannot override the failed blocking rule DT-004 and the document gives no other date, so this stays unresolved and needs manual review."
       }
     ],
-    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"DIVIDENDO\", \"evidence_quotes\": [\"aprovou a distribuição de dividendos intercalares à conta de reservas de lucros\", \"Tipo de evento Dividendo intercalar\"], \"note\": \"The body describes interim dividends paid from profit reserves. It cites no JCP legal basis and no 17.5% IRRF.\", \"verdict\": \"CONFIRMED\"}",
-    "summary": "The classification is confirmed as DIVIDENDO (interim dividend from profit reserves). The extraction matches the document: ex-date 16/07/2026 and payment date 10/07/2026. The source notice itself is inconsistent, because payment precedes the record date and ex-date. DT-004 is blocking and the document has no alternative date, so both fields are UNRESOLVED and need manual review. The CNPJ and ISIN check-digit failures are minor.",
+    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"DIVIDENDO\", \"evidence_quotes\": [\"aprovou a distribuição de dividendos intercalares à conta de reservas de lucros\"], \"note\": \"The body describes interim dividends paid from profit reserves. It has no JCP or Lei 9.249 reference and no IRRF withholding.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The classification is confirmed as DIVIDENDO (interim dividends from profit reserves). The ex-date of 16/07/2026 is confirmed. The payment date of 10/07/2026 is before the ex-date, so DT-004 still fails. The source notice looks internally inconsistent, so the payment date is unresolved and needs manual review. The CNPJ and ISIN check-digit failures are minor and were not investigated.",
     "error": null
   },
   "routing": {
@@ -1297,23 +1289,23 @@
       "ID-001 CNPJ check digits valid: CNPJ 22.333.444/0001-77 check digits INVALID",
       "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch)"
     ],
-    "justification": "Human review required: [HIGH] DT-004(payment_date): payment_date ≥ ex_date: payment 2026-07-10 < ex 2026-07-16 | [MEDIUM] LOW_CONFIDENCE(ex_date): Confidence 0.50 < 0.9: rule issue DT-004 Notes: ID-001 CNPJ check digits valid: CNPJ 22.333.444/0001-77 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch) Investigator summary: The classification is confirmed as DIVIDENDO (interim dividend from profit reserves). The extraction matches the document: ex-date 16/07/2026 and payment date 10/07/2026. The source notice itself is inconsistent, because payment precedes the record date and ex-date. DT-004 is blocking and the document has no alternative date, so both fields are UNRESOLVED and need manual review. The CNPJ and ISIN check-digit failures are minor.",
+    "justification": "Human review required: [HIGH] DT-004(payment_date): payment_date ≥ ex_date: payment 2026-07-10 < ex 2026-07-16 | [MEDIUM] LOW_CONFIDENCE(ex_date): Confidence 0.50 < 0.9: rule issue DT-004 Notes: ID-001 CNPJ check digits valid: CNPJ 22.333.444/0001-77 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch) Investigator summary: The classification is confirmed as DIVIDENDO (interim dividends from profit reserves). The ex-date of 16/07/2026 is confirmed. The payment date of 10/07/2026 is before the ex-date, so DT-004 still fails. The source notice looks internally inconsistent, so the payment date is unresolved and needs manual review. The CNPJ and ISIN check-digit failures are minor and were not investigated.",
     "document_confidence": 0.5
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
-      "parse": 6,
-      "classify_laya": 406,
-      "classify": 4465,
-      "extract": 7285,
+      "parse": 5,
+      "classify_laya": 510,
+      "classify": 512,
+      "extract": 7414,
       "validate": 0,
-      "investigate": 13963,
+      "investigate": 8289,
       "route": 0
     },
     "trace_id": null,

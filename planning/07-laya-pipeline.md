@@ -22,7 +22,7 @@
 - Title-declared type and multi-event detection are now keyword/regex only.
 
 ### Output schema 1.1.0
-- `classification.llm_label` / `llm_probability` are deprecated and always `null` (still present for older records; the review drawer shows them only when set).
+- Removed `classification.llm_label` / `llm_probability` (classification no longer uses an LLM). Older stored records that still carry them load fine (unknown fields are ignored).
 - `run.models`: `classifier` (Laya checkpoint), `extractor` (Ollama model), `investigator`.
 
 ## 2. Why Laya does not extract fields
@@ -49,6 +49,8 @@ Llama scores 100% on the same fields. **Decision:** Laya classifies, Llama keeps
 
 Per document the routing decisions are identical. Classification confidence changed where the voters disagree: doc 02 0.67 → 0.47, doc 03 0.16 → 0.36 (Laya leaned DIVIDENDO at 0.48; JCP markers set the label), doc 06 0.71 → 0.51, doc 07 0.42 → 0.57. All stay below 0.90, so they are still investigated.
 
+With Copilot enabled (`cae run`, investigator `claude-sonnet-5.5`) the committed [`output/`](../output) was regenerated: same accuracy, and every decision and priority is identical to the previous output (02, 03, 06, 07 `APPROVED_WITH_NOTES` after Copilot confirmed the type; 04, 05, 08 `HUMAN_REVIEW`; 01 `AUTO_APPROVED`).
+
 ## 4. Follow-ups
-- Regenerate the committed `output/` with Copilot enabled so it reflects schema 1.1.0 (costs AI credits).
 - Telemetry ([06](./06-telemetry.md)) can record Laya calls (`provider = laya`, $0) next to Llama and Copilot.
+- Removing Ollama entirely needs another field extractor (deterministic label rules, or a small key-value model such as GLiNER / LayoutLM).

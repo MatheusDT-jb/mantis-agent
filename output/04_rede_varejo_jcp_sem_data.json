@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "record_id": "04_rede_varejo_jcp_sem_data#1",
   "document": {
     "file_name": "04_rede_varejo_jcp_sem_data.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1273
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:15:32.018442+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:27:26.027471+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": "COMPLEMENTAR",
     "declared_type_in_title": "JCP",
     "conflict": false,
-    "confidence": 0.9849,
-    "llm_label": "JCP",
-    "llm_probability": 0.9724,
+    "confidence": 0.9975,
     "keyword_label": "JCP",
     "keyword_scores": {
       "JCP": 24.0
@@ -51,19 +49,23 @@
     "alternatives": [
       {
         "event_type": "JCP",
-        "p": 0.9816
+        "p": 0.9975
       },
       {
         "event_type": "DIVIDENDO",
-        "p": 0.0184
+        "p": 0.0003
       },
       {
         "event_type": "BONIFICACAO",
-        "p": 0.0
+        "p": 0.0003
+      },
+      {
+        "event_type": "GRUPAMENTO",
+        "p": 0.0003
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → JCP (p=0.97); keyword classifier → JCP (scores {'JCP': 24}); Laya → JCP (calibrated p=1.00, p(JCP)=1.00, T=2.5); LLM rationale: Lei 9.249/95, TJLP-limited, IRRF 17%; Copilot confirmed JCP (0.98) with verified evidence: The body and the 17.5% IRRF both indicate JCP.",
+    "justification": "Laya → JCP (calibrated p=1.00, p(JCP)=1.00, T=2.5); keyword classifier → JCP (scores {'JCP': 24}); body markers agree; Copilot confirmed JCP (0.99) with verified evidence: The body refers to JCP and a 17.5% IRRF, so it is JCP both by title and by substance.",
     "evidence": [
       {
         "page": 1,
@@ -128,22 +130,6 @@
         ],
         "match": "AGENT",
         "ocr_confidence": null
-      },
-      {
-        "page": 1,
-        "quote": "Tipo de evento Juros sobre o Capital Próprio (JCP)",
-        "char_span": [
-          822,
-          872
-        ],
-        "bbox": [
-          62.9,
-          306.7,
-          395.9,
-          316.1
-        ],
-        "match": "AGENT",
-        "ocr_confidence": null
       }
     ],
     "tax_treatment_note": "JCP (Lei 9.249/95, art. 9º) — IRRF 17.5% on gross (2026+); deductible for the issuer; net per share = gross × (1 − 17.5%)."
@@ -158,7 +144,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9992,
-        "min_token_p": 0.9921,
+        "min_token_p": 0.9922,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -201,8 +187,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9987,
-        "min_token_p": 0.9874,
+        "llm": 0.9984,
+        "min_token_p": 0.9848,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -245,8 +231,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9981,
-        "min_token_p": 0.9849,
+        "llm": 0.9983,
+        "min_token_p": 0.9862,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -338,8 +324,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9998,
-        "min_token_p": 0.9998,
+        "llm": 0.9997,
+        "min_token_p": 0.9997,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -415,7 +401,7 @@
       "confidence": {
         "final": 0.9996,
         "llm": 0.9996,
-        "min_token_p": 0.9977,
+        "min_token_p": 0.9975,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -455,9 +441,9 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9874,
-        "min_token_p": 0.9053,
-        "weakest_token_alternative": null,
+        "llm": 0.9792,
+        "min_token_p": 0.8465,
+        "weakest_token_alternative": "' de' (alt '/')",
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
@@ -495,38 +481,22 @@
     },
     "record_date": {
       "value": "2026-06-23",
-      "raw_text": "data com 23/06/2026",
+      "raw_text": "23/06/2026",
       "status": "EXTRACTED",
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9999,
-        "llm": 0.9999,
-        "min_token_p": 0.9998,
-        "weakest_token_alternative": null,
-        "evidence": 0.95,
+        "final": 1.0,
+        "llm": 0.9133,
+        "min_token_p": 0.5816,
+        "weakest_token_alternative": "'23' (alt 'data')",
+        "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": null
+        "investigation": 0.98
       },
       "evidence": [
-        {
-          "page": 1,
-          "quote": "Farão jus ao provento os acionistas titulares de ações ao final do dia 23 de junho de 2026 (“data com”),",
-          "char_span": [
-            442,
-            461
-          ],
-          "bbox": [
-            377.9,
-            208.8,
-            470.9,
-            218.1
-          ],
-          "match": "NORMALIZED",
-          "ocr_confidence": null
-        },
         {
           "page": 1,
           "quote": "Data-base (“data com”) 23/06/2026",
@@ -540,7 +510,23 @@
             288.0,
             398.1
           ],
-          "match": "NORMALIZED",
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 23/06/2026",
+          "char_span": [
+            975,
+            1008
+          ],
+          "bbox": [
+            63.4,
+            390.7,
+            288.0,
+            400.1
+          ],
+          "match": "AGENT",
           "ocr_confidence": null
         }
       ],
@@ -550,7 +536,14 @@
         "DT-003",
         "DT-008"
       ],
-      "annotations": [],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The record date matches the notice. The ex-date of 24/06 is the next business day after it.",
+          "evidence_verified": true
+        }
+      ],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -563,8 +556,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.999,
-        "min_token_p": 0.995,
+        "llm": 0.9997,
+        "min_token_p": 0.9984,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -609,7 +602,7 @@
       "confidence": {
         "final": 0.0,
         "llm": 0.9997,
-        "min_token_p": 0.9994,
+        "min_token_p": 0.9995,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -640,7 +633,7 @@
         {
           "author": "copilot",
           "verdict": "UNRESOLVED",
-          "text": "The notice explicitly says the payment date is still to be defined and will come in a supplementary notice. No value can be extracted, so the DT-005 warning stays open until that notice is published.",
+          "text": "The notice states that the payment date will be announced in a complementary notice. This is a legitimate pending state, not an extraction error. The DT-005 warning stands and no value can be invented.",
           "evidence_verified": true
         }
       ],
@@ -657,7 +650,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9998,
-        "min_token_p": 0.999,
+        "min_token_p": 0.9988,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -699,10 +692,10 @@
       "unit": "BRL/share",
       "derivation": null,
       "confidence": {
-        "final": 0.9684,
-        "llm": 0.9184,
-        "min_token_p": 0.6734,
-        "weakest_token_alternative": "'169' (alt '205')",
+        "final": 1.0,
+        "llm": 0.9997,
+        "min_token_p": 0.9981,
+        "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
@@ -731,14 +724,7 @@
         "AM-001",
         "AM-004"
       ],
-      "annotations": [
-        {
-          "author": "pipeline",
-          "verdict": "NOTE",
-          "text": "Re-asked in a focused single-field pass (first answer was an uncertain null or unparseable)",
-          "evidence_verified": null
-        }
-      ],
+      "annotations": [],
       "required": false,
       "needs_review": false,
       "review_reason": null
@@ -751,8 +737,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9993,
-        "min_token_p": 0.9975,
+        "llm": 0.9956,
+        "min_token_p": 0.9831,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -968,15 +954,15 @@
     },
     "notice_date": {
       "value": "2026-06-09",
-      "raw_text": "São Paulo (SP), 09 de junho de 2026",
+      "raw_text": "09 de junho de 2026",
       "status": "EXTRACTED",
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 1.0,
-        "llm": 1.0,
-        "min_token_p": 0.9999,
-        "weakest_token_alternative": null,
+        "final": 0.9563,
+        "llm": 0.9563,
+        "min_token_p": 0.7,
+        "weakest_token_alternative": "'09' (alt 'S')",
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
@@ -988,12 +974,12 @@
           "page": 1,
           "quote": "São Paulo (SP), 09 de junho de 2026.",
           "char_span": [
-            1135,
+            1151,
             1170
           ],
           "bbox": [
-            63.1,
-            489.7,
+            137.6,
+            489.8,
             227.9,
             499.1
           ],
@@ -1334,15 +1320,6 @@
           "page": 1
         },
         "result_summary": "[{\"line\": 1, \"text\": \"REDE VAREJO BRASIL S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 08.777.666/0001-33 | NIRE 35.300.000.004\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Juros sobre o Capital Próprio\", \"ocr_confidence\": null}, {\"line\""
-      },
-      {
-        "tool": "check_amounts",
-        "args": {
-          "gross_amount_per_share": "0.2050000000",
-          "net_amount_per_share": "0.1691250000",
-          "withholding_tax_rate": "0.175"
-        },
-        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.2050000000 × (1 − 0.175) = 0.1691250000 == net 0.1691250000\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
       }
     ],
     "verdicts": [
@@ -1350,16 +1327,27 @@
         "field": "payment_date",
         "verdict": "UNRESOLVED",
         "value": null,
-        "confidence_after": 0.97,
+        "confidence_after": 0.98,
         "evidence_quotes": [
           "Data de pagamento A definir (vide aviso complementar)"
         ],
         "evidence_verified": true,
-        "note": "The notice explicitly says the payment date is still to be defined and will come in a supplementary notice. No value can be extracted, so the DT-005 warning stays open until that notice is published."
+        "note": "The notice states that the payment date will be announced in a complementary notice. This is a legitimate pending state, not an extraction error. The DT-005 warning stands and no value can be invented."
+      },
+      {
+        "field": "record_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-06-23",
+        "confidence_after": 0.98,
+        "evidence_quotes": [
+          "Data-base (“data com”) 23/06/2026"
+        ],
+        "evidence_verified": true,
+        "note": "The record date matches the notice. The ex-date of 24/06 is the next business day after it."
       }
     ],
-    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"JCP\", \"evidence_quotes\": [\"aprovou o pagamento de Juros sobre o Capital Próprio (JCP), com retenção de IRRF de\", \"Tipo de evento Juros sobre o Capital Próprio (JCP)\"], \"note\": \"The body and the 17.5% IRRF both indicate JCP.\", \"verdict\": \"CONFIRMED\"}",
-    "summary": "The event is JCP, confirmed by the body text and the 17.5% IRRF. The amounts are consistent: gross R$ 0,2050000000 × (1 − 0.175) = net R$ 0,1691250000. The payment date is declared pending in the notice (DT-005), so it stays null and UNRESOLVED. The ID-001 and ID-002 check-digit failures are minor and expected for the synthetic batch.",
+    "classification_verdict": "{\"confidence\": 0.99, \"event_type\": \"JCP\", \"evidence_quotes\": [\"aprovou o pagamento de Juros sobre o Capital Próprio (JCP), com retenção de IRRF de\"], \"note\": \"The body refers to JCP and a 17.5% IRRF, so it is JCP both by title and by substance.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The classification is confirmed as JCP. The payment date is explicitly pending, with a complementary notice to follow, so it stays UNRESOLVED and DT-005 remains a warning. The record date (23/06/2026) and ex-date (24/06/2026) match the document. The gross amount of R$ 0,2050 less 17.5% IRRF gives the stated net of R$ 0,169125. The ID-001 and ID-002 failures are minor check-digit issues in the synthetic batch.",
     "error": null
   },
   "routing": {
@@ -1377,23 +1365,23 @@
       "ID-001 CNPJ check digits valid: CNPJ 08.777.666/0001-33 check digits INVALID",
       "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch)"
     ],
-    "justification": "Human review required: [MEDIUM] DT-005(payment_date): payment_date present for cash events: Payment date explicitly pending in the notice: 'Data de pagamento A definir (vide aviso complementar)' Notes: ID-001 CNPJ check digits valid: CNPJ 08.777.666/0001-33 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch) Investigator summary: The event is JCP, confirmed by the body text and the 17.5% IRRF. The amounts are consistent: gross R$ 0,2050000000 × (1 − 0.175) = net R$ 0,1691250000. The payment date is declared pending in the notice (DT-005), so it stays null and UNRESOLVED. The ID-001 and ID-002 check-digit failures are minor and expected for the synthetic batch.",
+    "justification": "Human review required: [MEDIUM] DT-005(payment_date): payment_date present for cash events: Payment date explicitly pending in the notice: 'Data de pagamento A definir (vide aviso complementar)' Notes: ID-001 CNPJ check digits valid: CNPJ 08.777.666/0001-33 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch) Investigator summary: The classification is confirmed as JCP. The payment date is explicitly pending, with a complementary notice to follow, so it stays UNRESOLVED and DT-005 remains a warning. The record date (23/06/2026) and ex-date (24/06/2026) match the document. The gross amount of R$ 0,2050 less 17.5% IRRF gives the stated net of R$ 0,169125. The ID-001 and ID-002 failures are minor check-digit issues in the synthetic batch.",
     "document_confidence": 0.0
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
       "parse": 6,
-      "classify_laya": 469,
-      "classify": 4413,
-      "extract": 10379,
-      "validate": 1,
-      "investigate": 8159,
+      "classify_laya": 508,
+      "classify": 510,
+      "extract": 7540,
+      "validate": 0,
+      "investigate": 7521,
       "route": 0
     },
     "trace_id": null,

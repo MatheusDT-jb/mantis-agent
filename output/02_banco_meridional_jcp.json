@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "record_id": "02_banco_meridional_jcp#1",
   "document": {
     "file_name": "02_banco_meridional_jcp.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1431
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:14:43.988255+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:26:51.851052+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": null,
     "declared_type_in_title": "JCP",
     "conflict": false,
-    "confidence": 0.98,
-    "llm_label": "JCP",
-    "llm_probability": 0.9735,
+    "confidence": 0.97,
     "keyword_label": "JCP",
     "keyword_scores": {
       "JCP": 27.0,
@@ -52,19 +50,23 @@
     "alternatives": [
       {
         "event_type": "JCP",
-        "p": 0.9823
+        "p": 0.4666
       },
       {
-        "event_type": "DIVIDENDO",
-        "p": 0.0177
+        "event_type": "RENDIMENTO",
+        "p": 0.2297
       },
       {
-        "event_type": "BONIFICACAO",
-        "p": 0.0
+        "event_type": "NAO_EVENTO",
+        "p": 0.0559
+      },
+      {
+        "event_type": "OUTRO",
+        "p": 0.052
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → JCP (p=0.97); keyword classifier → JCP (scores {'JCP': 27, 'DIVIDENDO': 0.0}); Laya → JCP (calibrated p=0.47, p(JCP)=0.47, T=2.5); LLM rationale: legal basis (Lei 9.249/95), tax rate (17.5%), wording (Juros sobre o Capital Próprio); Copilot confirmed JCP (0.98) with verified evidence: The body cites Lei 9.249/95 art. 9 and 17.5% IRRF, and the JCP is imputed to mandatory dividends. This is JCP in substance as well as in the title.",
+    "justification": "Laya → JCP (calibrated p=0.47, p(JCP)=0.47, T=2.5); keyword classifier → JCP (scores {'JCP': 27, 'DIVIDENDO': 0.0}); body markers agree; Copilot confirmed JCP (0.97) with verified evidence: The legal basis (Lei 9.249/95, art. 9º), the 17.5% IRRF and the stated event type all point to JCP. The model's low confidence is not supported by the text. The mention of imputation to mandatory dividends is normal for JCP.",
     "evidence": [
       {
         "page": 1,
@@ -116,32 +118,32 @@
       },
       {
         "page": 1,
-        "quote": "Próprio (JCP), com base no patrimônio líquido apurado nas demonstrações financeiras do exercício",
+        "quote": "corrente, nos termos do art. 9º da Lei nº 9.249/95.",
         "char_span": [
-          356,
-          452
+          463,
+          504
         ],
         "bbox": [
-          63.5,
-          185.7,
-          532.2,
-          195.1
+          105.6,
+          200.7,
+          283.1,
+          208.1
         ],
         "match": "AGENT",
         "ocr_confidence": null
       },
       {
         "page": 1,
-        "quote": "corrente, nos termos do art. 9º da Lei nº 9.249/95.",
+        "quote": "Imposto de Renda Retido na Fonte (IRRF) à alíquota de 17,5%, conforme legislação vigente a partir de 1º",
         "char_span": [
-          453,
-          504
+          604,
+          663
         ],
         "bbox": [
-          63.1,
-          200.7,
-          283.1,
-          209.4
+          63.6,
+          238.7,
+          342.5,
+          248.1
         ],
         "match": "AGENT",
         "ocr_confidence": null
@@ -158,8 +160,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9955,
-        "min_token_p": 0.9393,
+        "llm": 0.9933,
+        "min_token_p": 0.911,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -203,7 +205,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.999,
-        "min_token_p": 0.9907,
+        "min_token_p": 0.9908,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -246,14 +248,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9993,
-        "min_token_p": 0.996,
+        "llm": 0.9995,
+        "min_token_p": 0.9972,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9993
+        "investigation": 0.9995
       },
       "evidence": [
         {
@@ -300,7 +302,7 @@
         {
           "author": "copilot",
           "verdict": "CONFIRMED",
-          "text": "The ISIN matches the document and the golden record. The check digit fails, but the summary says this is expected for the synthetic batch. It is a minor issue.",
+          "text": "The value matches the document and the golden record matched by ISIN. The ID-002 check-digit failure is a minor rule and is expected for the synthetic batch. The document text cannot correct it.",
           "evidence_verified": true
         }
       ],
@@ -369,7 +371,7 @@
         {
           "author": "copilot",
           "verdict": "CONFIRMED",
-          "text": "The ticker matches the document and the golden record.",
+          "text": "The ticker is stated in the document.",
           "evidence_verified": true
         }
       ],
@@ -384,9 +386,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9055,
-        "llm": 0.8555,
-        "min_token_p": 0.8555,
+        "final": 0.8712,
+        "llm": 0.8212,
+        "min_token_p": 0.8212,
         "weakest_token_alternative": "'PN' (alt 'prefer')",
         "evidence": 1.0,
         "ocr": null,
@@ -444,9 +446,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9495,
-        "llm": 0.9995,
-        "min_token_p": 0.997,
+        "final": 0.9494,
+        "llm": 0.9994,
+        "min_token_p": 0.9965,
         "weakest_token_alternative": null,
         "evidence": 0.95,
         "ocr": null,
@@ -486,8 +488,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9927,
-        "min_token_p": 0.9472,
+        "llm": 0.9934,
+        "min_token_p": 0.9538,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -548,14 +550,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9062,
-        "min_token_p": 0.5582,
+        "llm": 0.9081,
+        "min_token_p": 0.5647,
         "weakest_token_alternative": "'16' (alt 'data')",
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.98
+        "investigation": 0.97
       },
       "evidence": [
         {
@@ -601,7 +603,7 @@
         {
           "author": "copilot",
           "verdict": "CONFIRMED",
-          "text": "The record date is stated explicitly in the table and in the body text.",
+          "text": "The record date is stated in the table and in the body text. DT rules pass.",
           "evidence_verified": true
         }
       ],
@@ -617,14 +619,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9977,
-        "min_token_p": 0.9863,
+        "llm": 0.9981,
+        "min_token_p": 0.9887,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9977
+        "investigation": null
       },
       "evidence": [
         {
@@ -642,22 +644,6 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Data “ex-JCP” 17/06/2026",
-          "char_span": [
-            1193,
-            1217
-          ],
-          "bbox": [
-            63.4,
-            441.7,
-            288.0,
-            449.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
@@ -666,14 +652,7 @@
         "DT-004",
         "DT-008"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The ex-date is the day after the record date, which is consistent.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -685,15 +664,15 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9962,
-        "llm": 0.9962,
-        "min_token_p": 0.9829,
+        "final": 0.9969,
+        "llm": 0.9969,
+        "min_token_p": 0.987,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.0,
-        "investigation": 0.9962
+        "investigation": null
       },
       "evidence": [
         {
@@ -711,36 +690,13 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Data de pagamento 14/08/2026",
-          "char_span": [
-            1218,
-            1246
-          ],
-          "bbox": [
-            63.4,
-            462.7,
-            288.0,
-            472.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "DT-004",
         "DT-005"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The payment date is after the ex-date.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -754,13 +710,13 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9996,
-        "min_token_p": 0.9976,
+        "min_token_p": 0.9977,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9996
+        "investigation": null
       },
       "evidence": [
         {
@@ -778,36 +734,13 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "R$ 0,1738420000",
-          "char_span": [
-            1079,
-            1094
-          ],
-          "bbox": [
-            239.2,
-            342.2,
-            317.5,
-            351.4
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "AM-001",
         "AM-004"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The gross amount per PN share matches the document. The net amount of R$ 0,1434196500 equals the gross amount times 0.825.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -865,13 +798,13 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9988,
-        "min_token_p": 0.9964,
+        "min_token_p": 0.9966,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9988
+        "investigation": null
       },
       "evidence": [
         {
@@ -905,36 +838,13 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "IRRF na fonte 17,5%",
-          "char_span": [
-            1095,
-            1114
-          ],
-          "bbox": [
-            63.4,
-            378.7,
-            266.2,
-            387.4
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "AM-001",
         "AM-002"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The 17.5% rate is consistent with JCP.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -954,7 +864,7 @@
         "ocr": null,
         "rules": 1.0,
         "cross": 0.0,
-        "investigation": 0.97
+        "investigation": null
       },
       "evidence": [
         {
@@ -972,35 +882,12 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "R$ 0,1738420000",
-          "char_span": [
-            1079,
-            1094
-          ],
-          "bbox": [
-            239.2,
-            342.2,
-            317.5,
-            351.4
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "CY-001"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The amounts are stated in R$, so the currency is BRL.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -1482,7 +1369,7 @@
   "investigation": {
     "triggered": true,
     "trigger_reasons": [
-      "CLASSIFICATION_LOW_CONFIDENCE (0.67)"
+      "CLASSIFICATION_LOW_CONFIDENCE (0.47)"
     ],
     "agent": "copilot",
     "model": "claude-sonnet-5.5",
@@ -1495,108 +1382,62 @@
         "result_summary": "[{\"line\": 1, \"text\": \"BANCO MERIDIONAL DO BRASIL S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 60.111.222/0001-55 | NIRE 35.300.000.002\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Juros sobre o Capital Próprio (JCP)\", \"ocr_confidence\": "
       },
       {
-        "tool": "lookup_golden_record",
+        "tool": "check_dates",
         "args": {
-          "isin": "BRBMRDACNPR7",
-          "ticker": null,
-          "cnpj": null,
-          "name": null
+          "approval_date": "2026-06-02",
+          "record_date": "2026-06-16",
+          "ex_date": "2026-06-17",
+          "payment_date": "2026-08-14"
         },
-        "result_summary": "{\"found\": true, \"matched_by\": \"ISIN\", \"score\": 1.0, \"record\": {\"emissor\": \"Banco Meridional do Brasil S.A.\", \"cnpj\": \"60.111.222/0001-55\", \"isin\": \"BRBMRDACNPR7\", \"ticker\": \"BMRD4\", \"classe\": \"PN\", \"segmento_listagem\": \"Nível 1\", \"status\": \"ativo\"}}"
+        "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-02 ≤ record 2026-06-16\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-06-16 < ex 2026-06-17\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
+      },
+      {
+        "tool": "check_amounts",
+        "args": {
+          "gross_amount_per_share": "0.1738420000",
+          "net_amount_per_share": "0.1434196500",
+          "withholding_tax_rate": "0.175"
+        },
+        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.1738420000 × (1 − 0.175) = 0.1434196500 == net 0.1434196500\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
       }
     ],
     "verdicts": [
       {
+        "field": "record_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-06-16",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Data-base (“data com”) 16/06/2026"
+        ],
+        "evidence_verified": true,
+        "note": "The record date is stated in the table and in the body text. DT rules pass."
+      },
+      {
         "field": "isin",
         "verdict": "CONFIRMED",
         "value": "BRBMRDACNPR7",
-        "confidence_after": 0.99,
+        "confidence_after": 0.9,
         "evidence_quotes": [
           "Código de negociação BMRD4 (ISIN BRBMRDACNPR7)"
         ],
         "evidence_verified": true,
-        "note": "The ISIN matches the document and the golden record. The check digit fails, but the summary says this is expected for the synthetic batch. It is a minor issue."
+        "note": "The value matches the document and the golden record matched by ISIN. The ID-002 check-digit failure is a minor rule and is expected for the synthetic batch. The document text cannot correct it."
       },
       {
         "field": "ticker",
         "verdict": "CONFIRMED",
         "value": "BMRD4",
-        "confidence_after": 0.99,
+        "confidence_after": 0.98,
         "evidence_quotes": [
           "Código de negociação BMRD4 (ISIN BRBMRDACNPR7)"
         ],
         "evidence_verified": true,
-        "note": "The ticker matches the document and the golden record."
-      },
-      {
-        "field": "record_date",
-        "verdict": "CONFIRMED",
-        "value": "2026-06-16",
-        "confidence_after": 0.98,
-        "evidence_quotes": [
-          "Data-base (“data com”) 16/06/2026"
-        ],
-        "evidence_verified": true,
-        "note": "The record date is stated explicitly in the table and in the body text."
-      },
-      {
-        "field": "ex_date",
-        "verdict": "CONFIRMED",
-        "value": "2026-06-17",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Data “ex-JCP” 17/06/2026"
-        ],
-        "evidence_verified": true,
-        "note": "The ex-date is the day after the record date, which is consistent."
-      },
-      {
-        "field": "payment_date",
-        "verdict": "CONFIRMED",
-        "value": "2026-08-14",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Data de pagamento 14/08/2026"
-        ],
-        "evidence_verified": true,
-        "note": "The payment date is after the ex-date."
-      },
-      {
-        "field": "gross_amount_per_share",
-        "verdict": "CONFIRMED",
-        "value": "0.1738420000",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "R$ 0,1738420000"
-        ],
-        "evidence_verified": true,
-        "note": "The gross amount per PN share matches the document. The net amount of R$ 0,1434196500 equals the gross amount times 0.825."
-      },
-      {
-        "field": "withholding_tax_rate",
-        "verdict": "CONFIRMED",
-        "value": "0.175",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "IRRF na fonte 17,5%"
-        ],
-        "evidence_verified": true,
-        "note": "The 17.5% rate is consistent with JCP."
-      },
-      {
-        "field": "currency",
-        "verdict": "CONFIRMED",
-        "value": "BRL",
-        "confidence_after": 0.97,
-        "evidence_quotes": [
-          "R$ 0,1738420000"
-        ],
-        "evidence_verified": true,
-        "note": "The amounts are stated in R$, so the currency is BRL."
+        "note": "The ticker is stated in the document."
       }
     ],
-    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"JCP\", \"evidence_quotes\": [\"Próprio (JCP), com base no patrimônio líquido apurado nas demonstrações financeiras do exercício\", \"corrente, nos termos do art. 9º da Lei nº 9.249/95.\", \"Imposto de Renda Retido na Fonte (IRRF) à alíquota de 17,5%, conforme legislação vigente a partir de 1º\"], \"note\": \"The body cites Lei 9.249/95 art. 9 and 17.5% IRRF, and the JCP is imputed to mandatory dividends. This is JCP in substance as well as in the title.\", \"verdict\": \"CONFIRMED\"}",
-    "summary": "The event is JCP. The body cites Lei 9.249/95 and 17.5% IRRF, and the golden record matches by ISIN. The dates are consistent. The CNPJ and ISIN check-digit failures are minor and expected for the synthetic batch. I did not run check_dates, check_amounts or the calendar tool. The net amount was checked by hand.",
+    "classification_verdict": "{\"confidence\": 0.97, \"event_type\": \"JCP\", \"evidence_quotes\": [\"nos termos do art. 9º da Lei nº 9.249/95.\", \"Imposto de Renda Retido na Fonte (IRRF) à alíquota de 17,5%\", \"Tipo de evento Juros sobre o Capital Próprio (JCP)\"], \"note\": \"The legal basis (Lei 9.249/95, art. 9º), the 17.5% IRRF and the stated event type all point to JCP. The model's low confidence is not supported by the text. The mention of imputation to mandatory dividends is normal for JCP.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The document is a JCP notice: Lei 9.249/95, IRRF 17.5%, and a gross-to-net calculation that checks out. All date and amount rules pass. The CNPJ and ISIN check-digit failures are minor and match the document text, so the values were kept as extracted.",
     "error": null
   },
   "routing": {
@@ -1605,25 +1446,26 @@
     "reasons": [],
     "notes": [
       "ID-001 CNPJ check digits valid: CNPJ 60.111.222/0001-55 check digits INVALID",
-      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRBMRDACNPR7 check digit INVALID (expected for the synthetic batch)"
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRBMRDACNPR7 check digit INVALID (expected for the synthetic batch)",
+      "Optional field share_class has low confidence (0.87)"
     ],
-    "justification": "Initial uncertainty (CLASSIFICATION_LOW_CONFIDENCE (0.67)) was resolved by the investigation with verified evidence; document confidence 0.97 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 60.111.222/0001-55 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRBMRDACNPR7 check digit INVALID (expected for the synthetic batch) Investigator summary: The event is JCP. The body cites Lei 9.249/95 and 17.5% IRRF, and the golden record matches by ISIN. The dates are consistent. The CNPJ and ISIN check-digit failures are minor and expected for the synthetic batch. I did not run check_dates, check_amounts or the calendar tool. The net amount was checked by hand.",
+    "justification": "Initial uncertainty (CLASSIFICATION_LOW_CONFIDENCE (0.47)) was resolved by the investigation with verified evidence; document confidence 0.97 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 60.111.222/0001-55 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRBMRDACNPR7 check digit INVALID (expected for the synthetic batch) | Optional field share_class has low confidence (0.87) Investigator summary: The document is a JCP notice: Lei 9.249/95, IRRF 17.5%, and a gross-to-net calculation that checks out. All date and amount rules pass. The CNPJ and ISIN check-digit failures are minor and match the document text, so the values were kept as extracted.",
     "document_confidence": 0.97
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
-      "parse": 7,
-      "classify_laya": 551,
-      "classify": 4923,
-      "extract": 8073,
+      "parse": 9,
+      "classify_laya": 577,
+      "classify": 580,
+      "extract": 8000,
       "validate": 1,
-      "investigate": 10932,
+      "investigate": 9872,
       "route": 0
     },
     "trace_id": null,

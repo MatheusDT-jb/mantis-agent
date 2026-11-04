@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "record_id": "07_telecom_norte_jcp_SCAN#1",
   "document": {
     "file_name": "07_telecom_norte_jcp_SCAN.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1109
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:16:52.236937+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:28:26.360065+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": null,
     "declared_type_in_title": "JCP",
     "conflict": false,
-    "confidence": 0.98,
-    "llm_label": "JCP",
-    "llm_probability": 0.9849,
+    "confidence": 0.97,
     "keyword_label": "JCP",
     "keyword_scores": {
       "JCP": 27.0
@@ -50,20 +48,24 @@
     },
     "alternatives": [
       {
+        "event_type": "RENDIMENTO",
+        "p": 0.1866
+      },
+      {
         "event_type": "JCP",
-        "p": 0.99
+        "p": 0.1756
       },
       {
-        "event_type": "DIVIDENDO",
-        "p": 0.01
+        "event_type": "NAO_EVENTO",
+        "p": 0.165
       },
       {
-        "event_type": "BONIFICACAO",
-        "p": 0.0
+        "event_type": "OUTRO",
+        "p": 0.0964
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → JCP (p=0.98); keyword classifier → JCP (scores {'JCP': 27}); Laya → RENDIMENTO (calibrated p=0.19, p(JCP)=0.18, T=2.5); Laya disagrees (RENDIMENTO) → confidence lowered for investigation; LLM rationale: legal basis (Lei 9.249/95), tax rate (IRRF 17.5%), wording (juros sobre o Capital Próprio); Copilot confirmed JCP (0.98) with verified evidence: Body cites Lei 9.249/95 and 17.5% IRRF, so the event is JCP, not a dividend.",
+    "justification": "Laya → RENDIMENTO (calibrated p=0.19, p(JCP)=0.18, T=2.5); keyword classifier → JCP (scores {'JCP': 27}); Laya not confident (RENDIMENTO p=0.19) and strong body markers (legal basis/tax) indicate JCP → markers set the label; confidence lowered for investigation; Copilot confirmed JCP (0.97) with verified evidence: The body cites Lei 9.249/95 and 17.5% IRRF, which is JCP in substance. The low Laya RENDIMENTO probability is not supported by the text.",
     "evidence": [
       {
         "page": 1,
@@ -157,8 +159,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.999,
-        "min_token_p": 0.9895,
+        "llm": 0.9987,
+        "min_token_p": 0.9866,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9968,
@@ -202,7 +204,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9991,
-        "min_token_p": 0.9923,
+        "min_token_p": 0.993,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9629,
@@ -244,15 +246,15 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.98,
-        "llm": 0.9237,
-        "min_token_p": 0.5782,
+        "final": 0.9613,
+        "llm": 0.9417,
+        "min_token_p": 0.6609,
         "weakest_token_alternative": "'B' (alt 'BR')",
         "evidence": 1.0,
         "ocr": 0.9677,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.93
+        "investigation": null
       },
       "evidence": [
         {
@@ -270,22 +272,6 @@
           ],
           "match": "EXACT",
           "ocr_confidence": 0.9677
-        },
-        {
-          "page": 1,
-          "quote": "Código de negociação ..... TLNR4(ISIN BRTLNRACNPR2)",
-          "char_span": [
-            963,
-            1014
-          ],
-          "bbox": [
-            71.0999984741211,
-            433.6000061035156,
-            432.0,
-            457.3999938964844
-          ],
-          "match": "AGENT",
-          "ocr_confidence": 0.9677
         }
       ],
       "rules_applied": [
@@ -295,14 +281,7 @@
         "ID-002",
         "ID-003"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "Matches the document text. The check-digit failure is flagged as expected for the synthetic batch. The golden record matched by ISIN.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -360,9 +339,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9603,
-        "llm": 0.9972,
-        "min_token_p": 0.9972,
+        "final": 0.9606,
+        "llm": 0.9975,
+        "min_token_p": 0.9975,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9129,
@@ -422,7 +401,7 @@
       "confidence": {
         "final": 0.9912,
         "llm": 0.9998,
-        "min_token_p": 0.9987,
+        "min_token_p": 0.9986,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9914,
@@ -461,9 +440,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 1.0,
-        "llm": 0.9757,
-        "min_token_p": 0.8222,
+        "final": 0.9987,
+        "llm": 0.9686,
+        "min_token_p": 0.7755,
         "weakest_token_alternative": "' de' (alt '/')",
         "evidence": 1.0,
         "ocr": 0.9795,
@@ -524,14 +503,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9177,
-        "min_token_p": 0.6385,
+        "llm": 0.8786,
+        "min_token_p": 0.5381,
         "weakest_token_alternative": "'22' (alt '2')",
         "evidence": 0.95,
         "ocr": 0.99,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.97
+        "investigation": 0.98
       },
       "evidence": [
         {
@@ -577,7 +556,7 @@
         {
           "author": "copilot",
           "verdict": "CONFIRMED",
-          "text": "The OCR of the table line is truncated ('2/06/2026'). The body text and the image both show 22 June 2026. The date rules pass.",
+          "text": "The body text gives 22 June 2026 as the data com. OCR on the table line reads '2/06/2026', but the page image shows 22/06/2026. Ex-date 23/06 is the next trading day, so DT-003 passes.",
           "evidence_verified": true
         }
       ],
@@ -592,9 +571,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9485,
-        "llm": 0.97,
-        "min_token_p": 0.8343,
+        "final": 0.9439,
+        "llm": 0.965,
+        "min_token_p": 0.8086,
         "weakest_token_alternative": "'/' (alt ' de')",
         "evidence": 1.0,
         "ocr": 0.9263,
@@ -638,9 +617,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9729,
-        "llm": 0.9971,
-        "min_token_p": 0.9836,
+        "final": 0.9731,
+        "llm": 0.9973,
+        "min_token_p": 0.9853,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9757,
@@ -682,15 +661,15 @@
       "unit": "BRL/share",
       "derivation": null,
       "confidence": {
-        "final": 1.0,
+        "final": 0.9625,
         "llm": 0.9996,
-        "min_token_p": 0.9975,
+        "min_token_p": 0.9976,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9129,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.97
+        "investigation": null
       },
       "evidence": [
         {
@@ -708,36 +687,13 @@
           ],
           "match": "EXACT",
           "ocr_confidence": 0.9129
-        },
-        {
-          "page": 1,
-          "quote": "Valor bruto por ação PN ,,,,.,, R$ 0,1124300000",
-          "char_span": [
-            746,
-            793
-          ],
-          "bbox": [
-            73.9000015258789,
-            327.20001220703125,
-            371.6000061035156,
-            349.20001220703125
-          ],
-          "match": "AGENT",
-          "ocr_confidence": 0.9129
         }
       ],
       "rules_applied": [
         "AM-001",
         "AM-004"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "Matches the image. Net = gross × 0.825 passes AM-001.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -751,7 +707,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9999,
-        "min_token_p": 0.9992,
+        "min_token_p": 0.9991,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.9517,
@@ -793,9 +749,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9888,
-        "llm": 0.9987,
-        "min_token_p": 0.9956,
+        "final": 0.9889,
+        "llm": 0.9988,
+        "min_token_p": 0.9958,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": 0.94,
@@ -853,7 +809,7 @@
       "unit": null,
       "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,1124300000'",
       "confidence": {
-        "final": 0.98,
+        "final": 0.97,
         "llm": null,
         "min_token_p": null,
         "weakest_token_alternative": null,
@@ -861,7 +817,7 @@
         "ocr": 0.9129,
         "rules": 1.0,
         "cross": 0.0,
-        "investigation": 0.98
+        "investigation": 0.97
       },
       "evidence": [
         {
@@ -904,7 +860,7 @@
         {
           "author": "copilot",
           "verdict": "CONFIRMED",
-          "text": "The R$ symbol is printed next to the amounts, so BRL is correct.",
+          "text": "The amounts are printed with the R$ symbol, so the currency is BRL. The net amount matches gross × (1 − 0.175).",
           "evidence_verified": true
         }
       ],
@@ -1039,9 +995,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9167,
-        "llm": 0.9359,
-        "min_token_p": 0.5892,
+        "final": 0.9157,
+        "llm": 0.9349,
+        "min_token_p": 0.5844,
         "weakest_token_alternative": "'06' (alt 'S')",
         "evidence": 1.0,
         "ocr": 0.9795,
@@ -1405,8 +1361,9 @@
   "investigation": {
     "triggered": true,
     "trigger_reasons": [
+      "LOW_CONFIDENCE:record_date (0.88)",
       "LOW_CONFIDENCE:currency (0.89)",
-      "CLASSIFICATION_LOW_CONFIDENCE (0.42)",
+      "CLASSIFICATION_LOW_CONFIDENCE (0.57)",
       "OCR_DOCUMENT"
     ],
     "agent": "copilot",
@@ -1420,6 +1377,15 @@
         "result_summary": "[{\"line\": 1, \"text\": \"TELECOM NORTE PARTICIPAÇÕES S.A.\", \"ocr_confidence\": 0.9968}, {\"line\": 2, \"text\": \"Companhia Aberta |·CNPJ/ME nº33.222.111/0001-44 |NIRE 33.300.000.007\", \"ocr_confidence\": 0.9629}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS\", \"ocr_confidence\": 0.9908}, {\"line\": 4, \"text\": \"Juros"
       },
       {
+        "tool": "check_amounts",
+        "args": {
+          "gross_amount_per_share": "0.1124300000",
+          "net_amount_per_share": "0.0927547500",
+          "withholding_tax_rate": "0.175"
+        },
+        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.1124300000 × (1 − 0.175) = 0.0927547500 == net 0.0927547500\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
+      },
+      {
         "tool": "check_dates",
         "args": {
           "approval_date": "2026-06-06",
@@ -1428,65 +1394,34 @@
           "payment_date": "2026-08-21"
         },
         "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-06 ≤ record 2026-06-22\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-06-22 < ex 2026-06-23\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
-      },
-      {
-        "tool": "check_amounts",
-        "args": {
-          "gross_amount_per_share": "0.1124300000",
-          "net_amount_per_share": "0.0927547500",
-          "withholding_tax_rate": "0.175"
-        },
-        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.1124300000 × (1 − 0.175) = 0.0927547500 == net 0.0927547500\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
       }
     ],
     "verdicts": [
       {
-        "field": "currency",
-        "verdict": "CONFIRMED",
-        "value": "BRL",
-        "confidence_after": 0.98,
-        "evidence_quotes": [
-          "Valor bruto por ação PN ,,,,.,, R$ 0,1124300000"
-        ],
-        "evidence_verified": true,
-        "note": "The R$ symbol is printed next to the amounts, so BRL is correct."
-      },
-      {
         "field": "record_date",
         "verdict": "CONFIRMED",
         "value": "2026-06-22",
-        "confidence_after": 0.97,
+        "confidence_after": 0.98,
         "evidence_quotes": [
           "ao final do dia 22 de junho de 2026 (data com). As ações passarão a ser"
         ],
         "evidence_verified": true,
-        "note": "The OCR of the table line is truncated ('2/06/2026'). The body text and the image both show 22 June 2026. The date rules pass."
+        "note": "The body text gives 22 June 2026 as the data com. OCR on the table line reads '2/06/2026', but the page image shows 22/06/2026. Ex-date 23/06 is the next trading day, so DT-003 passes."
       },
       {
-        "field": "gross_amount_per_share",
+        "field": "currency",
         "verdict": "CONFIRMED",
-        "value": "0.1124300000",
+        "value": "BRL",
         "confidence_after": 0.97,
         "evidence_quotes": [
           "Valor bruto por ação PN ,,,,.,, R$ 0,1124300000"
         ],
         "evidence_verified": true,
-        "note": "Matches the image. Net = gross × 0.825 passes AM-001."
-      },
-      {
-        "field": "isin",
-        "verdict": "CONFIRMED",
-        "value": "BRTLNRACNPR2",
-        "confidence_after": 0.93,
-        "evidence_quotes": [
-          "Código de negociação ..... TLNR4(ISIN BRTLNRACNPR2)"
-        ],
-        "evidence_verified": true,
-        "note": "Matches the document text. The check-digit failure is flagged as expected for the synthetic batch. The golden record matched by ISIN."
+        "note": "The amounts are printed with the R$ symbol, so the currency is BRL. The net amount matches gross × (1 − 0.175)."
       }
     ],
-    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"JCP\", \"evidence_quotes\": [\"aprovou o crédito de Juros sobre o Capital Próprio (jCP), nos termos do\", \"art. 9º da Lei nº 9.249/95, com retenção de Imposto de Renda na Fonte\", \"(IRRF) à alíquota de 17,5% sobre o valor bruto.\"], \"note\": \"Body cites Lei 9.249/95 and 17.5% IRRF, so the event is JCP, not a dividend.\", \"verdict\": \"CONFIRMED\"}",
-    "summary": "The event is JCP, confirmed by Lei 9.249/95 and the 17.5% IRRF in the body text. Currency BRL, record date, gross amount and ISIN are confirmed against the OCR text and the image. The date and amount rules pass. The CNPJ and ISIN check-digit failures are minor. The approval date falls on a Saturday, which only raises a minor warning, and the body text confirms the date.",
+    "classification_verdict": "{\"confidence\": 0.97, \"event_type\": \"JCP\", \"evidence_quotes\": [\"aprovou o crédito de Juros sobre o Capital Próprio (jCP), nos termos do\", \"art. 9º da Lei nº 9.249/95, com retenção de Imposto de Renda na Fonte\", \"(IRRF) à alíquota de 17,5% sobre o valor bruto.\"], \"note\": \"The body cites Lei 9.249/95 and 17.5% IRRF, which is JCP in substance. The low Laya RENDIMENTO probability is not supported by the text.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "This is a JCP notice, and the classification is confirmed. The record date is 22/06/2026, confirmed by the body text and the image. The currency is BRL. The amount and date rules pass. The only open flags are minor: the CNPJ and ISIN check digits are invalid, and the approval date is a Saturday. The notice itself states 06 de junho de 2026.",
     "error": null
   },
   "routing": {
@@ -1498,23 +1433,23 @@
       "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTLNRACNPR2 check digit INVALID (expected for the synthetic batch)",
       "DT-006 approval_date on a business day: approval_date 2026-06-06 (Sat) is not a B3 business day"
     ],
-    "justification": "Initial uncertainty (LOW_CONFIDENCE:currency (0.89); CLASSIFICATION_LOW_CONFIDENCE (0.42); OCR_DOCUMENT) was resolved by the investigation with verified evidence; document confidence 0.95 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 33.222.111/0001-44 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTLNRACNPR2 check digit INVALID (expected for the synthetic batch) | DT-006 approval_date on a business day: approval_date 2026-06-06 (Sat) is not a B3 business day Investigator summary: The event is JCP, confirmed by Lei 9.249/95 and the 17.5% IRRF in the body text. Currency BRL, record date, gross amount and ISIN are confirmed against the OCR text and the image. The date and amount rules pass. The CNPJ and ISIN check-digit failures are minor. The approval date falls on a Saturday, which only raises a minor warning, and the body text confirms the date.",
-    "document_confidence": 0.9485
+    "justification": "Initial uncertainty (LOW_CONFIDENCE:record_date (0.88); LOW_CONFIDENCE:currency (0.89); CLASSIFICATION_LOW_CONFIDENCE (0.57); OCR_DOCUMENT) was resolved by the investigation with verified evidence; document confidence 0.94 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 33.222.111/0001-44 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTLNRACNPR2 check digit INVALID (expected for the synthetic batch) | DT-006 approval_date on a business day: approval_date 2026-06-06 (Sat) is not a B3 business day Investigator summary: This is a JCP notice, and the classification is confirmed. The record date is 22/06/2026, confirmed by the body text and the image. The currency is BRL. The amount and date rules pass. The only open flags are minor: the CNPJ and ISIN check digits are invalid, and the approval date is a Saturday. The notice itself states 06 de junho de 2026.",
+    "document_confidence": 0.9439
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
-      "parse": 3936,
-      "classify_laya": 507,
-      "classify": 4957,
-      "extract": 7910,
+      "parse": 3953,
+      "classify_laya": 458,
+      "classify": 461,
+      "extract": 7565,
       "validate": 0,
-      "investigate": 12316,
+      "investigate": 11183,
       "route": 0
     },
     "trace_id": null,

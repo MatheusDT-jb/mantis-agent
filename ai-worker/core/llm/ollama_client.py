@@ -34,7 +34,6 @@ class LLMResult:
     data: dict[str, Any]
     raw: str
     confidences: dict[str, ValueConfidence] = field(default_factory=dict)
-    first_token_alternatives: dict[str, list[tuple[str, float]]] = field(default_factory=dict)
     value_tokens: dict[str, list[tuple[int, int, str, float, list[tuple[str, float]]]]] = field(default_factory=dict)
     model: str = DEFAULT_MODEL
     duration_ms: int = 0
@@ -85,7 +84,7 @@ def chat_json(system: str, user: str, schema: dict[str, Any], *, model: str = DE
             data = json.loads(content)
             res = LLMResult(data=data, raw=content, model=model, duration_ms=int((time.perf_counter() - t0) * 1000))
             if r.logprobs:
-                res.confidences, res.first_token_alternatives, res.value_tokens = _value_confidences(content, r.logprobs)
+                res.confidences, res.value_tokens = _value_confidences(content, r.logprobs)
             else:
                 res.logprobs_available = False
             return res
@@ -179,7 +178,6 @@ def _value_confidences(content: str, logprobs):
         ranges.append((pos - offset, pos - offset + len(tok), tok, lp, tops))
         pos += len(tok)
     out: dict[str, ValueConfidence] = {}
-    firsts: dict[str, list[tuple[str, float]]] = {}
     per_value: dict[str, list] = {}
     for key, (s, e) in _value_spans(content).items():
         if e <= s:
@@ -188,6 +186,5 @@ def _value_confidences(content: str, logprobs):
         if not sel:
             continue
         out[key] = _aggregate(sel)
-        firsts[key] = [(t, math.exp(lp)) for t, lp in sel[0][4]]
         per_value[key] = [(r[0] - s, r[1] - s, r[2], r[3], r[4]) for r in sel]
-    return out, firsts, per_value
+    return out, per_value

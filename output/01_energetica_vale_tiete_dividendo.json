@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "record_id": "01_energetica_vale_tiete_dividendo#1",
   "document": {
     "file_name": "01_energetica_vale_tiete_dividendo.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1379
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:14:20.038802+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:26:33.373912+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": null,
     "declared_type_in_title": "DIVIDENDO",
     "conflict": false,
-    "confidence": 0.9745,
-    "llm_label": "DIVIDENDO",
-    "llm_probability": 0.9994,
+    "confidence": 0.9503,
     "keyword_label": "DIVIDENDO",
     "keyword_scores": {
       "DIVIDENDO": 3.5
@@ -51,19 +49,23 @@
     "alternatives": [
       {
         "event_type": "DIVIDENDO",
-        "p": 0.9998
+        "p": 0.9503
       },
       {
-        "event_type": "OUTRO",
-        "p": 0.0001
+        "event_type": "RENDIMENTO",
+        "p": 0.0239
+      },
+      {
+        "event_type": "NAO_EVENTO",
+        "p": 0.0239
       },
       {
         "event_type": "JCP",
-        "p": 0.0001
+        "p": 0.0002
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → DIVIDENDO (p=1.00); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 3.5}); Laya → DIVIDENDO (calibrated p=0.95, p(DIVIDENDO)=0.95, T=2.5); LLM rationale: distribution of profits/reserves as dividends (incl. intercalares/intermediários)",
+    "justification": "Laya → DIVIDENDO (calibrated p=0.95, p(DIVIDENDO)=0.95, T=2.5); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 3.5}); body markers agree",
     "evidence": [
       {
         "page": 1,
@@ -109,8 +111,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9866,
-        "min_token_p": 0.8339,
+        "llm": 0.9878,
+        "min_token_p": 0.8479,
         "weakest_token_alternative": "'ENER' (alt 'EN')",
         "evidence": 1.0,
         "ocr": null,
@@ -153,8 +155,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9994,
-        "min_token_p": 0.9945,
+        "llm": 0.9991,
+        "min_token_p": 0.9914,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -197,8 +199,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9976,
-        "min_token_p": 0.9816,
+        "llm": 0.997,
+        "min_token_p": 0.9768,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -290,8 +292,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9776,
-        "min_token_p": 0.9776,
+        "llm": 0.9718,
+        "min_token_p": 0.9718,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -349,9 +351,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9996,
-        "llm": 0.9996,
-        "min_token_p": 0.9973,
+        "final": 0.9995,
+        "llm": 0.9995,
+        "min_token_p": 0.997,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -392,7 +394,7 @@
       "confidence": {
         "final": 1.0,
         "llm": 0.9998,
-        "min_token_p": 0.9994,
+        "min_token_p": 0.9993,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -436,9 +438,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9664,
-        "llm": 0.9164,
-        "min_token_p": 0.5958,
+        "final": 0.945,
+        "llm": 0.895,
+        "min_token_p": 0.5169,
         "weakest_token_alternative": "'12' (alt 'data')",
         "evidence": 1.0,
         "ocr": null,
@@ -528,9 +530,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9986,
-        "llm": 0.9986,
-        "min_token_p": 0.9919,
+        "final": 0.9988,
+        "llm": 0.9988,
+        "min_token_p": 0.9927,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -572,9 +574,9 @@
       "unit": "BRL/share",
       "derivation": null,
       "confidence": {
-        "final": 0.9994,
-        "llm": 0.9994,
-        "min_token_p": 0.9976,
+        "final": 0.9993,
+        "llm": 0.9993,
+        "min_token_p": 0.9972,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -616,8 +618,8 @@
       "derivation": null,
       "confidence": {
         "final": 0.0,
-        "llm": 0.9814,
-        "min_token_p": 0.9814,
+        "llm": 0.9822,
+        "min_token_p": 0.9822,
         "weakest_token_alternative": null,
         "evidence": null,
         "ocr": null,
@@ -639,9 +641,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9866,
-        "llm": 0.9866,
-        "min_token_p": 0.977,
+        "final": 0.9847,
+        "llm": 0.9847,
+        "min_token_p": 0.9723,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -843,9 +845,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9307,
-        "llm": 0.9307,
-        "min_token_p": 0.6408,
+        "final": 0.9294,
+        "llm": 0.9294,
+        "min_token_p": 0.6327,
         "weakest_token_alternative": "'28' (alt 'S')",
         "evidence": 1.0,
         "ocr": null,
@@ -1193,22 +1195,22 @@
       "ID-001 CNPJ check digits valid: CNPJ 12.345.678/0001-90 check digits INVALID",
       "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)"
     ],
-    "justification": "All required fields ≥ 0.9 (document confidence 0.97), grounded in the source, golden record matched and no blocking/major rule issues. Notes: ID-001 CNPJ check digits valid: CNPJ 12.345.678/0001-90 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)",
-    "document_confidence": 0.9664
+    "justification": "All required fields ≥ 0.9 (document confidence 0.94), grounded in the source, golden record matched and no blocking/major rule issues. Notes: ID-001 CNPJ check digits valid: CNPJ 12.345.678/0001-90 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)",
+    "document_confidence": 0.945
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
-      "parse": 33,
-      "classify_laya": 534,
-      "classify": 15253,
-      "extract": 7679,
-      "validate": 253,
+      "parse": 36,
+      "classify_laya": 589,
+      "classify": 8614,
+      "extract": 12054,
+      "validate": 278,
       "route": 0
     },
     "trace_id": null,

@@ -158,32 +158,6 @@
           "title": "Confidence",
           "type": "number"
         },
-        "llm_label": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Deprecated (schema 1.1.0): classification no longer uses an LLM",
-          "title": "Llm Label"
-        },
-        "llm_probability": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Deprecated (schema 1.1.0): always null",
-          "title": "Llm Probability"
-        },
         "keyword_label": {
           "anyOf": [
             {

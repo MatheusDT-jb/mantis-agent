@@ -1,7 +1,7 @@
 {
-  "run_id": "3db099ad87f2",
-  "created_at": "2026-11-04T06:17:16.636188+00:00",
-  "pipeline_version": "1.0.0",
+  "run_id": "92307f01e56b",
+  "created_at": "2026-11-04T16:28:41.238889+00:00",
+  "pipeline_version": "1.1.0",
   "policy_profile": "case",
   "extractor_model": "llama3.1:8b",
   "investigator": "copilot",
@@ -80,43 +80,43 @@
   "outputs": [
     {
       "file": "01_energetica_vale_tiete_dividendo.json",
-      "sha256": "d9ffcd09ba4c2df9faa9339aae37777fcc0f6c1f7b3c32d3672004ee73a48169"
+      "sha256": "c87d2d1f12c5a6e1f30dc28674941cdbed93c42689f2c87d9e3570a60e0c525f"
     },
     {
       "file": "02_banco_meridional_jcp.json",
-      "sha256": "5608ad725cd8db639e4039394ee425551ead9ec6b3b4e5eef2ad72b431d36422"
+      "sha256": "f15aed6a76cbbd06b243c73dfa7882dbfaf31dc5eeb52639733583fd6d7c6b06"
     },
     {
       "file": "03_siderurgica_paranaense_proventos.json",
-      "sha256": "1d7d366bb8c664727a32b4496a4cde8a002486990e12ddf81e9ef8327e07a782"
+      "sha256": "cee611ee2bf01fa7d209e46bbacffab1ea3bdf6afa0831264b4ad4f4e471723c"
     },
     {
       "file": "04_rede_varejo_jcp_sem_data.json",
-      "sha256": "f17048757e12f9b2e7c9f55d49612960db539b5b042eab5bb6da29e41f428c86"
+      "sha256": "0610757f728d570bf258618fdd841e51a18e833575c30785d146e0bc6ff4594b"
     },
     {
       "file": "05_aurora_saneamento_dividendo_datas.json",
-      "sha256": "e79a400cf965be6a9538bf11ff7429fd6c6ef9fec738634e7f11589213a20102"
+      "sha256": "5a3ca5892c9c3a84a94db36652207a98275f2d39083a20d1280ad849cc90d74c"
     },
     {
       "file": "06_petroquimica_litoral_grupamento.json",
-      "sha256": "5125c57ed1c1c7547d865dbc7f766d32a39b00e127360c18155a12f66b4857b6"
+      "sha256": "b83d4392741c78c32e9de5bf15fb177e5872225c6535a265acb6eed7cefbe802"
     },
     {
       "file": "07_telecom_norte_jcp_SCAN.json",
-      "sha256": "031241db5e13b8b368241788c0d82613bc36541ff8a0c75e129fa09716d4f633"
+      "sha256": "db38c4b84ac9d3ad487ed7cd77af9b30be9251eb1bb41d7ef73c89efc157d36c"
     },
     {
       "file": "08_construtora_horizonte_bonificacao.json",
-      "sha256": "2cee93b24e26caab3e2c0f49bf5b114d8ab2f5b16258860f1438fff3269f1b9f"
+      "sha256": "262b44febaedfd1438eb0c34389026193fb0e8d6f575ef28a76cde9fc0a84338"
     },
     {
       "file": "exceptions_report.md",
-      "sha256": "dd361f098d7f37149449b5d860f43ee47b03234b896d09068351736add6db6b6"
+      "sha256": "8939b26a98c795e99e3494c357509f1becc4d9f4d6d1cd97c49e125f782a0bc2"
     },
     {
       "file": "exceptions_report.csv",
-      "sha256": "45c018e162b61f57332011d4017fe0f2eed6b3d50a8d73bb8724eaff3abe45a0"
+      "sha256": "f578b3aa70afef50626734e04c379c5f5bc2f974c3a9fc9e276b99016c79af6b"
     }
   ]
 }

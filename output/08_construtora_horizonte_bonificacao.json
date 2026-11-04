@@ -1,5 +1,5 @@
- {
-  "schema_version": "1.0.0",
+{
+  "schema_version": "1.1.0",
   "record_id": "08_construtora_horizonte_bonificacao#1",
   "document": {
     "file_name": "08_construtora_horizonte_bonificacao.pdf",
@@ -13,13 +13,13 @@
     "text_chars": 1262
   },
   "run": {
-    "run_id": "3db099ad87f2",
-    "processed_at": "2026-11-04T06:17:16.632191+00:00",
-    "pipeline_version": "1.0.0",
+    "run_id": "92307f01e56b",
+    "processed_at": "2026-11-04T16:28:41.236887+00:00",
+    "pipeline_version": "1.1.0",
     "policy_profile": "case",
     "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
       "extractor": "llama3.1:8b@ollama",
-      "decision": "convaiinnovations/laya:multilingual",
       "investigator": "copilot:claude-sonnet-5.5"
     },
     "golden_records": {
@@ -33,9 +33,7 @@
     "event_subtype": null,
     "declared_type_in_title": "BONIFICACAO",
     "conflict": false,
-    "confidence": 0.9979,
-    "llm_label": "BONIFICACAO",
-    "llm_probability": 0.9983,
+    "confidence": 0.9975,
     "keyword_label": "BONIFICACAO",
     "keyword_scores": {
       "BONIFICACAO": 13.0
@@ -51,19 +49,23 @@
     "alternatives": [
       {
         "event_type": "BONIFICACAO",
-        "p": 0.9988
+        "p": 0.9975
       },
       {
         "event_type": "DIVIDENDO",
-        "p": 0.0011
+        "p": 0.0003
       },
       {
         "event_type": "JCP",
-        "p": 0.0001
+        "p": 0.0003
+      },
+      {
+        "event_type": "GRUPAMENTO",
+        "p": 0.0003
       }
     ],
     "multi_event_suspected": false,
-    "justification": "Llama → BONIFICACAO (p=1.00); keyword classifier → BONIFICACAO (scores {'BONIFICACAO': 13}); Laya → BONIFICACAO (calibrated p=1.00, p(BONIFICACAO)=1.00, T=2.5); LLM rationale: bonificação em ações aos acionistas; Copilot confirmed BONIFICACAO (0.97) with verified evidence: The body shows a stock bonus through capitalization of reserves, with no JCP or dividend tax basis. This agrees with the current classification.",
+    "justification": "Laya → BONIFICACAO (calibrated p=1.00, p(BONIFICACAO)=1.00, T=2.5); keyword classifier → BONIFICACAO (scores {'BONIFICACAO': 13}); body markers agree; Copilot confirmed BONIFICACAO (0.98) with verified evidence: The body describes a bonus share issue through capitalization of reserves. There is no JCP or dividend tax language.",
     "evidence": [
       {
         "page": 1,
@@ -133,13 +135,13 @@
         "page": 1,
         "quote": "04 de junho de 2026 aprovou aumento do capital social mediante capitalização de reservas, com a",
         "char_span": [
-          269,
-          329
+          261,
+          336
         ],
         "bbox": [
-          208.7,
+          167.6,
           170.9,
-          495.2,
+          532.2,
           180.0
         ],
         "match": "AGENT",
@@ -156,15 +158,15 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.997,
-        "llm": 0.997,
-        "min_token_p": 0.9787,
+        "final": 0.9964,
+        "llm": 0.9964,
+        "min_token_p": 0.9724,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.0,
-        "investigation": 0.997
+        "investigation": null
       },
       "evidence": [
         {
@@ -182,35 +184,12 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "CONSTRUTORA HORIZONTE S.A.",
-          "char_span": [
-            0,
-            26
-          ],
-          "bbox": [
-            193.2,
-            60.6,
-            401.8,
-            70.2
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "GR-001"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The name matches the document header. It has no golden-record match.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -222,9 +201,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9946,
-        "llm": 0.9946,
-        "min_token_p": 0.9479,
+        "final": 0.9932,
+        "llm": 0.9932,
+        "min_token_p": 0.9345,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -267,7 +246,7 @@
       "confidence": {
         "final": 0.9994,
         "llm": 0.9994,
-        "min_token_p": 0.9959,
+        "min_token_p": 0.9954,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -298,14 +277,7 @@
         "ID-002",
         "ID-003"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "UNRESOLVED",
-          "text": "The ISIN matches the document text. Its check digit is invalid (ID-002) and there is no golden record (GR-001, blocking). The golden-record failure cannot be overridden, so the ISIN cannot be fully verified.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -319,7 +291,7 @@
       "confidence": {
         "final": 0.9994,
         "llm": 0.9994,
-        "min_token_p": 0.9982,
+        "min_token_p": 0.9984,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -350,14 +322,7 @@
         "ID-003",
         "ID-004"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "UNRESOLVED",
-          "text": "The ticker matches the document text. The issuer is not in the golden records, so it cannot be verified externally.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -369,9 +334,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.617,
-        "llm": 0.567,
-        "min_token_p": 0.3217,
+        "final": 0.6409,
+        "llm": 0.5909,
+        "min_token_p": 0.3494,
         "weakest_token_alternative": "'ordin' (alt 'ON')",
         "evidence": 1.0,
         "ocr": null,
@@ -414,7 +379,7 @@
       "confidence": {
         "final": 0.9999,
         "llm": 0.9999,
-        "min_token_p": 0.9991,
+        "min_token_p": 0.999,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -454,8 +419,8 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9897,
-        "min_token_p": 0.921,
+        "llm": 0.9896,
+        "min_token_p": 0.9199,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
@@ -515,15 +480,15 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 1.0,
-        "llm": 0.9992,
-        "min_token_p": 0.9965,
+        "final": 0.9989,
+        "llm": 0.9988,
+        "min_token_p": 0.9946,
         "weakest_token_alternative": null,
         "evidence": 0.95,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.99
+        "investigation": null
       },
       "evidence": [
         {
@@ -557,22 +522,6 @@
           ],
           "match": "NORMALIZED",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Data-base (“data com”) 18/06/2026",
-          "char_span": [
-            969,
-            1002
-          ],
-          "bbox": [
-            63.4,
-            369.7,
-            288.0,
-            379.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
@@ -581,14 +530,7 @@
         "DT-003",
         "DT-008"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The date matches the body text. The date rules DT-001 to DT-003 pass.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -601,14 +543,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9962,
-        "min_token_p": 0.9789,
+        "llm": 0.9957,
+        "min_token_p": 0.976,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9962
+        "investigation": null
       },
       "evidence": [
         {
@@ -626,22 +568,6 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Data “ex-bonificação” 19/06/2026",
-          "char_span": [
-            1003,
-            1035
-          ],
-          "bbox": [
-            63.4,
-            390.7,
-            288.0,
-            400.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
@@ -649,14 +575,7 @@
         "DT-003",
         "DT-008"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The date matches the body text. 19/06/2026 is the next trading day after the record date.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -825,14 +744,14 @@
       "derivation": null,
       "confidence": {
         "final": 1.0,
-        "llm": 0.9932,
-        "min_token_p": 0.9438,
+        "llm": 0.9928,
+        "min_token_p": 0.939,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.05,
-        "investigation": 0.9932
+        "investigation": null
       },
       "evidence": [
         {
@@ -850,35 +769,12 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Proporção 1 ação nova para cada 20 ações (5%)",
-          "char_span": [
-            872,
-            917
-          ],
-          "bbox": [
-            63.4,
-            327.7,
-            407.1,
-            337.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "RT-002"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The ratio is 1 new share for every 20 held.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -892,13 +788,13 @@
       "confidence": {
         "final": 0.9997,
         "llm": 0.9997,
-        "min_token_p": 0.9988,
+        "min_token_p": 0.9987,
         "weakest_token_alternative": null,
         "evidence": 1.0,
         "ocr": null,
         "rules": 1.0,
         "cross": 0.0,
-        "investigation": 0.9997
+        "investigation": null
       },
       "evidence": [
         {
@@ -932,35 +828,12 @@
           ],
           "match": "EXACT",
           "ocr_confidence": null
-        },
-        {
-          "page": 1,
-          "quote": "Custo atribuído (base fiscal) R$ 7,820000 por ação",
-          "char_span": [
-            918,
-            968
-          ],
-          "bbox": [
-            63.2,
-            348.2,
-            337.0,
-            358.1
-          ],
-          "match": "AGENT",
-          "ocr_confidence": null
         }
       ],
       "rules_applied": [
         "AM-004"
       ],
-      "annotations": [
-        {
-          "author": "copilot",
-          "verdict": "CONFIRMED",
-          "text": "The cost basis matches the document.",
-          "evidence_verified": true
-        }
-      ],
+      "annotations": [],
       "required": true,
       "needs_review": false,
       "review_reason": null
@@ -972,8 +845,8 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9998,
-        "llm": 0.9998,
+        "final": 0.9999,
+        "llm": 0.9999,
         "min_token_p": 0.9992,
         "weakest_token_alternative": null,
         "evidence": 1.0,
@@ -1068,9 +941,9 @@
       "unit": null,
       "derivation": null,
       "confidence": {
-        "final": 0.9228,
-        "llm": 0.9228,
-        "min_token_p": 0.5261,
+        "final": 0.939,
+        "llm": 0.939,
+        "min_token_p": 0.6045,
         "weakest_token_alternative": "'04' (alt 'S')",
         "evidence": 1.0,
         "ocr": null,
@@ -1335,99 +1208,11 @@
           "name": "CONSTRUTORA HORIZONTE S.A."
         },
         "result_summary": "{\"found\": false, \"closest\": [{\"record\": {\"emissor\": \"Banco Meridional do Brasil S.A.\", \"cnpj\": \"60.111.222/0001-55\", \"isin\": \"BRBMRDACNPR7\", \"ticker\": \"BMRD4\", \"classe\": \"PN\", \"segmento_listagem\": \"Nível 1\", \"status\": \"ativo\"}, \"score\": 0.426}, {\"record\": {\"emissor\": \"Energética Vale do Tietê S.A.\","
-      },
-      {
-        "tool": "check_dates",
-        "args": {
-          "approval_date": "2026-06-04",
-          "record_date": "2026-06-18",
-          "ex_date": "2026-06-19",
-          "payment_date": null
-        },
-        "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-04 ≤ record 2026-06-18\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-06-18 < ex 2026-06-19\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
       }
     ],
-    "verdicts": [
-      {
-        "field": "isin",
-        "verdict": "UNRESOLVED",
-        "value": "BRCNHZACNOR5",
-        "confidence_after": 0.6,
-        "evidence_quotes": [
-          "Código de negociação CNHZ3 (ISIN BRCNHZACNOR5)"
-        ],
-        "evidence_verified": true,
-        "note": "The ISIN matches the document text. Its check digit is invalid (ID-002) and there is no golden record (GR-001, blocking). The golden-record failure cannot be overridden, so the ISIN cannot be fully verified."
-      },
-      {
-        "field": "ticker",
-        "verdict": "UNRESOLVED",
-        "value": "CNHZ3",
-        "confidence_after": 0.6,
-        "evidence_quotes": [
-          "Código de negociação CNHZ3 (ISIN BRCNHZACNOR5)"
-        ],
-        "evidence_verified": true,
-        "note": "The ticker matches the document text. The issuer is not in the golden records, so it cannot be verified externally."
-      },
-      {
-        "field": "record_date",
-        "verdict": "CONFIRMED",
-        "value": "2026-06-18",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Data-base (“data com”) 18/06/2026"
-        ],
-        "evidence_verified": true,
-        "note": "The date matches the body text. The date rules DT-001 to DT-003 pass."
-      },
-      {
-        "field": "ex_date",
-        "verdict": "CONFIRMED",
-        "value": "2026-06-19",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Data “ex-bonificação” 19/06/2026"
-        ],
-        "evidence_verified": true,
-        "note": "The date matches the body text. 19/06/2026 is the next trading day after the record date."
-      },
-      {
-        "field": "ratio",
-        "verdict": "CONFIRMED",
-        "value": "{\"new\": 1, \"held\": 20}",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Proporção 1 ação nova para cada 20 ações (5%)"
-        ],
-        "evidence_verified": true,
-        "note": "The ratio is 1 new share for every 20 held."
-      },
-      {
-        "field": "cost_basis_per_share",
-        "verdict": "CONFIRMED",
-        "value": "7.820000",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "Custo atribuído (base fiscal) R$ 7,820000 por ação"
-        ],
-        "evidence_verified": true,
-        "note": "The cost basis matches the document."
-      },
-      {
-        "field": "issuer_name",
-        "verdict": "CONFIRMED",
-        "value": "CONSTRUTORA HORIZONTE S.A.",
-        "confidence_after": 0.99,
-        "evidence_quotes": [
-          "CONSTRUTORA HORIZONTE S.A."
-        ],
-        "evidence_verified": true,
-        "note": "The name matches the document header. It has no golden-record match."
-      }
-    ],
-    "classification_verdict": "{\"confidence\": 0.97, \"event_type\": \"BONIFICACAO\", \"evidence_quotes\": [\"AVISO AOS ACIONISTAS — Bonificação em Ações\", \"aumento do capital social mediante capitalização de reservas\"], \"note\": \"The body shows a stock bonus through capitalization of reserves, with no JCP or dividend tax basis. This agrees with the current classification.\", \"verdict\": \"CONFIRMED\"}",
-    "summary": "This is a bonus share event (BONIFICACAO): 1 new share per 20 held, record date 18/06/2026, ex-date 19/06/2026, cost basis R$ 7,820000. The date and amount fields are consistent with the document. The blocking golden-record failure (GR-001) remains, because the issuer is not in the golden records. The ISIN check digit is also invalid, so the ISIN and ticker are left UNRESOLVED. The approval date falling on the Corpus Christi holiday is only a minor warning.",
+    "verdicts": [],
+    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"BONIFICACAO\", \"evidence_quotes\": [\"AVISO AOS ACIONISTAS — Bonificação em Ações\", \"aprovou aumento do capital social mediante capitalização de reservas, com a\"], \"note\": \"The body describes a bonus share issue through capitalization of reserves. There is no JCP or dividend tax language.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "x",
     "error": null
   },
   "routing": {
@@ -1444,25 +1229,25 @@
     "notes": [
       "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRCNHZACNOR5 check digit INVALID (expected for the synthetic batch)",
       "DT-006 approval_date on a business day: approval_date 2026-06-04 (Thu, Corpus Christi) is not a B3 business day",
-      "Optional field share_class has low confidence (0.62)"
+      "Optional field share_class has low confidence (0.64)"
     ],
-    "justification": "Human review required: [HIGH] GR-001(issuer_name): Issuer found in golden records: No golden record for ISIN=BRCNHZACNOR5, ticker=CNHZ3, CNPJ=09.888.999/0001-21, name='CONSTRUTORA HORIZONTE S.A.'; closest: Banco Meridional do Brasil S.A. (0.43) Notes: ID-002 ISIN check digit (ISO 6166) valid: ISIN BRCNHZACNOR5 check digit INVALID (expected for the synthetic batch) | DT-006 approval_date on a business day: approval_date 2026-06-04 (Thu, Corpus Christi) is not a B3 business day | Optional field share_class has low confidence (0.62) Investigator summary: This is a bonus share event (BONIFICACAO): 1 new share per 20 held, record date 18/06/2026, ex-date 19/06/2026, cost basis R$ 7,820000. The date and amount fields are consistent with the document. The blocking golden-record failure (GR-001) remains, because the issuer is not in the golden records. The ISIN check digit is also invalid, so the ISIN and ticker are left UNRESOLVED. The approval date falling on the Corpus Christi holiday is only a minor warning.",
-    "document_confidence": 0.997
+    "justification": "Human review required: [HIGH] GR-001(issuer_name): Issuer found in golden records: No golden record for ISIN=BRCNHZACNOR5, ticker=CNHZ3, CNPJ=09.888.999/0001-21, name='CONSTRUTORA HORIZONTE S.A.'; closest: Banco Meridional do Brasil S.A. (0.43) Notes: ID-002 ISIN check digit (ISO 6166) valid: ISIN BRCNHZACNOR5 check digit INVALID (expected for the synthetic batch) | DT-006 approval_date on a business day: approval_date 2026-06-04 (Thu, Corpus Christi) is not a B3 business day | Optional field share_class has low confidence (0.64) Investigator summary: x",
+    "document_confidence": 0.9964
   },
   "audit": {
     "prompt_versions": {
-      "classify": "classify.v1",
+      "classify": "classify.v2-laya",
       "laya": "laya.event_type.v1",
       "extract": "extract.v1",
       "investigate": "investigate.v1"
     },
     "timings_ms": {
-      "parse": 6,
-      "classify_laya": 461,
-      "classify": 4292,
-      "extract": 8377,
+      "parse": 5,
+      "classify_laya": 446,
+      "classify": 449,
+      "extract": 8240,
       "validate": 1,
-      "investigate": 11709,
+      "investigate": 6170,
       "route": 0
     },
     "trace_id": null,

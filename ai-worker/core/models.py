@@ -113,8 +113,6 @@ class Classification(BaseModel):
     declared_type_in_title: str | None = None
     conflict: bool = False
     confidence: float = 0.0
-    llm_label: str | None = Field(default=None, description="Deprecated (schema 1.1.0): classification no longer uses an LLM")
-    llm_probability: float | None = Field(default=None, description="Deprecated (schema 1.1.0): always null")
     keyword_label: str | None = None
     keyword_scores: dict[str, float] = Field(default_factory=dict)
     laya_label: str | None = None

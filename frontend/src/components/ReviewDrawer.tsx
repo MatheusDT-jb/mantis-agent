@@ -79,12 +79,6 @@ function TaskView({ task, runId, onOpenRecord }: { task: ReviewTask; runId: stri
             Voters: Laya {rec.classification.laya_label ?? 'unavailable'}
             {rec.classification.laya_probability != null ? ` (${rec.classification.laya_probability.toFixed(2)})` : ''}
             {' · '}keywords {rec.classification.keyword_label ?? '—'}
-            {rec.classification.llm_label != null && (
-              <>
-                {' · '}Llama {rec.classification.llm_label}
-                {rec.classification.llm_probability != null ? ` (${rec.classification.llm_probability.toFixed(2)})` : ''}
-              </>
-            )}
           </div>
         </div>
       )}

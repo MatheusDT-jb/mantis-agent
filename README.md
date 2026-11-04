@@ -93,12 +93,12 @@ Schema: [`ai-worker/schemas/corporate_action_record.schema.json`](./ai-worker/sc
 | # | Document | Type | Decision | Why |
 |---|---|---|---|---|
 | 01 | Energética Vale do Tietê | DIVIDENDO | AUTO_APPROVED | Clean; no per-share net invented (2026 IRRF rule is holder-dependent) |
-| 02 | Banco Meridional | JCP | APPROVED_WITH_NOTES | net = gross × (1 − 17.5%) verified exactly; Laya's calibrated p(JCP) was only 0.47 → classification 0.67 → Copilot confirmed JCP |
-| 03 | Siderúrgica Paranaense | **JCP** (title says *Dividendos*) | APPROVED_WITH_NOTES | Llama unsure (p ≈ 0.51), Laya fell for the title (DIVIDENDO) + title/body conflict → Copilot confirmed JCP with verified quotes (remuneração do capital próprio, TJLP, 17.5%) |
+| 02 | Banco Meridional | JCP | APPROVED_WITH_NOTES | net = gross × (1 − 17.5%) verified exactly; Laya's calibrated p(JCP) was only 0.47 → classification 0.47 → Copilot confirmed JCP |
+| 03 | Siderúrgica Paranaense | **JCP** (title says *Dividendos*) | APPROVED_WITH_NOTES | Laya fell for the title (DIVIDENDO, p = 0.48); strong JCP body markers set the label at low confidence (0.36) + title/body conflict → Copilot confirmed JCP with verified quotes (remuneração do capital próprio, TJLP, 17.5%) |
 | 04 | Rede Varejo | JCP | HUMAN_REVIEW (MEDIUM) | Payment date explicitly "A definir" → `DECLARED_PENDING`; Copilot does not guess dates |
 | 05 | Aurora Saneamento | DIVIDENDO (intercalar) | HUMAN_REVIEW (HIGH) | `DT-004`: payment 10/07 before ex-date 16/07 — a blocking rule the investigator cannot override |
 | 06 | Petroquímica Litoral | GRUPAMENTO 10:1 | APPROVED_WITH_NOTES | Ratio direction, record → first grouped day verified; Laya p ≈ 0.51 → Copilot confirmed GRUPAMENTO; AGE on a Saturday noted (minor) |
-| 07 | Telecom Norte (scan) | JCP | APPROVED_WITH_NOTES | OCR (weak line re-OCR'd); Laya disagreed on the OCR text (RENDIMENTO); Copilot read the attached page image and confirmed JCP and the OCR-derived values; `AM-001` corroborates the amounts |
+| 07 | Telecom Norte (scan) | JCP | APPROVED_WITH_NOTES | OCR (weak line re-OCR'd); Laya was unsure on the OCR text (RENDIMENTO, p = 0.19), JCP body markers set the label → Copilot read the attached page image and confirmed JCP and the OCR-derived values; `AM-001` corroborates the amounts |
 | 08 | Construtora Horizonte | BONIFICAÇÃO 1:20 | HUMAN_REVIEW (HIGH) | Issuer not in golden records (`GR-001`); AGE on Corpus Christi noted |
 
 ---

@@ -5,8 +5,8 @@ probability per option. We use the multilingual checkpoint (Portuguese notices) 
 fitted on labeled documents (`config/laya_calibration.json`, produced by `tests/eval/calibrate_laya.py`), because
 the raw checkpoint is over-confident. Laya cannot extract free values (dates, amounts), so it only votes on the type.
 
-If the package or model is unavailable, or CAE_LAYA=0, every call returns None and classification falls back to
-Llama + keywords.
+If the package or model is unavailable, or CAE_LAYA=0, every call returns None and classification falls back to the
+keyword markers with a capped confidence (every document is then investigated).
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def _get_router():
                 log.info("Laya %s loaded in %.1fs", LAYA_MODEL, time.perf_counter() - t0)
             except Exception as e:  # noqa: BLE001 — optional dependency; degrade gracefully
                 _failed = f"{type(e).__name__}: {e}"
-                log.warning("Laya unavailable, classification falls back to Llama + keywords (%s)", _failed)
+                log.warning("Laya unavailable, classification falls back to keyword markers (%s)", _failed)
     return _router
 
 
