@@ -1,0 +1,93 @@
+// Builds a single self-contained HTML report (screenshots embedded) from results/*.json.
+// Usage: node report.mjs [output.html]
+import fs from 'node:fs'
+import path from 'node:path'
+import { ROOT, RESULTS, SHOTS } from './lib.mjs'
+
+const out = process.argv[2] ?? path.join(ROOT, 'report', 'e2e-report.html')
+const suites = fs.readdirSync(RESULTS).filter((f) => f.endsWith('.json') && /^\d/.test(f)).sort()
+  .map((f) => JSON.parse(fs.readFileSync(path.join(RESULTS, f), 'utf8')))
+const findingsFile = path.join(RESULTS, 'findings.json')
+const findings = fs.existsSync(findingsFile) ? JSON.parse(fs.readFileSync(findingsFile, 'utf8')) : []
+
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const img = (file) => {
+  const p = path.join(SHOTS, file)
+  return fs.existsSync(p) ? `data:image/jpeg;base64,${fs.readFileSync(p).toString('base64')}` : ''
+}
+const fmtMs = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`)
+
+const all = suites.flatMap((s) => s.sections.flatMap((sec) => sec.steps))
+const count = (st) => all.filter((x) => x.status === st && !(st === 'fail' && x.resolution)).length
+const resolvedCount = all.filter((x) => x.status === 'fail' && x.resolution).length
+const started = suites.map((s) => s.startedAt).sort()[0]
+const finished = suites.map((s) => s.finishedAt ?? s.startedAt).sort().at(-1)
+
+let toc = ''
+let body = findings.length
+  ? `<section class="findings"><h3>Findings</h3>${findings.map((f) => `<div class="finding ${f.kind}"><span class="pill ${f.kind === 'fixed' ? 'pass' : f.kind === 'open' ? 'warn' : 'info'}">${esc(f.kind.toUpperCase())}</span> <strong>${esc(f.title)}</strong><p>${esc(f.detail)}</p></div>`).join('')}</section>`
+  : ''
+let sid = 0
+for (const s of suites) {
+  toc += `<li class="suite">${esc(s.title)}</li>`
+  body += `<h2 class="suite-title">${esc(s.title)}</h2>`
+  for (const sec of s.sections) {
+    sid++
+    const st = sec.steps
+    const bad = st.filter((x) => x.status === 'fail' && !x.resolution).length
+    const resolved = st.filter((x) => x.status === 'fail' && x.resolution).length
+    const warn = st.filter((x) => x.status === 'warn').length
+    const badge = bad ? 'fail' : warn || resolved ? 'warn' : 'pass'
+    toc += `<li><a href="#s${sid}"><span class="dot ${badge}"></span>${esc(sec.title)}</a> <small>${st.length - bad - warn - resolved}/${st.length}</small></li>`
+    body += `<section id="s${sid}"><h3><span class="dot ${badge}"></span>${esc(sec.title)}</h3>${sec.description ? `<p class="desc">${esc(sec.description)}</p>` : ''}`
+    for (const x of st) {
+      const label = x.status === 'fail' && x.resolution ? 'resolved' : x.status
+      body += `<article class="step ${label}">
+        <header><span class="pill ${label}">${label === 'resolved' ? 'FAILED → RESOLVED' : label.toUpperCase()}</span><strong>${esc(x.name)}</strong><span class="dur">${fmtMs(x.durationMs ?? 0)}</span></header>
+        ${x.resolution ? `<p class="resolution">${esc(x.resolution)}</p>` : ''}
+        ${x.error ? `<pre class="err">${esc(x.error)}</pre>` : ''}
+        ${x.notes?.length ? `<ul class="notes">${x.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        ${x.screenshot ? `<a href="#" class="shot" onclick="zoom(this);return false"><img loading="lazy" src="${img(x.screenshot)}" alt="${esc(x.name)}"></a>` : ''}
+      </article>`
+    }
+    body += '</section>'
+  }
+}
+
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Corporate Actions Agent — end-to-end test report</title>
+<style>
+:root{--bg:#f3f6fb;--panel:#fff;--border:#d5deea;--text:#1b2430;--muted:#5d6b7e;--primary:#1f6feb;--ok:#1a7f37;--okbg:#dcf5e3;--warn:#9a6700;--warnbg:#fff4d6;--bad:#cf222e;--badbg:#ffe3e5}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+.top{background:#0b3d91;color:#fff;padding:22px 32px}.top h1{margin:0 0 4px;font-size:22px}.top p{margin:0;opacity:.85}
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}.kpi{background:rgba(255,255,255,.12);border-radius:8px;padding:8px 16px;min-width:120px}
+.kpi b{display:block;font-size:24px}.kpi.pass b{color:#7ee2a0}.kpi.warn b{color:#ffd56b}.kpi.fail b{color:#ff9aa2}
+.layout{display:grid;grid-template-columns:300px 1fr;gap:0}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:16px;border-right:1px solid var(--border);background:var(--panel)}
+nav ul{list-style:none;margin:0;padding:0}nav li{margin:4px 0;font-size:13px}nav li.suite{margin-top:14px;font-weight:700;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.5px}
+nav a{color:var(--text);text-decoration:none}nav a:hover{color:var(--primary)}nav small{color:var(--muted)}
+main{padding:20px 32px;max-width:1300px}.suite-title{margin:28px 0 8px;color:#0b3d91}
+section{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin:14px 0}
+section h3{margin:0 0 4px;font-size:17px}.desc{margin:0 0 10px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}.dot.pass{background:var(--ok)}.dot.warn{background:#d4a72c}.dot.fail{background:var(--bad)}
+.step{border-top:1px solid var(--border);padding:12px 0}.step header{display:flex;align-items:center;gap:10px}
+.pill{font-size:11px;font-weight:700;border-radius:10px;padding:1px 8px}.pill.pass{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.fail{background:var(--badbg);color:var(--bad)}
+.dur{margin-left:auto;color:var(--muted);font-size:12px}
+.findings{border-left:4px solid #0b3d91}.finding{padding:8px 0;border-top:1px solid var(--border)}.finding:first-of-type{border-top:0}.finding p{margin:4px 0 0;color:var(--muted)}
+.pill.info{background:#e3edff;color:var(--primary)}.pill.resolved{background:#efe7ff;color:#8250df}.resolution{margin:6px 0;color:#8250df;font-size:13px}
+.kpi.resolved b{color:#d2b8ff}
+.err{background:var(--badbg);color:var(--bad);padding:8px 10px;border-radius:6px;white-space:pre-wrap;margin:8px 0}
+.notes{margin:6px 0;color:var(--muted);font-size:13px}.shot img{display:block;max-width:100%;border:1px solid var(--border);border-radius:6px;margin-top:8px;cursor:zoom-in}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#lightbox img{max-width:96vw;max-height:94vh}
+</style></head><body>
+<div class="top"><h1>Corporate Actions Agent — end-to-end test report</h1>
+<p>Playwright (Microsoft Edge) · ${esc(new Date(started).toLocaleString())} → ${esc(new Date(finished).toLocaleString())} · ${all.length} steps · ${all.filter((x) => x.screenshot).length} screenshots</p>
+<div class="kpis"><div class="kpi pass"><b>${count('pass')}</b>passed</div><div class="kpi warn"><b>${count('warn')}</b>warnings</div><div class="kpi resolved"><b>${resolvedCount}</b>failed, then resolved</div><div class="kpi fail"><b>${count('fail')}</b>open failures</div></div></div>
+<div class="layout"><nav><ul>${toc}</ul></nav><main>${body}</main></div>
+<div id="lightbox" onclick="this.style.display='none'"><img alt=""></div>
+<script>function zoom(a){const l=document.getElementById('lightbox');l.querySelector('img').src=a.querySelector('img').src;l.style.display='flex'}</script>
+</body></html>`
+
+fs.mkdirSync(path.dirname(out), { recursive: true })
+fs.writeFileSync(out, html)
+console.log(`report: ${out} (${(html.length / 1024 / 1024).toFixed(1)} MB, ${all.length} steps: ${count('pass')} pass, ${count('warn')} warn, ${resolvedCount} resolved, ${count('fail')} open fail)`)

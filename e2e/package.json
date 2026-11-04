@@ -1,0 +1,14 @@
+{
+  "name": "cae-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end test of the whole Corporate Actions Agent (Playwright) with an HTML report",
+  "scripts": {
+    "app": "node app.mjs",
+    "env": "node env.mjs",
+    "report": "node report.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.64.1"
+  }
+}

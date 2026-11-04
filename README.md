@@ -58,7 +58,7 @@ Copilot investigation needs a GitHub token with Copilot access: set `COPILOT_GIT
 | Development models | What you get |
 |---|---|
 | **Local models + Copilot** (`Local`) | Llama via Ollama extracts and Laya classifies on this machine; Copilot investigates uncertain items and powers the chat. Needs Ollama + the model |
-| **Copilot only** (`Copilot`) | No local models: nothing to install, download or run locally (Ollama and the Laya download are skipped), for machines that cannot run them. Needs a Copilot sign-in and network access to the Copilot API. *The start scripts already ask for it and pass `--models Copilot` to the AppHost; the AppHost/worker do not use it yet* |
+| **Copilot only** (`Copilot`) | No local models: nothing to install, download or run locally (Ollama and the Laya download are skipped), for machines that cannot run them. Needs a Copilot sign-in and network access to the Copilot API. The AppHost starts the worker with `CAE_LOCAL_MODELS=0` / `CAE_LAYA=0` (no Ollama health check, Laya not loaded), the status bar shows *Copilot only*, Run settings lock the pipeline to **Copilot only**, and Hybrid runs are rejected by the backend and the worker |
 
 | Development data | What you get |
 |---|---|
@@ -78,14 +78,14 @@ The script checks prerequisites (offering to install or start what is missing), 
 
 On Linux/macOS `start.sh` installs per user where possible (.NET via `dotnet-install.sh` into `~/.dotnet`, uv, and the official Node.js 22 build into `~/.local`) and uses the package manager with `sudo` for system pieces (ICU and the OCR libraries libGL/GLib, Ollama, Docker Engine). On WSL it ignores the Windows programs on PATH and refuses to set up a checkout shared with Windows (e.g. `/mnt/c/...`), because that would replace the Windows `.venv`/`node_modules`: clone the repo into the Linux filesystem instead.
 
-| Switch (`start.ps1` / `start.sh`) | Effect |
-|---|---|
-| `-Yes` / `--yes` | Answer yes to every install/start/update prompt (unattended setup) |
-| `-SkipUpdates` / `--skip-updates` | Skip the toolchain update check (offline or faster start) |
-| `-CheckUpdates` / `--check-updates` | Also report outdated project packages (Aspire, NuGet, dotnet-ef, Python, npm); report only, nothing is changed |
-| `-SetupOnly` / `--setup-only` | Check and set up the environment, then exit without stopping or starting anything |
+#### Tear everything down
 
-On Linux/macOS `start.sh` installs per user where possible (.NET via `dotnet-install.sh` into `~/.dotnet`, uv, and the official Node.js 22 build into `~/.local`) and uses the package manager with `sudo` for system pieces (ICU and the OCR libraries libGL/GLib, Ollama, Docker Engine). On WSL it ignores the Windows programs on PATH and refuses to set up a checkout shared with Windows (e.g. `/mnt/c/...`), because that would replace the Windows `.venv`/`node_modules`: clone the repo into the Linux filesystem instead.
+```powershell
+.\scripts\destroy.ps1 -DryRun     # show what would be destroyed (Linux/macOS: ./scripts/destroy.sh --dry-run)
+.\scripts\destroy.ps1             # show the plan, then type "destroy" to confirm (scripts\destroy.cmd works under any execution policy)
+```
+
+Removes this checkout's environment: stops its processes (AppHost, DCP, dashboard, backend, worker, frontend, anything running from the repo) and the host Ollama; removes the Production-style containers, the Docker volumes declared in the AppHost (PostgreSQL, S3 store, Ollama models, backend data, Copilot home) and the images built from the repo's Dockerfiles; deletes `data/`, `ai-worker/.venv`, `frontend/node_modules`, `frontend/dist`, `bin`/`obj` and Python caches. Keep any part with `-KeepVolumes`, `-KeepImages`, `-KeepData`, `-KeepDeps`, `-KeepOllama` (`--keep-volumes`, ... in `destroy.sh`); `-Yes`/`--yes` skips the confirmation. Only processes of this checkout are matched, so other clones keep running. Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models), pulled images and installed tools are not touched; `start` reinstalls and recreates everything.
 
 - **Sign in to Copilot** (third column): GitHub **Device Flow** (uses the project's GitHub OAuth App, client id `Ov23lisPW9jhekZcKOs9` in `aspire/AppHost/appsettings.json`; to use your own app, register one with *Device Flow* enabled and override `GitHub:ClientId` or the Aspire parameter `github-client-id`) or a **fine-grained PAT** (`github_pat_…`, permission *Copilot Requests*).
 - **Upload documents** (first column, any supported format) and optionally your own **golden records CSV** (second column).
@@ -172,7 +172,7 @@ ai-worker/   Python 3.12 · FastAPI · LangGraph · Ollama client · Copilot SDK
 backend/     .NET 10 API (Minimal APIs, SignalR, EF Core) + migrations (SQLite, PostgreSQL)
 frontend/    React + TypeScript (Vite) — 3-column VS Code-like workspace
 aspire/      Aspire AppHost (Dev / Production-style) + ServiceDefaults
-scripts/     start.ps1 / start.sh / start.cmd (mode + models + data prompts, prerequisite checks with install/setup, update checks), add-migration.ps1
+scripts/     start.ps1 / start.sh / start.cmd (mode + models + data prompts, prerequisite checks with install/setup, update checks), destroy.ps1 / destroy.sh / destroy.cmd (tear everything down), add-migration.ps1
 output/      Case deliverable: record JSONs, exceptions report, run manifest
 planning/    Plan, domain spec, local + AWS architecture, BPMN diagrams
 documents/ golden_records/ enunciado/   Inputs provided by the case

@@ -3,6 +3,7 @@
 //   Dev  → SQLite + local blob folder, services run natively (dotnet run / uvicorn via uv / npm start), host Ollama.
 //          Data: `--data Clean|Initial` (or APP_DATA). Clean = empty, recreated every start under data/clean/;
 //          Initial = data/ with the sample notices and default golden records seeded once.
+//          Models: `--models Local|Copilot` (or APP_MODELS). Copilot = no Ollama / Laya: Copilot-only pipeline.
 //   Prod → everything in containers: PostgreSQL, SeaweedFS (S3 API), Ollama container (GPU), migrator, backend, worker, nginx.
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -13,6 +14,12 @@ Console.WriteLine($"[cae] Starting in {(mode == "Prod" ? "Production-style (cont
 var dataProfile = mode == "Dev" ? ResolveDataProfile(builder.Configuration["data"] ?? builder.Configuration["APP_DATA"]) : "Initial";
 if (mode == "Dev")
     Console.WriteLine($"[cae] Data: {(dataProfile == "Clean" ? "no data (empty database, no documents, no golden records)" : "initial data (sample documents + default golden records)")}");
+// Dev models profile: `--models Local|Copilot` (or APP_MODELS). Copilot = no Ollama / Laya on this machine: the worker
+// skips them and only the Copilot-only pipeline can run. Production-style always runs its own Ollama container.
+var modelsProfile = mode == "Dev" && (builder.Configuration["models"] ?? builder.Configuration["APP_MODELS"] ?? "")
+    .Trim().StartsWith("copilot", StringComparison.OrdinalIgnoreCase) ? "Copilot" : "Local";
+if (mode == "Dev")
+    Console.WriteLine($"[cae] Models: {(modelsProfile == "Copilot" ? "Copilot only (no local models)" : "local models (Ollama + Laya) + Copilot")}");
 
 var internalKey = builder.AddParameter("internal-key", () => Guid.NewGuid().ToString("N"), secret: true);
 // GitHub OAuth App client id (Device Flow enabled). Empty → the UI offers PAT sign-in only.
@@ -37,11 +44,14 @@ void BuildDevelopment()
         .WithEnvironment("CAE_LLM_MODEL", llmModel)
         .WithEnvironment("PYTHONIOENCODING", "utf-8")
         .WithHttpHealthCheck("/alive");
+    if (modelsProfile == "Copilot")
+        worker.WithEnvironment("CAE_LOCAL_MODELS", "0").WithEnvironment("CAE_LAYA", "0");
 
     var backend = builder.AddProject<Projects.Cae_Backend>("backend")
         .WithEnvironment("Cae__Mode", "Dev")
         .WithEnvironment("Cae__DbProvider", "Sqlite")
         .WithEnvironment("Cae__DataProfile", dataProfile)
+        .WithEnvironment("Cae__ModelsProfile", modelsProfile)
         .WithEnvironment("Cae__InternalKey", internalKey)
         .WithEnvironment("Blob__Provider", "FileSystem")
         .WithEnvironment("GitHub__ClientId", githubClientId)

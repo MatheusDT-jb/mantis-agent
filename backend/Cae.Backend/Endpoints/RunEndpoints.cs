@@ -40,6 +40,8 @@ public static class RunEndpoints
             var token = await cu.GetTokenAsync(ct);
             var useCopilot = (req.UseCopilot ?? true) && token is not null;
             var mode = req.PipelineMode is "copilot" ? "copilot" : "hybrid";
+            if (mode == "hybrid" && opts.Value.ModelsProfile.Equals("Copilot", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "This environment runs without local models (started with -Models Copilot): choose the Copilot-only pipeline in Run settings" });
             if (mode == "copilot" && token is null)
                 return Results.BadRequest(new { error = "Copilot-only mode needs a Copilot sign-in" });
             string[] allowedModelKeys = ["classify", "extract", "investigate", "local_extract"];

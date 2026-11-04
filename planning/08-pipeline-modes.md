@@ -30,6 +30,8 @@ flowchart LR
 
 RapidOCR is kept for scans in both modes (a small local OCR model, not an LLM).
 
+**Environment without local models.** `start.ps1 -Models Copilot` (Development only) makes the AppHost start the worker with `CAE_LOCAL_MODELS=0` and `CAE_LAYA=0`, and the backend with `Cae__ModelsProfile=Copilot`. The worker's `/health` no longer checks Ollama and Laya is never loaded. `/api/status` reports `models: "Copilot"`, the UI locks Run settings to Copilot only and shows *Copilot only* in the status bar, and a Hybrid run is rejected by the backend (400) and the worker (422). Production-style always runs its own Ollama container (`Local`).
+
 ## 2. Model per LLM step
 
 | Step | Hybrid | Copilot only | Setting | Default |

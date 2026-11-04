@@ -129,8 +129,8 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             case "cancelled":
                 run.Status = status == "cancelled" ? RunStatus.Cancelled : RunStatus.Finalizing;
                 run.SummaryJson = e["summary"]?.ToJsonString();
-                // investigate step never ran for docs that didn't need it
-                foreach (var s in run.Steps.Where(s => s.Status == "queued")) s.Status = "skipped";
+                // investigate step never ran for docs that didn't need it; a cancel interrupts running steps
+                foreach (var s in run.Steps.Where(s => s.Status == "queued" || (status == "cancelled" && s.Status == "running"))) s.Status = "skipped";
                 break;
             case "artifacts_ready":
                 if (run.Status != RunStatus.Cancelled) run.Status = RunStatus.Completed;

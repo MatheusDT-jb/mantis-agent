@@ -44,13 +44,20 @@ INTERNAL_KEY = os.environ.get("CAE_INTERNAL_KEY", "dev-internal-key")
 RUN_LOCK = asyncio.Semaphore(int(os.environ.get("CAE_MAX_CONCURRENT_RUNS", "1")))
 CANCELLED: set[str] = set()
 ACTIVE: dict[str, str] = {}
+# start.ps1 -Models Copilot → the AppHost sets CAE_LOCAL_MODELS=0: no Ollama / Laya on this machine, Copilot-only runs.
+LOCAL_MODELS = os.environ.get("CAE_LOCAL_MODELS", "1").lower() not in ("0", "false", "no", "off")
+NO_LOCAL_MODELS_MSG = ("This environment runs without local models (started with -Models Copilot): "
+                       "choose the Copilot-only pipeline in Run settings")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    log.info("AI worker starting (Ollama %s, model %s, Laya %s)", OLLAMA_HOST, DEFAULT_MODEL,
-             laya_client.LAYA_MODEL if laya_client.ENABLED else "disabled")
-    preload = asyncio.create_task(asyncio.to_thread(laya_client.preload))  # don't block startup on model load
+    if LOCAL_MODELS:
+        log.info("AI worker starting (Ollama %s, model %s, Laya %s)", OLLAMA_HOST, DEFAULT_MODEL,
+                 laya_client.LAYA_MODEL if laya_client.ENABLED else "disabled")
+    else:
+        log.info("AI worker starting without local models (Copilot-only profile)")
+    preload = asyncio.create_task(asyncio.to_thread(laya_client.preload))  # no-op when Laya is disabled
     yield
     preload.cancel()
 
@@ -101,12 +108,16 @@ class ChatRequest(BaseModel):
 
 @app.get("/health")
 async def get_health():
-    ok, msg = await asyncio.to_thread(health, DEFAULT_MODEL)
     from agents.copilot_investigator import MODEL_PREFERENCE
 
-    return {"status": "ok" if ok else "degraded", "ollama": msg, "model": DEFAULT_MODEL, "laya": laya_client.status(),
-            "ollama_models": await asyncio.to_thread(list_models), "copilot_preference": MODEL_PREFERENCE,
-            "active_runs": list(ACTIVE)}
+    if not LOCAL_MODELS:
+        return {"status": "ok", "local_models": False, "ollama": "not used (Copilot-only models)", "model": None,
+                "laya": laya_client.status(), "ollama_models": [], "copilot_preference": MODEL_PREFERENCE,
+                "active_runs": list(ACTIVE)}
+    ok, msg = await asyncio.to_thread(health, DEFAULT_MODEL)
+    return {"status": "ok" if ok else "degraded", "local_models": True, "ollama": msg, "model": DEFAULT_MODEL,
+            "laya": laya_client.status(), "ollama_models": await asyncio.to_thread(list_models),
+            "copilot_preference": MODEL_PREFERENCE, "active_runs": list(ACTIVE)}
 
 
 @app.get("/alive")
@@ -133,6 +144,8 @@ async def copilot_check(x_internal_key: str | None = Header(None), x_github_toke
 async def start_run(req: RunRequest, background: BackgroundTasks, x_internal_key: str | None = Header(None),
                     x_github_token: str | None = Header(None)):
     _auth(x_internal_key)
+    if not LOCAL_MODELS and req.pipeline_mode != "copilot":
+        raise HTTPException(422, NO_LOCAL_MODELS_MSG)
     golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
     if golden.errors:
         raise HTTPException(422, {"golden_errors": golden.errors})

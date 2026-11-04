@@ -6,6 +6,8 @@ public class CaeOptions
     public string Mode { get; set; } = "Dev";
     /// <summary>Dev data profile: Clean (empty, wiped at every start) | Initial (sample documents + default golden set).</summary>
     public string DataProfile { get; set; } = "Initial";
+    /// <summary>Models profile: Local (Ollama + Laya + Copilot) | Copilot (no local models: only the Copilot-only pipeline).</summary>
+    public string ModelsProfile { get; set; } = "Local";
     public string DbProvider { get; set; } = "Sqlite";
     public string DataDirectory { get; set; } = "../../data";
     public string InternalKey { get; set; } = "dev-internal-key";
