@@ -5,6 +5,7 @@ import { useUi } from '../store'
 import { formatDuration, parseUtc } from '../hooks'
 import type { RunDetail, RunStep } from '../types'
 import { ConfidenceBar, DecisionBadge, StatusIcon } from './common'
+import StepDetails from './StepDetails'
 
 const STAGE_LABEL: Record<string, string> = {
   parse: 'Parse / OCR', classify: 'Classify', extract: 'Extract', validate: 'Validate', investigate: 'Investigate', route: 'Route',
@@ -21,15 +22,10 @@ function aggregate(steps: RunStep[]): { status: string; done: number } {
 }
 
 export default function Dashboard({ run }: { run?: RunDetail }) {
-  const { setCurrentRunId, setReviewOpen, setRecordView, setCompletionRunId } = useUi()
+  const { setCurrentRunId, setReviewOpen, openReview, setRecordView, setCompletionRunId } = useUi()
   const qc = useQueryClient()
   const runs = useQuery({ queryKey: ['runs'], queryFn: api.runs })
   const [selected, setSelected] = useState<{ doc: string; stage: string } | null>(null)
-  const log = useQuery({
-    queryKey: ['log', run?.id, selected?.doc, selected?.stage, run?.steps.length, run?.status],
-    queryFn: () => api.stepLog(run!.id, selected!.doc, selected!.stage),
-    enabled: !!run && !!selected,
-  })
   const cancel = useMutation({ mutationFn: () => api.cancelRun(run!.id), onSuccess: () => qc.invalidateQueries({ queryKey: ['run', run?.id] }) })
   const [elapsed, setElapsed] = useState(0)
 
@@ -84,6 +80,10 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
               <span><i className="codicon codicon-database" /> {run.golden.name} v{run.golden.version}</span>
               <span><i className="codicon codicon-copilot" /> Copilot {run.useCopilot ? 'on' : 'off'}</span>
               <span><i className="codicon codicon-law" /> policy {run.policyProfile}</span>
+              <span title={run.models ? Object.entries(run.models).map(([k, v]) => `${k}: ${v}`).join('\n') : 'default models'}>
+                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? 'Copilot only' : 'Hybrid'}
+                {run.models && Object.keys(run.models).length > 0 ? ` · ${Object.values(run.models).join(', ')}` : ''}
+              </span>
             </div>
             {run.message && <div className="error-text">{run.message}</div>}
             <div className="row">
@@ -154,9 +154,15 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
                       })}
                       <td>
                         {rec ? (
-                          <button className="btn small" onClick={() => setRecordView({ runId: run.id, recordId: rec.recordId })} title="Open record">
-                            <DecisionBadge decision={rec.decision} priority={rec.priority} />
-                          </button>
+                          rec.decision === 'HUMAN_REVIEW' && rec.reviewState === 'pending' ? (
+                            <button className="btn small" onClick={() => openReview(rec.recordId)} title="Resolve this review">
+                              <DecisionBadge decision={rec.decision} priority={rec.priority} />
+                            </button>
+                          ) : (
+                            <button className="btn small" onClick={() => setRecordView({ runId: run.id, recordId: rec.recordId })} title="Open record">
+                              <DecisionBadge decision={rec.decision} priority={rec.priority} />
+                            </button>
+                          )
                         ) : <span className="muted small">—</span>}
                       </td>
                     </tr>
@@ -166,14 +172,9 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
             </table>
           </div>
           {selected && (
-            <>
-              <div className="section-title">
-                <i className="codicon codicon-output" /> {selected.doc} › {STAGE_LABEL[selected.stage]}
-                <span className="grow" />
-                <button className="icon-btn" onClick={() => setSelected(null)}><i className="codicon codicon-close" /></button>
-              </div>
-              <div className="logbox">{log.data || stepOf(selected.doc, selected.stage)?.message || 'No output yet.'}</div>
-            </>
+            <StepDetails runId={run.id} doc={selected.doc} stage={selected.stage} step={stepOf(selected.doc, selected.stage)}
+              recordId={recordOf(selected.doc)?.recordId} onClose={() => setSelected(null)}
+              onReview={recordOf(selected.doc)?.reviewState === 'pending' ? () => openReview(recordOf(selected.doc)!.recordId) : undefined} />
           )}
 
           {run.records.length > 0 && (
@@ -188,7 +189,11 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
                       <td>{r.eventType ?? '—'}</td>
                       <td><ConfidenceBar value={r.documentConfidence} /></td>
                       <td><DecisionBadge decision={r.decision} priority={r.priority} /></td>
-                      <td>{r.reviewState !== 'none' && <span className={`badge ${r.reviewState}`}>{r.reviewState.replace(/_/g, ' ')}</span>}</td>
+                      <td>{r.reviewState !== 'none' && (
+                        r.reviewState === 'pending'
+                          ? <button className="link" onClick={() => openReview(r.recordId)}><span className="badge pending">pending · resolve</span></button>
+                          : <button className="link" onClick={() => openReview(r.recordId)}><span className={`badge ${r.reviewState}`}>{r.reviewState.replace(/_/g, ' ')}</span></button>
+                      )}</td>
                       <td>
                         <button className="icon-btn" title="Open record" onClick={() => setRecordView({ runId: run.id, recordId: r.recordId })}><i className="codicon codicon-go-to-file" /></button>
                         <a className="icon-btn" title="Download JSON" href={`/api/runs/${run.id}/records/${encodeURIComponent(r.recordId)}`} download={`${r.recordId}.json`}><i className="codicon codicon-desktop-download" /></a>

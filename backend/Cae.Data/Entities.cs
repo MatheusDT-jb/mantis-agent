@@ -87,6 +87,10 @@ public class Run
     public string Status { get; set; } = RunStatus.Queued;
     public string PolicyProfile { get; set; } = "case";
     public bool UseCopilot { get; set; }
+    /// <summary>hybrid (Laya + Ollama + Copilot) | copilot (Copilot classifies, extracts and investigates)</summary>
+    public string PipelineMode { get; set; } = "hybrid";
+    /// <summary>Models chosen per step: classify / extract / investigate (Copilot) and local_extract (Ollama).</summary>
+    public string? ModelsJson { get; set; }
     public Guid GoldenSetId { get; set; }
     public GoldenSet? GoldenSet { get; set; }
     public string? StartedBy { get; set; }

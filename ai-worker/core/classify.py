@@ -87,33 +87,93 @@ def find_title(doc: ParsedDocument) -> str:
     return doc.lines[0].text if doc.lines else ""
 
 
-def decide_label(laya: laya_client.LayaVote | None, vote: KeywordVote) -> tuple[str, float, list[str]]:
-    """Combine Laya (decider) with the keyword cross-check. Returns (label, confidence, justification notes)."""
+@dataclass
+class ModelVote:
+    """Event-type vote from a generative model (Copilot-only mode): label + self-reported confidence."""
+    label: str
+    probability: float
+    model: str
+    reason: str = ""
+
+    def p(self, label: str) -> float:
+        return self.probability if label == self.label else 0.0
+
+
+MODEL_SELF_CAP = 0.90  # self-reported confidence counts above this only when the body markers corroborate it
+
+
+def decide_label(decider: laya_client.LayaVote | ModelVote | None, vote: KeywordVote,
+                 name: str = "Laya") -> tuple[str, float, list[str]]:
+    """Combine the decider (Laya, or Copilot in Copilot-only mode) with the keyword cross-check.
+    Returns (label, confidence, justification notes)."""
     kw = vote.label
     strong_kw = kw is not None and vote.scores.get(kw, 0) >= STRONG_MARKERS
-    if laya is None:
+    if decider is None:
         if kw is None:
-            return "OUTRO", 0.0, ["Laya unavailable and no body markers → OUTRO (needs review)"]
+            return "OUTRO", 0.0, [f"{name} unavailable and no body markers → OUTRO (needs review)"]
         conf = KEYWORDS_ONLY_STRONG if strong_kw else KEYWORDS_ONLY_WEAK
-        return kw, conf, [f"Laya unavailable → body markers decide {kw} (confidence capped at {conf})"]
-    if kw is None or kw == laya.label:
-        note = "body markers agree" if kw else "no body markers (Laya alone)"
-        return laya.label, round(laya.probability, 4), [note]
-    if strong_kw and laya.probability < LAYA_CONFIDENT:
-        conf = round(max(laya.p(kw), 1 - laya.probability) * DISAGREE_FACTOR, 4)
-        note = (f"Laya not confident ({laya.label} p={laya.probability:.2f}) and strong body markers "
+        return kw, conf, [f"{name} unavailable → body markers decide {kw} (confidence capped at {conf})"]
+    if kw is None or kw == decider.label:
+        note = "body markers agree" if kw else f"no body markers ({name} alone)"
+        return decider.label, round(decider.probability, 4), [note]
+    if strong_kw and decider.probability < LAYA_CONFIDENT:
+        conf = round(max(decider.p(kw), 1 - decider.probability) * DISAGREE_FACTOR, 4)
+        note = (f"{name} not confident ({decider.label} p={decider.probability:.2f}) and strong body markers "
                 f"(legal basis/tax) indicate {kw} → markers set the label; confidence lowered for investigation")
         return kw, conf, [note]
-    conf = round(laya.probability * DISAGREE_FACTOR, 4)
-    return laya.label, conf, [f"body markers indicate {kw} → confidence lowered for investigation"]
+    conf = round(decider.probability * DISAGREE_FACTOR, 4)
+    return decider.label, conf, [f"body markers indicate {kw} → confidence lowered for investigation"]
 
 
 def classify(doc: ParsedDocument) -> tuple[Classification, laya_client.LayaVote | None]:
+    """Hybrid mode: Laya decides, keyword markers guard it."""
     title = find_title(doc)
     vote = keyword_vote(doc.full_text, title)
     laya = laya_client.classify_event(doc.full_text)
     final, confidence, notes = decide_label(laya, vote)
+    parts = []
+    if laya:
+        parts.append(f"Laya → {laya.label} (calibrated p={laya.probability:.2f}, p({final})={laya.p(final):.2f}, "
+                     f"T={laya.temperature:g})")
+    alternatives = ([Alternative(event_type=k, p=v) for k, v in list(laya.probabilities.items())[:4]] if laya
+                    else [Alternative(event_type=final, p=confidence)])
+    kw_part = f"keyword classifier → {vote.label or 'none'} (scores {vote.scores})"
+    cls = _build(doc, title, vote, final, confidence, [*parts, kw_part, *notes], alternatives)
+    cls.classifier = f"laya:{laya_client.LAYA_MODEL}" if laya else "keywords"
+    cls.laya_label = laya.label if laya else None
+    cls.laya_probability = laya.probability if laya else None
+    cls.laya_probabilities = dict(list(laya.probabilities.items())[:4]) if laya else {}
+    return cls, laya
 
+
+def classify_with_model(doc: ParsedDocument, mv: ModelVote | None) -> Classification:
+    """Copilot-only mode: the model decides; its self-reported confidence is capped at MODEL_SELF_CAP unless the
+    deterministic body markers agree with it. The same keyword guard as hybrid mode applies."""
+    title = find_title(doc)
+    vote = keyword_vote(doc.full_text, title)
+    capped = None
+    if mv is not None:
+        p = mv.probability if vote.label == mv.label else min(mv.probability, MODEL_SELF_CAP)
+        capped = ModelVote(label=mv.label, probability=round(p, 4), model=mv.model, reason=mv.reason)
+    final, confidence, notes = decide_label(capped, vote, name=f"Copilot ({mv.model})" if mv else "Copilot")
+    parts = []
+    if mv is not None:
+        parts.append(f"Copilot {mv.model} → {mv.label} (self-reported p={mv.probability:.2f}"
+                     + (f", capped at {MODEL_SELF_CAP} without corroboration" if capped and capped.probability < mv.probability else "")
+                     + ")")
+    parts.append(f"keyword classifier → {vote.label or 'none'} (scores {vote.scores})")
+    parts += notes
+    if mv is not None and mv.reason:
+        parts.append(f"model rationale: {mv.reason[:300]}")
+    cls = _build(doc, title, vote, final, confidence, parts, [Alternative(event_type=final, p=confidence)])
+    cls.classifier = f"copilot:{mv.model}" if mv else "keywords"
+    cls.llm_label = mv.label if mv else None
+    cls.llm_probability = mv.probability if mv else None
+    return cls
+
+
+def _build(doc: ParsedDocument, title: str, vote: KeywordVote, final: str, confidence: float, parts: list[str],
+           alternatives: list[Alternative]) -> Classification:
     declared = vote.title_label
     conflict = bool(declared and declared != final and final != "NAO_EVENTO")
     subtype = None
@@ -122,34 +182,20 @@ def classify(doc: ParsedDocument) -> tuple[Classification, laya_client.LayaVote 
         if re.search(pat, nt):
             subtype = st
             break
-    multi = _multi_event_markers(doc.full_text)
-
     evidence = []
     for label, s, e in vote.hits:
         if label == final:
             evidence.append(_evidence_from_norm(doc, s, e))
         if len(evidence) >= 3:
             break
-    parts = []
-    if laya:
-        parts.append(f"Laya → {laya.label} (calibrated p={laya.probability:.2f}, p({final})={laya.p(final):.2f}, "
-                     f"T={laya.temperature:g})")
-    parts.append(f"keyword classifier → {vote.label or 'none'} (scores {vote.scores})")
-    parts += notes
     if conflict:
-        parts.append(f"title declares {declared} but body indicates {final}")
-    alternatives = ([Alternative(event_type=k, p=v) for k, v in list(laya.probabilities.items())[:4]] if laya
-                    else [Alternative(event_type=final, p=confidence)])
-    cls = Classification(
+        parts = parts + [f"title declares {declared} but body indicates {final}"]
+    return Classification(
         event_type=final, event_subtype=subtype, declared_type_in_title=declared, conflict=conflict,
-        confidence=confidence, keyword_label=vote.label,
-        keyword_scores=vote.scores, laya_label=laya.label if laya else None,
-        laya_probability=laya.probability if laya else None,
-        laya_probabilities=dict(list(laya.probabilities.items())[:4]) if laya else {},
-        alternatives=alternatives, multi_event_suspected=multi,
+        confidence=confidence, keyword_label=vote.label, keyword_scores=vote.scores,
+        alternatives=alternatives, multi_event_suspected=_multi_event_markers(doc.full_text),
         justification="; ".join(parts), evidence=[e for e in evidence if e], tax_treatment_note=TAX_NOTES.get(final),
     )
-    return cls, laya
 
 
 def _multi_event_markers(text: str) -> bool:

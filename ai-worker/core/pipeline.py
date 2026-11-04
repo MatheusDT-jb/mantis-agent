@@ -16,7 +16,7 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from ports.investigator import InvestigationContext, Investigator, NullInvestigator
+from ports.investigator import InvestigationContext, Investigator, NullInvestigator, PipelineModels
 
 from . import classify as classify_mod
 from . import extract as extract_mod
@@ -54,6 +54,24 @@ class RunConfig:
     work_dir: Path = Path(".cache")
     emit: Emit = lambda e: None  # noqa: E731
     cancelled: Callable[[], bool] = lambda: False  # noqa: E731
+    # "hybrid": Laya classifies, Ollama (`model`) extracts · "copilot": `cloud` classifies and extracts
+    mode: str = "hybrid"
+    cloud: PipelineModels | None = None
+
+    @property
+    def copilot_only(self) -> bool:
+        return self.mode == "copilot"
+
+    def models(self) -> dict[str, str | None]:
+        inv = f"{self.investigator.name}:{getattr(self.investigator, 'model', None) or 'default'}"
+        if self.copilot_only:
+            cloud = self.cloud
+            return {"classifier": f"copilot:{(cloud.classify_model if cloud else None) or 'default'}",
+                    "extractor": f"copilot:{(cloud.extract_model if cloud else None) or 'default'}",
+                    "investigator": inv}
+        return {"classifier": f"convaiinnovations/laya:{laya_client.LAYA_MODEL}" if laya_client.ENABLED
+                else "keywords-only (Laya disabled)",
+                "extractor": f"{self.model}@ollama", "investigator": inv}
 
 
 class DocState(TypedDict, total=False):
@@ -139,6 +157,19 @@ class DocumentPipeline:
 
     async def _classify(self, s: DocState) -> dict:
         async def run():
+            if self.cfg.copilot_only:
+                if self.cfg.cloud is None:
+                    raise LLMUnavailable("Copilot-only mode needs a Copilot sign-in")
+                mv, entries = await self.cfg.cloud.classify(s["doc"])
+                cls = classify_mod.classify_with_model(s["doc"], mv)
+                status = "warning" if cls.conflict or cls.confidence < self.cfg.policy.classification_accept else "success"
+                msg = f"{cls.event_type} ({cls.confidence:.2f})" + (f" — title says {cls.declared_type_in_title}" if cls.conflict else "")
+                msg += f"; Copilot {mv.model} {mv.label} ({mv.probability:.2f})" if mv else "; Copilot gave no answer (keywords only)"
+                if cls.keyword_label and cls.keyword_label != cls.event_type:
+                    msg += f"; keywords {cls.keyword_label}"
+                elif mv and mv.label != cls.event_type:
+                    msg += f"; body markers → {cls.event_type}"
+                return {"classification": cls, "usage": self._usage(s, entries)}, status, msg
             collector = usage_mod.UsageCollector(purpose="classify", provider="local")
             with usage_mod.collecting(collector):
                 cls, laya = await asyncio.to_thread(classify_mod.classify, s["doc"])
@@ -161,6 +192,14 @@ class DocumentPipeline:
             if cls.event_type == "NAO_EVENTO":
                 out = build_fields(s["doc"], cls.event_type, None)
                 return {"fields": out.fields}, "skipped", "Not a corporate-action notice: extraction skipped"
+            if self.cfg.copilot_only:
+                if self.cfg.cloud is None:
+                    raise LLMUnavailable("Copilot-only mode needs a Copilot sign-in")
+                res, entries = await self.cfg.cloud.extract(s["doc"], cls.event_type)
+                out = build_fields(s["doc"], cls.event_type, res)
+                n = sum(1 for f in out.fields.values() if f.status in ("EXTRACTED", "INFERRED"))
+                return ({"fields": out.fields, "usage": self._usage(s, entries)}, "success",
+                        f"{n} fields extracted by Copilot {res.model} and grounded")
             collector = usage_mod.UsageCollector(purpose="extract", provider="local")
             with usage_mod.collecting(collector):
                 res = await asyncio.to_thread(extract_mod.run_llm_extraction, s["doc"], cls.event_type, self.cfg.model)
@@ -202,7 +241,8 @@ class DocumentPipeline:
             ctx = InvestigationContext(doc=s["doc"], event_type=s["classification"].event_type,
                                        classification=s["classification"], fields=s["fields"], rules=s["rules"],
                                        golden_validation=s["golden_validation"], golden=self.cfg.golden,
-                                       policy=self.cfg.policy, triggers=s["triggers"])
+                                       policy=self.cfg.policy, triggers=s["triggers"],
+                                       extra={"models": self.cfg.models(), "mode": self.cfg.mode})
             inv = await self.cfg.investigator.investigate(ctx)
             inv.triggered = True
             inv.trigger_reasons = s["triggers"]
@@ -311,16 +351,12 @@ class DocumentPipeline:
             mime, _ = sniff(path)
             info = DocumentInfo(file_name=path.name, sha256=sha256_of(path), mime_type=mime, size_bytes=path.stat().st_size)
         run = RunInfo(run_id=cfg.run_id, processed_at=datetime.now(timezone.utc).isoformat(), pipeline_version=PIPELINE_VERSION,
-                      policy_profile=cfg.policy.profile,
-                      models={"classifier": f"convaiinnovations/laya:{laya_client.LAYA_MODEL}" if laya_client.ENABLED
-                              else "keywords-only (Laya disabled)",
-                              "extractor": f"{cfg.model}@ollama",
-                              "investigator": f"{cfg.investigator.name}:"
-                              f"{getattr(cfg.investigator, 'model', None) or 'default'}"},
-                      golden_records=cfg.golden.summary)
-        audit = Audit(prompt_versions={"classify": classify_mod.PROMPT_VERSION, "laya": laya_client.QUESTION_VERSION,
-                                       "extract": extract_mod.PROMPT_VERSION,
-                                       "investigate": "investigate.v1"},
+                      policy_profile=cfg.policy.profile, pipeline_mode="copilot" if cfg.copilot_only else "hybrid",
+                      models=cfg.models(), golden_records=cfg.golden.summary)
+        prompts = ({"classify": "classify.copilot.v1", "extract": "extract.copilot.v1"} if cfg.copilot_only else
+                   {"classify": classify_mod.PROMPT_VERSION, "laya": laya_client.QUESTION_VERSION,
+                    "extract": extract_mod.PROMPT_VERSION})
+        audit = Audit(prompt_versions={**prompts, "investigate": "investigate.v1"},
                       timings_ms=s.get("timings", {}), warnings=(doc.warnings if doc else []),
                       llm_usage=usage_mod.summarize(s.get("usage") or []))
         if s.get("error"):

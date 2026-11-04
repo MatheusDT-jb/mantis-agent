@@ -26,30 +26,26 @@ ROOT = Path(__file__).resolve().parents[2]
 ICONS = {"running": "⟳", "success": "✓", "warning": "⚠", "failed": "✗", "skipped": "·", "queued": "◌", "needs_human": "✋"}
 
 
-def _make_investigator(no_copilot: bool, token: str | None, model: str | None):
-    from ports.investigator import NullInvestigator
-
-    if no_copilot:
-        return NullInvestigator()
-    from agents.copilot_investigator import CopilotInvestigator
-
-    return CopilotInvestigator(github_token=token, model=model)
-
-
 @app.command()
 def run(
     input: list[Path] = typer.Option([ROOT / "documents"], "--input", "-i", help="Files or folders"),
     golden: Path = typer.Option(ROOT / "golden_records" / "golden records.csv", "--golden", "-g"),
     out: Path = typer.Option(ROOT / "output", "--out", "-o"),
     profile: str = typer.Option("case", "--profile", "-p"),
-    model: str = typer.Option(DEFAULT_MODEL, "--model", "-m", help="Ollama model"),
+    model: str = typer.Option(DEFAULT_MODEL, "--model", "-m", help="Ollama model (hybrid mode extraction)"),
     no_copilot: bool = typer.Option(False, "--no-copilot", help="Skip Copilot; uncertain items go to human review"),
-    copilot_model: str = typer.Option(None, "--copilot-model"),
+    copilot_model: str = typer.Option(None, "--copilot-model", help="Copilot model for the investigation"),
     github_token: str = typer.Option(None, "--github-token", envvar="COPILOT_GITHUB_TOKEN", help="Token with Copilot access"),
+    mode: str = typer.Option("hybrid", "--mode", help="hybrid (Laya + Ollama + Copilot) or copilot (Copilot only)"),
+    classify_model: str = typer.Option(None, "--classify-model", help="Copilot model for classification (copilot mode)"),
+    extract_model: str = typer.Option(None, "--extract-model", help="Copilot model for extraction (copilot mode)"),
 ):
     """Process a batch of documents and write JSONs + exceptions report."""
     logging.disable(logging.INFO)
-    ok, msg = health(model)
+    if mode not in ("hybrid", "copilot"):
+        console.print("[red]--mode must be hybrid or copilot[/red]")
+        raise typer.Exit(2)
+    ok, msg = health(model) if mode == "hybrid" else (True, "")
     if not ok:
         console.print(f"[red]LLM not ready:[/red] {msg}")
         raise typer.Exit(2)
@@ -57,17 +53,22 @@ def run(
     if gs.errors:
         console.print(f"[red]Golden records invalid:[/red] {gs.errors}")
         raise typer.Exit(2)
-    investigator = _make_investigator(no_copilot, github_token, copilot_model)
+    from agents.factory import build_copilot
+
+    wiring = build_copilot(mode, not no_copilot, github_token, classify_model=classify_model,
+                           extract_model=extract_model, investigate_model=copilot_model, allow_logged_in_user=True)
+    investigator = wiring.investigator
 
     async def main():
-        if not no_copilot:
-            ok_c, who, _ = await investigator.check()
+        if wiring.client_owner is not None:
+            ok_c, who, _ = await wiring.client_owner.check()
             if not ok_c:
                 console.print(f"[yellow]Copilot unavailable ({who}); continuing — investigations escalate to humans.[/yellow]")
                 from ports.investigator import NullInvestigator
 
-                await investigator.close()
+                await wiring.close()
                 cfg.investigator = NullInvestigator(f"Copilot unavailable: {who}")
+                cfg.cloud = None
             else:
                 console.print(f"[green]Copilot authenticated{'' if who == 'authenticated' else ' as ' + who}[/green]")
 
@@ -83,11 +84,12 @@ def run(
         try:
             return await run_batch(input, out, cfg)
         finally:
-            if hasattr(cfg.investigator, "close"):
-                await cfg.investigator.close()
+            await wiring.close()
 
-    cfg = RunConfig(policy=load_policy(profile), golden=gs, model=model, investigator=investigator)
-    console.print(f"Run [bold]{cfg.run_id}[/bold] · model {model} · profile {profile} · golden {gs.summary['rows']} rows")
+    cfg = RunConfig(policy=load_policy(profile), golden=gs, model=model, investigator=investigator, mode=mode,
+                    cloud=wiring.cloud)
+    console.print(f"Run [bold]{cfg.run_id}[/bold] · mode {mode} · {cfg.models()} · profile {profile} · "
+                  f"golden {gs.summary['rows']} rows")
     res = asyncio.run(main())
     t = Table(title=f"Run {res.run_id}")
     for c in ("Document", "Type", "Decision", "Conf.", "Reasons"):

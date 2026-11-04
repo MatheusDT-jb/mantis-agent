@@ -15,7 +15,7 @@ const SUGGESTIONS = [
 
 export default function Chat({ run }: { run?: RunDetail }) {
   const qc = useQueryClient()
-  const { setReviewOpen } = useUi()
+  const { setReviewOpen, models } = useUi()
   const history = useQuery({ queryKey: ['chat', run?.id], queryFn: () => api.chatHistory(run!.id), enabled: !!run })
   const [pending, setPending] = useState<ChatMessage | null>(null)
   const [tools, setTools] = useState<string[]>([])
@@ -50,7 +50,7 @@ export default function Chat({ run }: { run?: RunDetail }) {
         else if (e.type === 'proposal') setPending((p) => (p ? { ...p, proposals: [...(p.proposals ?? []), e.proposal] } : p))
         else if (e.type === 'message') setPending((p) => ({ role: 'assistant', content: e.content || p?.content || '', proposals: e.proposals }))
         else if (e.type === 'error') setError(e.message)
-      })
+      }, undefined, models.chat)
     } catch (err) {
       setError((err as Error).message)
     } finally {

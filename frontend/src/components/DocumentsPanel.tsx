@@ -1,22 +1,24 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
 import { formatBytes } from '../hooks'
 import type { RunDetail } from '../types'
 import { DecisionBadge, fileIcon } from './common'
+import DocumentPreview from './DocumentPreview'
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.docx,.doc,.rtf,.odt,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.pptx,.ppt,.odp,.txt,.md,.markdown,.html,.htm,.xml,.json,.eml,.msg,.zip'
 
 export default function DocumentsPanel({ run }: { run?: RunDetail }) {
   const qc = useQueryClient()
   const docs = useQuery({ queryKey: ['documents'], queryFn: api.documents })
-  const { selectedDocs, toggleDoc, setSelectedDocs, goldenSetId, setCurrentRunId, setRightTab, policyProfile, setPolicyProfile } = useUi()
+  const { selectedDocs, toggleDoc, setSelectedDocs, goldenSetId, setCurrentRunId, setRightTab, policyProfile, useCopilot,
+    pipelineMode, models, setSettingsOpen, previewDocId, setPreviewDocId } = useUi()
   const me = qc.getQueryData<{ authenticated: boolean; copilot?: { ok: boolean } | null }>(['me'])
   const [drag, setDrag] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
-  const [useCopilot, setUseCopilot] = useState(true)
   const input = useRef<HTMLInputElement>(null)
+  const closePreview = useCallback(() => setPreviewDocId(undefined), [setPreviewDocId])
 
   const upload = useMutation({
     mutationFn: (files: File[]) => api.upload(files),
@@ -33,7 +35,13 @@ export default function DocumentsPanel({ run }: { run?: RunDetail }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['documents'] }),
   })
   const start = useMutation({
-    mutationFn: () => api.createRun([...selectedDocs], goldenSetId, useCopilot, policyProfile),
+    mutationFn: () => {
+      const runModels = pipelineMode === 'copilot'
+        ? { classify: models.classify, extract: models.extract, investigate: models.investigate }
+        : { local_extract: models.local_extract, investigate: models.investigate }
+      return api.createRun([...selectedDocs], goldenSetId, useCopilot && canCopilot, policyProfile, pipelineMode,
+        Object.fromEntries(Object.entries(runModels).filter(([, v]) => v)))
+    },
     onSuccess: (r) => {
       setCurrentRunId(r.id)
       setRightTab('dashboard')
@@ -49,6 +57,8 @@ export default function DocumentsPanel({ run }: { run?: RunDetail }) {
   const decisionOf = (name: string) => run?.records.find((r) => r.documentName === name)
   const all = docs.data ?? []
   const canCopilot = !!me?.authenticated && !!me?.copilot?.ok
+  const previewing = previewDocId ? all.find((d) => d.id === previewDocId) : undefined
+  if (previewing) return <DocumentPreview doc={previewing} onClose={closePreview} />
 
   return (
     <div className="panel">
@@ -85,7 +95,7 @@ export default function DocumentsPanel({ run }: { run?: RunDetail }) {
                 <span className="name">{d.fileName}</span>
                 {rec ? <DecisionBadge decision={rec.decision} /> : <span className="small muted">{formatBytes(d.sizeBytes)}</span>}
                 <span className="actions" onClick={(e) => e.stopPropagation()}>
-                  <a className="icon-btn" href={`/api/documents/${d.id}/content`} target="_blank" rel="noreferrer" title="Preview"><i className="codicon codicon-eye" /></a>
+                  <button className="icon-btn" title="Preview" aria-label={`Preview ${d.fileName}`} onClick={() => setPreviewDocId(d.id)}><i className="codicon codicon-eye" /></button>
                   <button className="icon-btn" title="Remove" onClick={() => remove.mutate(d.id)}><i className="codicon codicon-trash" /></button>
                 </span>
               </li>
@@ -94,21 +104,18 @@ export default function DocumentsPanel({ run }: { run?: RunDetail }) {
         </ul>
       </div>
       <div className="panel-footer">
-        <div className="row small">
-          <label className="row" style={{ gap: 4 }} title={canCopilot ? 'Low-confidence items are investigated by Copilot' : 'Sign in to Copilot to enable investigations'}>
-            <input type="checkbox" checked={useCopilot && canCopilot} disabled={!canCopilot} onChange={(e) => setUseCopilot(e.target.checked)} />
-            Copilot investigation
-          </label>
-          <span className="grow" />
-          <select value={policyProfile} onChange={(e) => setPolicyProfile(e.target.value)} title="Policy profile (thresholds & rule severities)">
-            <option value="case">policy: case</option>
-            <option value="production">policy: production</option>
-          </select>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn icon-only" title="Run settings (Copilot double-check, rules profile)" aria-label="Run settings"
+            onClick={() => setSettingsOpen(true)}>
+            <i className="codicon codicon-settings-gear" />
+          </button>
+          <button className="btn primary grow" disabled={selectedDocs.size === 0 || start.isPending || (pipelineMode === 'copilot' && !canCopilot)}
+            title={pipelineMode === 'copilot' && !canCopilot ? 'Copilot-only mode needs a Copilot sign-in (or switch to Hybrid in Run settings)' : ''}
+            onClick={() => start.mutate()}>
+            <i className={`codicon codicon-${start.isPending ? 'loading spin' : 'play'}`} />
+            Run agent on {selectedDocs.size} document{selectedDocs.size === 1 ? '' : 's'}{pipelineMode === 'copilot' ? ' · Copilot only' : ''}
+          </button>
         </div>
-        <button className="btn primary block" disabled={selectedDocs.size === 0 || start.isPending} onClick={() => start.mutate()}>
-          <i className={`codicon codicon-${start.isPending ? 'loading spin' : 'play'}`} />
-          Run agent on {selectedDocs.size} document{selectedDocs.size === 1 ? '' : 's'}
-        </button>
       </div>
     </div>
   )
