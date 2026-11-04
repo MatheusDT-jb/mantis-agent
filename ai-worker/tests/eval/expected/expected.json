@@ -1,0 +1,73 @@
+{
+  "01_energetica_vale_tiete_dividendo.pdf": {
+    "event_type": "DIVIDENDO",
+    "fields": {"isin": "BRTIETACNOR3", "ticker": "TIET3", "share_class": "ON", "issuer_cnpj": "12.345.678/0001-90",
+               "approval_date": "2026-05-28", "record_date": "2026-06-12", "ex_date": "2026-06-15", "payment_date": "2026-07-03",
+               "gross_amount_per_share": "0.4275", "currency": "BRL", "net_amount_per_share": null},
+    "routing": ["AUTO_APPROVED", "APPROVED_WITH_NOTES"],
+    "routing_no_copilot": ["AUTO_APPROVED", "HUMAN_REVIEW"]
+  },
+  "02_banco_meridional_jcp.pdf": {
+    "event_type": "JCP",
+    "fields": {"isin": "BRBMRDACNPR7", "ticker": "BMRD4", "share_class": "PN", "issuer_cnpj": "60.111.222/0001-55",
+               "approval_date": "2026-06-02", "record_date": "2026-06-16", "ex_date": "2026-06-17", "payment_date": "2026-08-14",
+               "gross_amount_per_share": "0.173842", "net_amount_per_share": "0.14341965", "withholding_tax_rate": "0.175",
+               "currency": "BRL"},
+    "routing": ["AUTO_APPROVED", "APPROVED_WITH_NOTES"],
+    "routing_no_copilot": ["AUTO_APPROVED", "HUMAN_REVIEW"]
+  },
+  "03_siderurgica_paranaense_proventos.pdf": {
+    "event_type": "JCP",
+    "fields": {"isin": "BRCSPRACNOR1", "ticker": "CSPR3", "share_class": "ON", "approval_date": "2026-06-05",
+               "record_date": "2026-06-19", "ex_date": "2026-06-22", "payment_date": "2026-09-11",
+               "gross_amount_per_share": "0.09215", "net_amount_per_share": "0.07602375", "withholding_tax_rate": "0.175",
+               "currency": "BRL"},
+    "routing": ["APPROVED_WITH_NOTES"],
+    "routing_no_copilot": ["HUMAN_REVIEW"]
+  },
+  "04_rede_varejo_jcp_sem_data.pdf": {
+    "event_type": "JCP",
+    "fields": {"isin": "BRRVBRACNOR9", "ticker": "RVBR3", "share_class": "ON", "approval_date": "2026-06-09",
+               "record_date": "2026-06-23", "ex_date": "2026-06-24", "payment_date": {"status": "DECLARED_PENDING"},
+               "gross_amount_per_share": "0.205", "net_amount_per_share": "0.169125", "withholding_tax_rate": "0.175",
+               "currency": "BRL"},
+    "routing": ["HUMAN_REVIEW"],
+    "routing_no_copilot": ["HUMAN_REVIEW"]
+  },
+  "05_aurora_saneamento_dividendo_datas.pdf": {
+    "event_type": "DIVIDENDO",
+    "event_subtype": "INTERCALAR",
+    "fields": {"isin": "BRAURSACNOR4", "ticker": "AURS3", "share_class": "ON", "approval_date": "2026-06-01",
+               "record_date": "2026-07-15", "ex_date": "2026-07-16", "payment_date": "2026-07-10",
+               "gross_amount_per_share": "0.31", "currency": "BRL"},
+    "routing": ["HUMAN_REVIEW"],
+    "routing_no_copilot": ["HUMAN_REVIEW"],
+    "must_fail_rules": ["DT-004"]
+  },
+  "06_petroquimica_litoral_grupamento.pdf": {
+    "event_type": "GRUPAMENTO",
+    "fields": {"isin": "BRPQLTACNOR8", "ticker": "PQLT3", "share_class": "ON", "approval_date": "2026-05-30",
+               "record_date": "2026-06-26", "ratio": {"from": 10, "to": 1}, "first_trading_date_adjusted": "2026-06-29",
+               "fraction_adjustment_period": {"start": "2026-06-29", "end": "2026-07-28"}},
+    "routing": ["AUTO_APPROVED", "APPROVED_WITH_NOTES"],
+    "routing_no_copilot": ["AUTO_APPROVED", "HUMAN_REVIEW"]
+  },
+  "07_telecom_norte_jcp_SCAN.pdf": {
+    "event_type": "JCP",
+    "fields": {"isin": "BRTLNRACNPR2", "ticker": "TLNR4", "share_class": "PN", "approval_date": "2026-06-06",
+               "record_date": "2026-06-22", "ex_date": "2026-06-23", "payment_date": "2026-08-21",
+               "gross_amount_per_share": "0.11243", "net_amount_per_share": "0.09275475", "withholding_tax_rate": "0.175",
+               "currency": "BRL"},
+    "routing": ["APPROVED_WITH_NOTES", "HUMAN_REVIEW"],
+    "routing_no_copilot": ["HUMAN_REVIEW"]
+  },
+  "08_construtora_horizonte_bonificacao.pdf": {
+    "event_type": "BONIFICACAO",
+    "fields": {"isin": "BRCNHZACNOR5", "ticker": "CNHZ3", "approval_date": "2026-06-04", "record_date": "2026-06-18",
+               "ex_date": "2026-06-19", "ratio": {"new": 1, "held": 20}, "cost_basis_per_share": "7.82",
+               "credit_date": "2026-06-26"},
+    "routing": ["HUMAN_REVIEW"],
+    "routing_no_copilot": ["HUMAN_REVIEW"],
+    "must_fail_rules": ["GR-001"]
+  }
+}

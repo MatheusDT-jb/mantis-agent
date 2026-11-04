@@ -1,0 +1,44 @@
+# Routing & validation policy. Every threshold here is a documented assumption (see planning/02 §3-§5).
+version: 1
+default_profile: case
+
+profiles:
+  case:
+    description: Synthetic batch for the BTG case. ISIN check digit is informational because every synthetic ISIN fails it.
+    thresholds:
+      field_accept: 0.90          # required fields at/above this → no review needed
+      classification_accept: 0.90
+      ocr_min_line: 0.90          # OCR line confidence below this marks a field as low quality
+      fuzzy_name_match: 0.92
+    caps:
+      rule_fail: 0.50             # a failed BLOCKING/MAJOR rule caps the field confidence
+      rule_warn: 0.85
+      ungrounded: 0.30            # value not found in the source
+    cross_bonus: 0.05
+    amount_sanity_cap_brl: 100
+    severity_overrides:
+      ID-001: MINOR               # CNPJ check digits (synthetic CNPJs fail too)
+      ID-002: MINOR               # ISIN check digit (synthetic data)
+    investigate_on: [low_confidence, rule_issue, classification_conflict, ocr_document, golden_mismatch]
+  production:
+    description: Real data. Identifier checksums are blocking.
+    thresholds:
+      field_accept: 0.90
+      classification_accept: 0.92
+      ocr_min_line: 0.92
+      fuzzy_name_match: 0.95
+    caps:
+      rule_fail: 0.50
+      rule_warn: 0.85
+      ungrounded: 0.30
+    cross_bonus: 0.05
+    amount_sanity_cap_brl: 100
+    severity_overrides:
+      ID-001: MAJOR
+      ID-002: BLOCKING
+    investigate_on: [low_confidence, rule_issue, classification_conflict, ocr_document, golden_mismatch]
+
+tax:
+  jcp_irrf_rate: "0.175"
+  dividend_irrf_rate_above_threshold: "0.10"
+  dividend_monthly_threshold_brl: "50000"

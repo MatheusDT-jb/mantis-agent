@@ -1,0 +1,15 @@
+{
+  "event_type": {
+    "temperature": 2.5,
+    "question_version": "laya.event_type.v1",
+    "model": "multilingual",
+    "samples": 32,
+    "accuracy": 0.8438,
+    "nll_raw": 1.2192,
+    "nll_calibrated": 0.7997,
+    "ece_raw": 0.1294,
+    "ece_calibrated": 0.1335
+  },
+  "fitted_at": "2026-11-04T06:13:13.320240+00:00",
+  "note": "Temperature scaling on log-probabilities; refit when the question wording or checkpoint changes."
+}

@@ -1,0 +1,1447 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "06_petroquimica_litoral_grupamento#1",
+  "document": {
+    "file_name": "06_petroquimica_litoral_grupamento.pdf",
+    "sha256": "147d83f038f6ca94495a5d5248f36a6feedee7ae9a5cebc011d40e1f14d68068",
+    "mime_type": "application/pdf",
+    "size_bytes": 3294,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1528
+  },
+  "run": {
+    "run_id": "3db099ad87f2",
+    "processed_at": "2026-11-04T06:16:23.104136+00:00",
+    "pipeline_version": "1.0.0",
+    "policy_profile": "case",
+    "models": {
+      "extractor": "llama3.1:8b@ollama",
+      "decision": "convaiinnovations/laya:multilingual",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden records.csv",
+      "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+      "rows": 12
+    }
+  },
+  "classification": {
+    "event_type": "GRUPAMENTO",
+    "event_subtype": null,
+    "declared_type_in_title": "GRUPAMENTO",
+    "conflict": false,
+    "confidence": 0.97,
+    "llm_label": "GRUPAMENTO",
+    "llm_probability": 0.9996,
+    "keyword_label": "GRUPAMENTO",
+    "keyword_scores": {
+      "GRUPAMENTO": 22.0
+    },
+    "laya_label": "GRUPAMENTO",
+    "laya_probability": 0.505,
+    "laya_probabilities": {
+      "GRUPAMENTO": 0.505,
+      "OUTRO": 0.0996,
+      "NAO_EVENTO": 0.0924,
+      "JCP": 0.0581
+    },
+    "alternatives": [
+      {
+        "event_type": "GRUPAMENTO",
+        "p": 0.9999
+      },
+      {
+        "event_type": "OUTRO",
+        "p": 0.0001
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Llama → GRUPAMENTO (p=1.00); keyword classifier → GRUPAMENTO (scores {'GRUPAMENTO': 22}); Laya → GRUPAMENTO (calibrated p=0.51, p(GRUPAMENTO)=0.51, T=2.5); LLM rationale: The notice mentions 'grupamento da totalidade das ações', 'grupamento tem por objetivo o enquadramento da cotação da ação', and 'grupamento de ações (inplit)' in the title and body.; Copilot confirmed GRUPAMENTO (0.97) with verified evidence: The body and the title both describe a reverse split (grupamento) of 10:1 with a fraction adjustment period. There is no dividend or JCP content.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "Grupamento",
+        "char_span": [
+          120,
+          130
+        ],
+        "bbox": [
+          295.7,
+          134.0,
+          360.2,
+          144.2
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "grupamento",
+        "char_span": [
+          286,
+          296
+        ],
+        "bbox": [
+          269.4,
+          171.0,
+          326.4,
+          180.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Inplit",
+        "char_span": [
+          141,
+          147
+        ],
+        "bbox": [
+          420.0,
+          134.1,
+          445.4,
+          144.2
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "AVISO AOS ACIONISTAS — Grupamento de Ações (Inplit)",
+        "char_span": [
+          97,
+          148
+        ],
+        "bbox": [
+          146.1,
+          134.0,
+          448.6,
+          144.3
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "capital social, na proporção de 10 (dez) ações existentes para 1 (uma) ação, sem modificação do valor",
+        "char_span": [
+          356,
+          415
+        ],
+        "bbox": [
+          126.7,
+          185.7,
+          412.1,
+          195.1
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "Reverse split — positions divided by the ratio; no cash or tax event (fractions auctioned)."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "PETROQUÍMICA LITORAL S.A.",
+      "raw_text": "PETROQUÍMICA LITORAL S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9954,
+        "min_token_p": 0.9483,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9954
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "PETROQUÍMICA LITORAL S.A.",
+          "char_span": [
+            0,
+            25
+          ],
+          "bbox": [
+            203.6,
+            58.3,
+            391.7,
+            70.9
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "PETROQUÍMICA LITORAL S.A.",
+          "char_span": [
+            0,
+            25
+          ],
+          "bbox": [
+            203.6,
+            58.3,
+            391.7,
+            70.9
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The issuer name matches the golden record.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "55.666.777/0001-08",
+      "raw_text": "55.666.777/0001-08",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9994,
+        "min_token_p": 0.9951,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 55.666.777/0001-08 | NIRE 35.300.000.006",
+          "char_span": [
+            56,
+            74
+          ],
+          "bbox": [
+            279.4,
+            83.3,
+            354.8,
+            89.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRPQLTACNOR8",
+      "raw_text": "BRPQLTACNOR8",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9999,
+        "min_token_p": 0.9997,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9999
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)",
+          "char_span": [
+            1381,
+            1393
+          ],
+          "bbox": [
+            299.2,
+            471.7,
+            379.7,
+            479.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)",
+          "char_span": [
+            1348,
+            1394
+          ],
+          "bbox": [
+            63.2,
+            471.7,
+            383.1,
+            481.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The ISIN matches the document and the golden record. The check digit is invalid, but the golden record lists the same ISIN, so this looks like a synthetic-batch artifact. I left the value unchanged.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "PQLT3",
+      "raw_text": "PQLT3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9998,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 1.0
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)",
+          "char_span": [
+            1369,
+            1374
+          ],
+          "bbox": [
+            239.2,
+            471.7,
+            269.7,
+            479.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)",
+          "char_span": [
+            1348,
+            1394
+          ],
+          "bbox": [
+            63.2,
+            471.7,
+            383.1,
+            481.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The ticker matches the document and the golden record.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ordinária",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.6862,
+        "llm": 0.6362,
+        "min_token_p": 0.4049,
+        "weakest_token_alternative": "'ordin' (alt 'in')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "A Petroquímica Litoral S.A. comunica aos seus acionistas que a Assembleia Geral Extraordinária",
+          "char_span": [
+            234,
+            243
+          ],
+          "bbox": [
+            494.0,
+            155.8,
+            532.2,
+            163.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "AGE",
+      "raw_text": "Assembleia Geral Extraordinária",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9998,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "A Petroquímica Litoral S.A. comunica aos seus acionistas que a Assembleia Geral Extraordinária",
+          "char_span": [
+            212,
+            243
+          ],
+          "bbox": [
+            383.4,
+            155.7,
+            532.2,
+            163.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-05-30",
+      "raw_text": "30 de maio de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.988,
+        "min_token_p": 0.9083,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "realizada em 30 de maio de 2026 aprovou o grupamento da totalidade das ações representativas do",
+          "char_span": [
+            257,
+            275
+          ],
+          "bbox": [
+            124.9,
+            170.8,
+            215.9,
+            178.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Santos (SP), 30 de maio de 2026.",
+          "char_span": [
+            1408,
+            1426
+          ],
+          "bbox": [
+            122.6,
+            507.8,
+            210.1,
+            515.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-06-26",
+      "raw_text": "26/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9321,
+        "min_token_p": 0.7935,
+        "weakest_token_alternative": "'/' (alt ' de')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.98
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data-base do grupamento 26/06/2026",
+          "char_span": [
+            1244,
+            1254
+          ],
+          "bbox": [
+            238.7,
+            408.7,
+            288.0,
+            416.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data-base do grupamento 26/06/2026",
+          "char_span": [
+            1220,
+            1254
+          ],
+          "bbox": [
+            63.4,
+            408.7,
+            288.0,
+            418.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "This is the base date for the reverse split.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-06-29",
+      "raw_text": "29/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.95,
+        "min_token_p": 0.741,
+        "weakest_token_alternative": "'29' (alt 'In')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Início da negociação grupada 29/06/2026",
+          "char_span": [
+            1284,
+            1294
+          ],
+          "bbox": [
+            238.7,
+            429.7,
+            288.0,
+            437.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Período de ajuste de frações 29/06/2026 a 28/07/2026",
+          "char_span": [
+            1324,
+            1334
+          ],
+          "bbox": [
+            238.7,
+            450.7,
+            288.0,
+            458.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "payment_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [
+        {
+          "author": "pipeline",
+          "verdict": "NOTE",
+          "text": "Model returned 'A definir' but field is not applicable to GRUPAMENTO",
+          "evidence_verified": null
+        }
+      ],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "gross_amount_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [
+        {
+          "author": "pipeline",
+          "verdict": "NOTE",
+          "text": "Model returned 'R$ 0,0000000000' but field is not applicable to GRUPAMENTO",
+          "evidence_verified": null
+        }
+      ],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": {
+        "from": 10,
+        "to": 1
+      },
+      "raw_text": "10:1",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9988,
+        "llm": 0.9988,
+        "min_token_p": 0.9974,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": 0.9988
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Proporção 10:1 (dez para uma)",
+          "char_span": [
+            1200,
+            1204
+          ],
+          "bbox": [
+            239.5,
+            387.8,
+            256.1,
+            395.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Proporção 10:1 (dez para uma)",
+          "char_span": [
+            1190,
+            1219
+          ],
+          "bbox": [
+            63.4,
+            387.7,
+            328.1,
+            397.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "RT-001"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The ratio is 10 existing shares to 1 new share.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": "2026-06-29",
+      "raw_text": "29/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9886,
+        "min_token_p": 0.934,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Início da negociação grupada 29/06/2026",
+          "char_span": [
+            1284,
+            1294
+          ],
+          "bbox": [
+            238.7,
+            429.7,
+            288.0,
+            437.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Período de ajuste de frações 29/06/2026 a 28/07/2026",
+          "char_span": [
+            1324,
+            1334
+          ],
+          "bbox": [
+            238.7,
+            450.7,
+            288.0,
+            458.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-009"
+      ],
+      "annotations": [
+        {
+          "author": "pipeline",
+          "verdict": "NOTE",
+          "text": "Re-asked in a focused single-field pass (first answer was an uncertain null or unparseable)",
+          "evidence_verified": null
+        }
+      ],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": {
+        "start": "2026-06-29",
+        "end": "2026-07-28"
+      },
+      "raw_text": "29/06/2026 a 28/07/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9998,
+        "min_token_p": 0.9977,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Período de ajuste de frações 29/06/2026 a 28/07/2026",
+          "char_span": [
+            1324,
+            1347
+          ],
+          "bbox": [
+            238.7,
+            450.7,
+            349.2,
+            458.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-009"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-05-30",
+      "raw_text": "Santos (SP), 30 de maio de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 1.0,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Santos (SP), 30 de maio de 2026.",
+          "char_span": [
+            1395,
+            1426
+          ],
+          "bbox": [
+            63.1,
+            507.7,
+            210.1,
+            517.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Petroquímica Litoral S.A.",
+        "cnpj": "55.666.777/0001-08",
+        "isin": "BRPQLTACNOR8",
+        "ticker": "PQLT3",
+        "classe": "ON",
+        "segmento_listagem": "Nível 2",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRPQLTACNOR8 == BRPQLTACNOR8"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "PQLT3 == PQLT3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "55.666.777/0001-08 == 55.666.777/0001-08"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'PETROQUÍMICA LITORAL S.A.' and 'Petroquímica Litoral S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 55.666.777/0001-08 check digits INVALID"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRPQLTACNOR8 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code PQLT vs ticker root PQLT"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-05-30 ≤ record 2026-06-26"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-06-26 < ex 2026-06-29"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-06-26 (Fri) is 2026-06-29 (Mon); ex_date = 2026-06-29 (Mon)"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "WARN",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-05-30 (Sat) is not a B3 business day"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-05-30 vs approval 2026-05-30"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-05-30 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-06-26 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-009",
+        "description": "Adjusted trading/fraction window starts on the next trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "first_trading_date_adjusted"
+        ],
+        "details": "first adjusted trading day 2026-06-29 (Mon); expected 2026-06-29 (Mon)"
+      },
+      {
+        "rule_id": "DT-009",
+        "description": "Adjusted trading/fraction window starts on the next trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "fraction_adjustment_period"
+        ],
+        "details": "fraction window starts 2026-06-29; first adjusted trading day 2026-06-29"
+      },
+      {
+        "rule_id": "RT-001",
+        "description": "Ratio direction consistent with event type",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "ratio"
+        ],
+        "details": "GRUPAMENTO: 10 → 1"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares GRUPAMENTO; body classified as GRUPAMENTO"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": true,
+    "trigger_reasons": [
+      "CLASSIFICATION_LOW_CONFIDENCE (0.71)"
+    ],
+    "agent": "copilot",
+    "model": "claude-sonnet-5.5",
+    "tool_calls": [
+      {
+        "tool": "get_page_text",
+        "args": {
+          "page": 1
+        },
+        "result_summary": "[{\"line\": 1, \"text\": \"PETROQUÍMICA LITORAL S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 55.666.777/0001-08 | NIRE 35.300.000.006\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Grupamento de Ações (Inplit)\", \"ocr_confidence\": null}, {\"line"
+      },
+      {
+        "tool": "lookup_golden_record",
+        "args": {
+          "isin": "BRPQLTACNOR8",
+          "ticker": null,
+          "cnpj": null,
+          "name": null
+        },
+        "result_summary": "{\"found\": true, \"matched_by\": \"ISIN\", \"score\": 1.0, \"record\": {\"emissor\": \"Petroquímica Litoral S.A.\", \"cnpj\": \"55.666.777/0001-08\", \"isin\": \"BRPQLTACNOR8\", \"ticker\": \"PQLT3\", \"classe\": \"ON\", \"segmento_listagem\": \"Nível 2\", \"status\": \"ativo\"}}"
+      }
+    ],
+    "verdicts": [
+      {
+        "field": "ratio",
+        "verdict": "CONFIRMED",
+        "value": "10:1",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Proporção 10:1 (dez para uma)"
+        ],
+        "evidence_verified": true,
+        "note": "The ratio is 10 existing shares to 1 new share."
+      },
+      {
+        "field": "record_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-06-26",
+        "confidence_after": 0.98,
+        "evidence_quotes": [
+          "Data-base do grupamento 26/06/2026"
+        ],
+        "evidence_verified": true,
+        "note": "This is the base date for the reverse split."
+      },
+      {
+        "field": "isin",
+        "verdict": "CONFIRMED",
+        "value": "BRPQLTACNOR8",
+        "confidence_after": 0.95,
+        "evidence_quotes": [
+          "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)"
+        ],
+        "evidence_verified": true,
+        "note": "The ISIN matches the document and the golden record. The check digit is invalid, but the golden record lists the same ISIN, so this looks like a synthetic-batch artifact. I left the value unchanged."
+      },
+      {
+        "field": "ticker",
+        "verdict": "CONFIRMED",
+        "value": "PQLT3",
+        "confidence_after": 0.99,
+        "evidence_quotes": [
+          "Código de negociação PQLT3 (ISIN BRPQLTACNOR8)"
+        ],
+        "evidence_verified": true,
+        "note": "The ticker matches the document and the golden record."
+      },
+      {
+        "field": "issuer_name",
+        "verdict": "CONFIRMED",
+        "value": "PETROQUÍMICA LITORAL S.A.",
+        "confidence_after": 0.95,
+        "evidence_quotes": [
+          "PETROQUÍMICA LITORAL S.A."
+        ],
+        "evidence_verified": true,
+        "note": "The issuer name matches the golden record."
+      }
+    ],
+    "classification_verdict": "{\"confidence\": 0.97, \"event_type\": \"GRUPAMENTO\", \"evidence_quotes\": [\"AVISO AOS ACIONISTAS — Grupamento de Ações (Inplit)\", \"na proporção de 10 (dez) ações existentes para 1 (uma) ação\"], \"note\": \"The body and the title both describe a reverse split (grupamento) of 10:1 with a fraction adjustment period. There is no dividend or JCP content.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The classification is confirmed as GRUPAMENTO (10:1). Key fields match the document and the golden record. The CNPJ and ISIN check-digit failures are minor, and the golden record carries the same values. The approval date, 30 May 2026, falls on a Saturday. The document states it that way, so I left it as is.",
+    "error": null
+  },
+  "routing": {
+    "decision": "APPROVED_WITH_NOTES",
+    "priority": null,
+    "reasons": [],
+    "notes": [
+      "ID-001 CNPJ check digits valid: CNPJ 55.666.777/0001-08 check digits INVALID",
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRPQLTACNOR8 check digit INVALID (expected for the synthetic batch)",
+      "DT-006 approval_date on a business day: approval_date 2026-05-30 (Sat) is not a B3 business day",
+      "Optional field share_class has low confidence (0.69)"
+    ],
+    "justification": "Initial uncertainty (CLASSIFICATION_LOW_CONFIDENCE (0.71)) was resolved by the investigation with verified evidence; document confidence 0.97 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 55.666.777/0001-08 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRPQLTACNOR8 check digit INVALID (expected for the synthetic batch) | DT-006 approval_date on a business day: approval_date 2026-05-30 (Sat) is not a B3 business day | Optional field share_class has low confidence (0.69) Investigator summary: The classification is confirmed as GRUPAMENTO (10:1). Key fields match the document and the golden record. The CNPJ and ISIN check-digit failures are minor, and the golden record carries the same values. The approval date, 30 May 2026, falls on a Saturday. The document states it that way, so I left it as is.",
+    "document_confidence": 0.97
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v1",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 6,
+      "classify_laya": 534,
+      "classify": 5293,
+      "extract": 11166,
+      "validate": 0,
+      "investigate": 8878,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": []
+  }
+}

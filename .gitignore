@@ -1,0 +1,46 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Secrets / env
+.env
+.env.*
+!.env.example
+*.pfx
+appsettings.*.local.json
+
+# Runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.cache/
+
+# Node
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Generated outputs from ad-hoc runs (committed case outputs live in output/)
+output/_scratch/
+ai-worker/.eval/

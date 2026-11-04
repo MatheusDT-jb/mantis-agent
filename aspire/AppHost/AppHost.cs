@@ -1,0 +1,184 @@
+// Corporate Actions Agent — Aspire AppHost.
+// Mode is chosen at startup: `--mode Dev|Prod` (or APP_MODE env). If missing and the console is interactive, it asks.
+//   Dev  → SQLite + local blob folder, services run natively (dotnet run / uvicorn via uv / npm start), host Ollama.
+//          Data: `--data Clean|Initial` (or APP_DATA). Clean = empty, recreated every start under data/clean/;
+//          Initial = data/ with the sample notices and default golden records seeded once.
+//   Prod → everything in containers: PostgreSQL, SeaweedFS (S3 API), Ollama container (GPU), migrator, backend, worker, nginx.
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mode = ResolveMode(builder.Configuration["mode"] ?? builder.Configuration["APP_MODE"]);
+Console.WriteLine($"[cae] Starting in {(mode == "Prod" ? "Production-style (containers + PostgreSQL)" : "Development (SQLite, native services)")} mode");
+// Dev data profile: `--data Clean|Initial` (or APP_DATA). Clean = empty environment, recreated at every start.
+var dataProfile = mode == "Dev" ? ResolveDataProfile(builder.Configuration["data"] ?? builder.Configuration["APP_DATA"]) : "Initial";
+if (mode == "Dev")
+    Console.WriteLine($"[cae] Data: {(dataProfile == "Clean" ? "no data (empty database, no documents, no golden records)" : "initial data (sample documents + default golden records)")}");
+
+var internalKey = builder.AddParameter("internal-key", () => Guid.NewGuid().ToString("N"), secret: true);
+// GitHub OAuth App client id (Device Flow enabled). Empty → the UI offers PAT sign-in only.
+var githubClientId = builder.AddParameter("github-client-id", () => builder.Configuration["GitHub:ClientId"] ?? "");
+var llmModel = builder.Configuration["LlmModel"] ?? "llama3.1:8b";
+
+if (mode == "Prod") BuildProduction(); else BuildDevelopment();
+
+builder.Build().Run();
+
+void BuildDevelopment()
+{
+    var ollamaUrl = builder.Configuration["OllamaUrl"] ?? "http://localhost:11434"; // Ollama for Windows/WSL on the host (GPU)
+
+    var worker = builder.AddUvicornApp("worker", "../../ai-worker", "app.main:app")
+        .WithUv()
+        // Hot reload only on our sources: watching the whole folder includes .venv, where OneDrive sync activity on
+        // thousands of torch files triggers endless restarts.
+        .WithArgs("--reload-dir", "app", "--reload-dir", "core", "--reload-dir", "agents", "--reload-dir", "ports")
+        .WithEnvironment("CAE_INTERNAL_KEY", internalKey)
+        .WithEnvironment("OLLAMA_HOST", ollamaUrl)
+        .WithEnvironment("CAE_LLM_MODEL", llmModel)
+        .WithEnvironment("PYTHONIOENCODING", "utf-8")
+        .WithHttpHealthCheck("/alive");
+
+    var backend = builder.AddProject<Projects.Cae_Backend>("backend")
+        .WithEnvironment("Cae__Mode", "Dev")
+        .WithEnvironment("Cae__DbProvider", "Sqlite")
+        .WithEnvironment("Cae__DataProfile", dataProfile)
+        .WithEnvironment("Cae__InternalKey", internalKey)
+        .WithEnvironment("Blob__Provider", "FileSystem")
+        .WithEnvironment("GitHub__ClientId", githubClientId)
+        .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
+        .WithExternalHttpEndpoints()
+        .WithHttpHealthCheck("/alive");
+
+    if (dataProfile == "Clean")
+    {
+        // Paths are relative to the backend content root (backend/Cae.Backend), like the default "../../data".
+        var folder = PrepareCleanDataFolder(Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..", "data", "clean")));
+        backend.WithEnvironment("Cae__DataDirectory", $"../../data/clean/{folder}")
+            .WithEnvironment("Cae__SeedGoldenRecords", "false")
+            .WithEnvironment("Cae__SeedSampleDocuments", "false");
+    }
+    else
+    {
+        backend.WithEnvironment("Cae__SeedGoldenRecords", "true")
+            .WithEnvironment("Cae__SeedSampleDocuments", "true");
+    }
+
+    worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
+
+    builder.AddJavaScriptApp("frontend", "../../frontend", "start")
+        .WithNpm(install: true)
+        .WithReference(backend)
+        .WaitFor(backend)
+        .WithHttpEndpoint(env: "PORT")
+        .WithExternalHttpEndpoints();
+}
+
+void BuildProduction()
+{
+    // No explicit password: Aspire generates one and persists it in the AppHost user secrets, so the data volume keeps working across runs.
+    var postgres = builder.AddPostgres("pg").WithDataVolume("cae-pg-data");
+    var appdb = postgres.AddDatabase("appdb");
+
+    // S3-compatible object store (SeaweedFS, Apache-2.0). MinIO community images are no longer published on Docker Hub.
+    // Same AWS SDK code path as Amazon S3 on AWS. Local-only container: anonymous S3 access inside the app network.
+    var s3 = builder.AddContainer("s3", "chrislusf/seaweedfs", "latest")
+        .WithArgs("server", "-s3", "-dir=/data", "-s3.port=8333")
+        .WithHttpEndpoint(targetPort: 8333, name: "http")
+        .WithVolume("cae-s3-data", "/data");
+
+    var ollama = builder.AddOllama("ollama").WithDataVolume("cae-ollama-models");
+    if (!string.Equals(builder.Configuration["Gpu"], "none", StringComparison.OrdinalIgnoreCase))
+        ollama.WithGPUSupport();
+    var model = ollama.AddModel("llm", llmModel);
+
+    var migrator = builder.AddDockerfile("migrator", "../..", "backend/Cae.Backend/Dockerfile")
+        .WithArgs("--migrate-only")
+        .WithEnvironment("Cae__DbProvider", "Postgres")
+        .WithReference(appdb)
+        .WaitFor(appdb);
+
+    var worker = builder.AddDockerfile("worker", "../../ai-worker")
+        .WithHttpEndpoint(targetPort: 8000)
+        .WithEnvironment("CAE_INTERNAL_KEY", internalKey)
+        .WithEnvironment("OLLAMA_HOST", ollama.GetEndpoint("http"))
+        .WithEnvironment("CAE_LLM_MODEL", llmModel)
+        .WithVolume("cae-copilot-home", "/home/cae/.cae")
+        .WaitFor(model)
+        .WithHttpHealthCheck("/alive");
+
+    var backend = builder.AddDockerfile("backend", "../..", "backend/Cae.Backend/Dockerfile")
+        .WithHttpEndpoint(targetPort: 8080)
+        .WithEnvironment("Cae__Mode", "Prod")
+        .WithEnvironment("Cae__DbProvider", "Postgres")
+        .WithEnvironment("Cae__MigrateOnStartup", "false")
+        .WithEnvironment("Cae__InternalKey", internalKey)
+        .WithEnvironment("Blob__Provider", "S3")
+        .WithEnvironment("Blob__ServiceUrl", s3.GetEndpoint("http"))
+        .WithEnvironment("Blob__AccessKey", "cae")
+        .WithEnvironment("Blob__SecretKey", "cae-local-secret")
+        .WithEnvironment("GitHub__ClientId", githubClientId)
+        .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
+        .WithVolume("cae-backend-data", "/data")
+        .WithReference(appdb)
+        .WaitForCompletion(migrator)
+        .WaitFor(s3)
+        .WithHttpHealthCheck("/alive");
+
+    worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
+
+    builder.AddDockerfile("frontend", "../../frontend")
+        .WithHttpEndpoint(port: 8088, targetPort: 80)
+        .WithEnvironment("BACKEND_URL", backend.GetEndpoint("http"))
+        .WaitFor(backend)
+        .WithExternalHttpEndpoints();
+
+    // Tag every container so scripts/start.* can remove a previous environment's leftovers (volumes are kept).
+    foreach (var container in builder.Resources.OfType<ContainerResource>().ToList())
+        builder.CreateResourceBuilder(container).WithContainerRuntimeArgs("--label", "cae.app=corporate-actions-agent");
+}
+
+static string ResolveMode(string? configured)
+{
+    if (!string.IsNullOrWhiteSpace(configured))
+        return configured.Trim().StartsWith("prod", StringComparison.OrdinalIgnoreCase) ? "Prod" : "Dev";
+    if (Console.IsInputRedirected) return "Dev";
+    Console.WriteLine();
+    Console.WriteLine("Which environment do you want to start?");
+    Console.WriteLine("  [1] Development       — SQLite, services run natively, host Ollama (fast inner loop)");
+    Console.WriteLine("  [2] Production-style  — everything in Docker containers (WSL2), PostgreSQL, S3 store (SeaweedFS), Ollama container");
+    Console.Write("Choose 1 or 2 [1]: ");
+    var answer = Console.ReadLine()?.Trim();
+    return answer == "2" ? "Prod" : "Dev";
+}
+
+static string ResolveDataProfile(string? configured)
+{
+    if (!string.IsNullOrWhiteSpace(configured))
+        return configured.Trim().StartsWith("clean", StringComparison.OrdinalIgnoreCase)
+            || configured.Trim().StartsWith("empty", StringComparison.OrdinalIgnoreCase)
+            || configured.Trim().StartsWith("none", StringComparison.OrdinalIgnoreCase) ? "Clean" : "Initial";
+    if (Console.IsInputRedirected) return "Initial";
+    Console.WriteLine();
+    Console.WriteLine("Which data do you want in the Development environment?");
+    Console.WriteLine("  [1] No data       — empty database: no documents, no golden records, no runs (recreated at every start)");
+    Console.WriteLine("  [2] Initial data  — the 8 sample notices + default golden records (persistent, keeps your previous work)");
+    Console.Write("Choose 1 or 2 [2]: ");
+    return Console.ReadLine()?.Trim() == "1" ? "Clean" : "Initial";
+}
+
+// A fresh folder per start (never reuses files a previous instance may still hold open); older ones are pruned.
+static string PrepareCleanDataFolder(string root)
+{
+    Directory.CreateDirectory(root);
+    foreach (var old in Directory.EnumerateDirectories(root))
+    {
+        try { Directory.Delete(old, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[cae] Could not remove old clean data folder {Path.GetFileName(old)} (still in use?); it will be retried next start");
+        }
+    }
+    var name = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+    Directory.CreateDirectory(Path.Combine(root, name));
+    return name;
+}

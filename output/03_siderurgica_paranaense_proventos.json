@@ -1,0 +1,1709 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "03_siderurgica_paranaense_proventos#1",
+  "document": {
+    "file_name": "03_siderurgica_paranaense_proventos.pdf",
+    "sha256": "a21a294ac3ededbb6fdef195be0edb0572069544e0b73f6fc1918fa77d6b0e85",
+    "mime_type": "application/pdf",
+    "size_bytes": 3322,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1450
+  },
+  "run": {
+    "run_id": "3db099ad87f2",
+    "processed_at": "2026-11-04T06:15:09.047416+00:00",
+    "pipeline_version": "1.0.0",
+    "policy_profile": "case",
+    "models": {
+      "extractor": "llama3.1:8b@ollama",
+      "decision": "convaiinnovations/laya:multilingual",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden records.csv",
+      "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+      "rows": 12
+    }
+  },
+  "classification": {
+    "event_type": "JCP",
+    "event_subtype": null,
+    "declared_type_in_title": "DIVIDENDO",
+    "conflict": true,
+    "confidence": 0.96,
+    "llm_label": "JCP",
+    "llm_probability": 0.5106,
+    "keyword_label": "JCP",
+    "keyword_scores": {
+      "JCP": 12.0,
+      "DIVIDENDO": 1.5
+    },
+    "laya_label": "DIVIDENDO",
+    "laya_probability": 0.4849,
+    "laya_probabilities": {
+      "DIVIDENDO": 0.4849,
+      "RENDIMENTO": 0.1246,
+      "NAO_EVENTO": 0.0544,
+      "OUTRO": 0.051
+    },
+    "alternatives": [
+      {
+        "event_type": "JCP",
+        "p": 0.6395
+      },
+      {
+        "event_type": "DIVIDENDO",
+        "p": 0.3592
+      },
+      {
+        "event_type": "OUTRO",
+        "p": 0.0007
+      },
+      {
+        "event_type": "BONIFICACAO",
+        "p": 0.0006
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Llama → JCP (p=0.51); keyword classifier → JCP (scores {'JCP': 12, 'DIVIDENDO': 1.5}); Laya → DIVIDENDO (calibrated p=0.48, p(JCP)=0.05, T=2.5); Laya disagrees (DIVIDENDO) → confidence lowered for investigation; title declares DIVIDENDO but body indicates JCP; LLM rationale: Remuneração do capital próprio; Copilot confirmed JCP (0.96) with verified evidence: The title says 'Distribuição de Dividendos', but the body describes remuneração do capital próprio. It cites the TJLP limit and 17.5% IRRF, and the net amount equals gross × 0.825. Substance outweighs the title, so JCP.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "remuneração do capital próprio",
+        "char_span": [
+          359,
+          389
+        ],
+        "bbox": [
+          63.4,
+          185.7,
+          217.8,
+          195.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Remuneração do capital próprio",
+        "char_span": [
+          1033,
+          1063
+        ],
+        "bbox": [
+          239.2,
+          321.8,
+          380.4,
+          331.0
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Taxa de Juros de Longo Prazo",
+        "char_span": [
+          494,
+          522
+        ],
+        "bbox": [
+          221.3,
+          200.9,
+          357.5,
+          210.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "remuneração do capital próprio aos acionistas, calculados sobre as contas do patrimônio líquido e",
+        "char_span": [
+          359,
+          456
+        ],
+        "bbox": [
+          63.4,
+          185.7,
+          532.2,
+          195.1
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "limitados à variação pro rata die da Taxa de Juros de Longo Prazo, na forma da legislação aplicável.",
+        "char_span": [
+          457,
+          557
+        ],
+        "bbox": [
+          63.3,
+          200.7,
+          507.6,
+          210.1
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "JCP (Lei 9.249/95, art. 9º) — IRRF 17.5% on gross (2026+); deductible for the issuer; net per share = gross × (1 − 17.5%)."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "COMPANHIA SIDERÚRGICA PARANAENSE S.A.",
+      "raw_text": "COMPANHIA SIDERÚRGICA PARANAENSE S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9963,
+        "min_token_p": 0.9684,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9963
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "COMPANHIA SIDERÚRGICA PARANAENSE S.A.",
+          "char_span": [
+            0,
+            37
+          ],
+          "bbox": [
+            149.1,
+            58.3,
+            445.9,
+            70.2
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "COMPANHIA SIDERÚRGICA PARANAENSE S.A.",
+          "char_span": [
+            0,
+            37
+          ],
+          "bbox": [
+            149.1,
+            58.3,
+            445.9,
+            70.2
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Matches the document and the golden record.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "76.543.210/0001-12",
+      "raw_text": "76.543.210/0001-12",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9997,
+        "min_token_p": 0.9985,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 76.543.210/0001-12 | NIRE 41.300.000.003",
+          "char_span": [
+            68,
+            86
+          ],
+          "bbox": [
+            279.5,
+            83.3,
+            354.7,
+            89.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRCSPRACNOR1",
+      "raw_text": "BRCSPRACNOR1",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9994,
+        "min_token_p": 0.9957,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9994
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)",
+          "char_span": [
+            1302,
+            1314
+          ],
+          "bbox": [
+            300.9,
+            498.7,
+            381.6,
+            506.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)",
+          "char_span": [
+            1269,
+            1315
+          ],
+          "bbox": [
+            63.2,
+            498.7,
+            386.4,
+            508.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "The ISIN matches the document and the golden record. The check digit is invalid (ID-002), which the rule flags as expected for the synthetic batch. This is a minor flag only.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "CSPR3",
+      "raw_text": "CSPR3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 1.0
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)",
+          "char_span": [
+            1290,
+            1295
+          ],
+          "bbox": [
+            238.9,
+            498.7,
+            271.3,
+            506.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)",
+          "char_span": [
+            1269,
+            1315
+          ],
+          "bbox": [
+            63.2,
+            498.7,
+            386.4,
+            508.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Matches the document and the golden record.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ON",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9987,
+        "min_token_p": 0.9987,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AVISO AOS ACIONISTAS — Distribuição de Dividendos",
+          "char_span": [
+            122,
+            124
+          ],
+          "bbox": [
+            235.8,
+            134.0,
+            250.9,
+            142.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,0921500000",
+          "char_span": [
+            1085,
+            1087
+          ],
+          "bbox": [
+            163.7,
+            357.7,
+            177.5,
+            365.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor líquido por ação ON R$ 0,0760237500",
+          "char_span": [
+            1166,
+            1168
+          ],
+          "bbox": [
+            170.9,
+            414.7,
+            184.7,
+            422.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "RCA",
+      "raw_text": "Conselho de Administração",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9496,
+        "llm": 0.9996,
+        "min_token_p": 0.9974,
+        "weakest_token_alternative": null,
+        "evidence": 0.95,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "A Companhia Siderúrgica Paranaense S.A. comunica aos seus acionistas a deliberação do Conselho de Administração, em reunião de 05 de junho de 2026, que aprovou a distribuição de proventos a título de",
+          "char_span": [
+            245,
+            270
+          ],
+          "bbox": [
+            63.0,
+            155.7,
+            532.2,
+            180.0
+          ],
+          "match": "NORMALIZED",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-06-05",
+      "raw_text": "05 de junho de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9911,
+        "min_token_p": 0.9335,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "de Administração, em reunião de 05 de junho de 2026, que aprovou a distribuição de proventos a título de",
+          "char_span": [
+            286,
+            305
+          ],
+          "bbox": [
+            212.4,
+            170.8,
+            302.5,
+            180.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Curitiba (PR), 05 de junho de 2026.",
+          "char_span": [
+            1331,
+            1350
+          ],
+          "bbox": [
+            126.5,
+            534.8,
+            216.8,
+            544.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-06-19",
+      "raw_text": "19/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.967,
+        "min_token_p": 0.8291,
+        "weakest_token_alternative": "'19' (alt 'data')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.97
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 19/06/2026",
+          "char_span": [
+            1208,
+            1218
+          ],
+          "bbox": [
+            239.5,
+            435.7,
+            288.0,
+            443.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 19/06/2026",
+          "char_span": [
+            1185,
+            1218
+          ],
+          "bbox": [
+            63.4,
+            435.7,
+            288.0,
+            445.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Matches the body. DT-008 passes.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-06-22",
+      "raw_text": "22/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9999,
+        "min_token_p": 0.9993,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9999
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data “ex” 22/06/2026",
+          "char_span": [
+            1229,
+            1239
+          ],
+          "bbox": [
+            238.7,
+            456.7,
+            288.0,
+            464.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data “ex” 22/06/2026",
+          "char_span": [
+            1219,
+            1239
+          ],
+          "bbox": [
+            63.4,
+            456.7,
+            288.0,
+            464.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003",
+        "DT-004",
+        "DT-008"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "22/06/2026 is the next trading day after the record date. DT-003 passes.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "payment_date": {
+      "value": "2026-09-11",
+      "raw_text": "11/09/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9979,
+        "llm": 0.9979,
+        "min_token_p": 0.9917,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": 0.9979
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de pagamento 11/09/2026",
+          "char_span": [
+            1258,
+            1268
+          ],
+          "bbox": [
+            239.5,
+            477.7,
+            288.0,
+            485.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data de pagamento 11/09/2026",
+          "char_span": [
+            1240,
+            1268
+          ],
+          "bbox": [
+            63.4,
+            477.7,
+            288.0,
+            487.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-004",
+        "DT-005"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Payment is on or after the ex-date. DT-004 passes.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "gross_amount_per_share": {
+      "value": "0.0921500000",
+      "raw_text": "R$ 0,0921500000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9997,
+        "min_token_p": 0.9984,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9997
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,0921500000",
+          "char_span": [
+            1088,
+            1103
+          ],
+          "bbox": [
+            239.2,
+            357.2,
+            317.5,
+            366.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,0921500000",
+          "char_span": [
+            1064,
+            1103
+          ],
+          "bbox": [
+            62.7,
+            357.2,
+            317.5,
+            367.1
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-004"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Gross R$ 0,0921500000 × (1 − 0.175) = net R$ 0,0760237500. AM-001 passes.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": "0.0760237500",
+      "raw_text": "R$ 0,0760237500",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9999,
+        "min_token_p": 0.9994,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor líquido por ação ON R$ 0,0760237500",
+          "char_span": [
+            1169,
+            1184
+          ],
+          "bbox": [
+            239.2,
+            414.2,
+            317.5,
+            423.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": "0.175",
+      "raw_text": "17,5%",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9986,
+        "min_token_p": 0.9961,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": 0.9986
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "O valor ora deliberado será objeto de retenção de Imposto de Renda na Fonte à alíquota de 17,5% no",
+          "char_span": [
+            648,
+            653
+          ],
+          "bbox": [
+            490.5,
+            223.7,
+            517.1,
+            232.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "17,5%",
+          "char_span": [
+            1137,
+            1142
+          ],
+          "bbox": [
+            239.5,
+            378.7,
+            266.2,
+            387.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "O valor ora deliberado será objeto de retenção de Imposto de Renda na Fonte à alíquota de 17,5% no",
+          "char_span": [
+            648,
+            653
+          ],
+          "bbox": [
+            490.5,
+            223.7,
+            517.1,
+            232.4
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-002"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "17.5% is the JCP IRRF rate and matches the document.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": "BRL",
+      "raw_text": "R$ 0,0921500000",
+      "status": "INFERRED",
+      "unit": null,
+      "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,0921500000'",
+      "confidence": {
+        "final": 0.97,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": 0.97
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,0921500000",
+          "char_span": [
+            1088,
+            1103
+          ],
+          "bbox": [
+            239.2,
+            357.2,
+            317.5,
+            366.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,0921500000",
+          "char_span": [
+            1088,
+            1103
+          ],
+          "bbox": [
+            239.2,
+            357.2,
+            317.5,
+            366.4
+          ],
+          "match": "AGENT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "CY-001"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "CONFIRMED",
+          "text": "Amounts are in R$, so BRL.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-06-05",
+      "raw_text": "Curitiba (PR), 05 de junho de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Curitiba (PR), 05 de junho de 2026.",
+          "char_span": [
+            1316,
+            1350
+          ],
+          "bbox": [
+            63.2,
+            534.7,
+            216.8,
+            544.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Companhia Siderúrgica Paranaense S.A.",
+        "cnpj": "76.543.210/0001-12",
+        "isin": "BRCSPRACNOR1",
+        "ticker": "CSPR3",
+        "classe": "ON",
+        "segmento_listagem": "Novo Mercado",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRCSPRACNOR1 == BRCSPRACNOR1"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "CSPR3 == CSPR3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "76.543.210/0001-12 == 76.543.210/0001-12"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'COMPANHIA SIDERÚRGICA PARANAENSE S.A.' and 'Companhia Siderúrgica Paranaense S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 76.543.210/0001-12 check digits INVALID"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRCSPRACNOR1 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code CSPR vs ticker root CSPR"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-06-05 ≤ record 2026-06-19"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-06-19 < ex 2026-06-22"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-06-19 (Fri) is 2026-06-22 (Mon); ex_date = 2026-06-22 (Mon)"
+      },
+      {
+        "rule_id": "DT-005",
+        "description": "payment_date present for cash events",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date"
+        ],
+        "details": "payment_date = 2026-09-11"
+      },
+      {
+        "rule_id": "DT-004",
+        "description": "payment_date ≥ ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date",
+          "ex_date"
+        ],
+        "details": "payment 2026-09-11 ≥ ex 2026-06-22"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-05 (Fri)"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-06-05 vs approval 2026-06-05"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-05 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-06-19 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "ex_date"
+        ],
+        "details": "ex_date 2026-06-22 confirmed by body text"
+      },
+      {
+        "rule_id": "AM-001",
+        "description": "JCP: net = gross × (1 − IRRF rate)",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "gross_amount_per_share",
+          "net_amount_per_share",
+          "withholding_tax_rate"
+        ],
+        "details": "0.0921500000 × (1 − 0.175) = 0.0760237500 == net 0.0760237500"
+      },
+      {
+        "rule_id": "AM-002",
+        "description": "JCP: IRRF rate is 17.5% (2026+ legislation)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "withholding_tax_rate"
+        ],
+        "details": "rate 0.175 vs expected 0.175"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "gross_amount_per_share"
+        ],
+        "details": "gross_amount_per_share = 0.0921500000 within (0, 100]"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "net_amount_per_share"
+        ],
+        "details": "net_amount_per_share = 0.0760237500 within (0, 100]"
+      },
+      {
+        "rule_id": "CY-001",
+        "description": "Currency is BRL",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "currency"
+        ],
+        "details": "currency BRL"
+      },
+      {
+        "rule_id": "CL-001",
+        "description": "JCP has a JCP legal/tax marker in the text",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "JCP marker found in text"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "WARN",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares DIVIDENDO; body classified as JCP"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": true,
+    "trigger_reasons": [
+      "CLASSIFICATION_LOW_CONFIDENCE (0.16)",
+      "RULE_WARN:CL-002",
+      "CLASSIFICATION_CONFLICT (title DIVIDENDO vs body JCP)"
+    ],
+    "agent": "copilot",
+    "model": "claude-sonnet-5.5",
+    "tool_calls": [
+      {
+        "tool": "get_page_text",
+        "args": {
+          "page": 1
+        },
+        "result_summary": "[{\"line\": 1, \"text\": \"COMPANHIA SIDERÚRGICA PARANAENSE S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 76.543.210/0001-12 | NIRE 41.300.000.003\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Distribuição de Dividendos\", \"ocr_confidence\": nul"
+      },
+      {
+        "tool": "lookup_golden_record",
+        "args": {
+          "isin": "BRCSPRACNOR1",
+          "ticker": null,
+          "cnpj": null,
+          "name": null
+        },
+        "result_summary": "{\"found\": true, \"matched_by\": \"ISIN\", \"score\": 1.0, \"record\": {\"emissor\": \"Companhia Siderúrgica Paranaense S.A.\", \"cnpj\": \"76.543.210/0001-12\", \"isin\": \"BRCSPRACNOR1\", \"ticker\": \"CSPR3\", \"classe\": \"ON\", \"segmento_listagem\": \"Novo Mercado\", \"status\": \"ativo\"}}"
+      },
+      {
+        "tool": "check_amounts",
+        "args": {
+          "gross_amount_per_share": "0.0921500000",
+          "net_amount_per_share": "0.0760237500",
+          "withholding_tax_rate": "0.175"
+        },
+        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.0921500000 × (1 − 0.175) = 0.0760237500 == net 0.0760237500\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
+      },
+      {
+        "tool": "check_dates",
+        "args": {
+          "approval_date": "2026-06-05",
+          "record_date": "2026-06-19",
+          "ex_date": "2026-06-22",
+          "payment_date": "2026-09-11"
+        },
+        "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-05 ≤ record 2026-06-19\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-06-19 < ex 2026-06-22\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
+      }
+    ],
+    "verdicts": [
+      {
+        "field": "gross_amount_per_share",
+        "verdict": "CONFIRMED",
+        "value": "0.0921500000",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Valor bruto por ação ON R$ 0,0921500000",
+          "Valor líquido por ação ON R$ 0,0760237500"
+        ],
+        "evidence_verified": true,
+        "note": "Gross R$ 0,0921500000 × (1 − 0.175) = net R$ 0,0760237500. AM-001 passes."
+      },
+      {
+        "field": "withholding_tax_rate",
+        "verdict": "CONFIRMED",
+        "value": "0.175",
+        "confidence_after": 0.98,
+        "evidence_quotes": [
+          "17,5%"
+        ],
+        "evidence_verified": true,
+        "note": "17.5% is the JCP IRRF rate and matches the document."
+      },
+      {
+        "field": "record_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-06-19",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Data-base (“data com”) 19/06/2026"
+        ],
+        "evidence_verified": true,
+        "note": "Matches the body. DT-008 passes."
+      },
+      {
+        "field": "ex_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-06-22",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Data “ex” 22/06/2026"
+        ],
+        "evidence_verified": true,
+        "note": "22/06/2026 is the next trading day after the record date. DT-003 passes."
+      },
+      {
+        "field": "payment_date",
+        "verdict": "CONFIRMED",
+        "value": "2026-09-11",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Data de pagamento 11/09/2026"
+        ],
+        "evidence_verified": true,
+        "note": "Payment is on or after the ex-date. DT-004 passes."
+      },
+      {
+        "field": "isin",
+        "verdict": "CONFIRMED",
+        "value": "BRCSPRACNOR1",
+        "confidence_after": 0.95,
+        "evidence_quotes": [
+          "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)"
+        ],
+        "evidence_verified": true,
+        "note": "The ISIN matches the document and the golden record. The check digit is invalid (ID-002), which the rule flags as expected for the synthetic batch. This is a minor flag only."
+      },
+      {
+        "field": "ticker",
+        "verdict": "CONFIRMED",
+        "value": "CSPR3",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Código de negociação CSPR3 (ISIN BRCSPRACNOR1)"
+        ],
+        "evidence_verified": true,
+        "note": "Matches the document and the golden record."
+      },
+      {
+        "field": "issuer_name",
+        "verdict": "CONFIRMED",
+        "value": "COMPANHIA SIDERÚRGICA PARANAENSE S.A.",
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "COMPANHIA SIDERÚRGICA PARANAENSE S.A."
+        ],
+        "evidence_verified": true,
+        "note": "Matches the document and the golden record."
+      },
+      {
+        "field": "currency",
+        "verdict": "CONFIRMED",
+        "value": "BRL",
+        "confidence_after": 0.96,
+        "evidence_quotes": [
+          "R$ 0,0921500000"
+        ],
+        "evidence_verified": true,
+        "note": "Amounts are in R$, so BRL."
+      }
+    ],
+    "classification_verdict": "{\"confidence\": 0.96, \"event_type\": \"JCP\", \"evidence_quotes\": [\"remuneração do capital próprio aos acionistas, calculados sobre as contas do patrimônio líquido e\", \"limitados à variação pro rata die da Taxa de Juros de Longo Prazo, na forma da legislação aplicável.\", \"Remuneração do capital próprio\", \"à alíquota de 17,5% no\"], \"note\": \"The title says 'Distribuição de Dividendos', but the body describes remuneração do capital próprio. It cites the TJLP limit and 17.5% IRRF, and the net amount equals gross × 0.825. Substance outweighs the title, so JCP.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The event is JCP. The title says dividends, but the body describes remuneração do capital próprio with a TJLP limit and 17.5% IRRF, and the net amount equals gross × 0.825. All dates and amounts pass the deterministic checks. The golden record matches by ISIN. The CNPJ and ISIN check digits are invalid, which are minor flags only. Both identifiers match the golden record.",
+    "error": null
+  },
+  "routing": {
+    "decision": "APPROVED_WITH_NOTES",
+    "priority": null,
+    "reasons": [],
+    "notes": [
+      "ID-001 CNPJ check digits valid: CNPJ 76.543.210/0001-12 check digits INVALID",
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRCSPRACNOR1 check digit INVALID (expected for the synthetic batch)",
+      "Title declares DIVIDENDO but body is JCP; classified by body (confidence 0.96)"
+    ],
+    "justification": "Initial uncertainty (CLASSIFICATION_LOW_CONFIDENCE (0.16); RULE_WARN:CL-002; CLASSIFICATION_CONFLICT (title DIVIDENDO vs body JCP)) was resolved by the investigation with verified evidence; document confidence 0.96 ≥ 0.9. Notes: ID-001 CNPJ check digits valid: CNPJ 76.543.210/0001-12 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRCSPRACNOR1 check digit INVALID (expected for the synthetic batch) | Title declares DIVIDENDO but body is JCP; classified by body (confidence 0.96) Investigator summary: The event is JCP. The title says dividends, but the body describes remuneração do capital próprio with a TJLP limit and 17.5% IRRF, and the net amount equals gross × 0.825. All dates and amounts pass the deterministic checks. The golden record matches by ISIN. The CNPJ and ISIN check digits are invalid, which are minor flags only. Both identifiers match the golden record.",
+    "document_confidence": 0.96
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v1",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 7,
+      "classify_laya": 527,
+      "classify": 4291,
+      "extract": 7872,
+      "validate": 0,
+      "investigate": 12877,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": []
+  }
+}

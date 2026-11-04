@@ -1,0 +1,76 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Options;
+
+namespace Cae.Backend.Infrastructure;
+
+/// <summary>HTTP client for the Python AI worker (service discovery name "worker").</summary>
+public sealed class WorkerClient(HttpClient http, IOptions<CaeOptions> options)
+{
+    private HttpRequestMessage Req(HttpMethod m, string path, string? githubToken = null)
+    {
+        var req = new HttpRequestMessage(m, path);
+        req.Headers.Add("X-Internal-Key", options.Value.InternalKey);
+        if (!string.IsNullOrEmpty(githubToken)) req.Headers.Add("X-GitHub-Token", githubToken);
+        return req;
+    }
+
+    public async Task<JsonObject?> HealthAsync(CancellationToken ct)
+    {
+        try { return await http.GetFromJsonAsync<JsonObject>("/health", ct); }
+        catch { return null; }
+    }
+
+    public async Task<(bool Ok, string Detail, string[] Models)> CopilotCheckAsync(string token, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/auth/copilot-check", token);
+        using var resp = await http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode) return (false, $"worker returned {(int)resp.StatusCode}", []);
+        var j = await resp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        var models = j?["models"]?.AsArray().Select(x => x!.GetValue<string>()).ToArray() ?? [];
+        return (j?["ok"]?.GetValue<bool>() ?? false, j?["detail"]?.GetValue<string>() ?? "", models);
+    }
+
+    public async Task StartRunAsync(object payload, string? token, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/runs", token);
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Worker rejected run: {(int)resp.StatusCode} {await resp.Content.ReadAsStringAsync(ct)}");
+    }
+
+    public async Task CancelRunAsync(string runId, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, $"/v1/runs/{runId}/cancel");
+        using var _ = await http.SendAsync(req, ct);
+    }
+
+    public async Task<(JsonObject? Record, string? Error)> RevalidateAsync(object payload, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/records/revalidate");
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        return resp.IsSuccessStatusCode ? (JsonNode.Parse(body)!.AsObject(), null) : (null, body);
+    }
+
+    public async Task<JsonObject?> ReportsAsync(object payload, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/v1/reports");
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<JsonObject>(ct) : null;
+    }
+
+    /// <summary>Streams the worker's SSE chat response (raw lines) to the caller.</summary>
+    public async Task<HttpResponseMessage> ChatAsync(object payload, string token, CancellationToken ct)
+    {
+        var req = Req(HttpMethod.Post, "/v1/chat", token);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+}

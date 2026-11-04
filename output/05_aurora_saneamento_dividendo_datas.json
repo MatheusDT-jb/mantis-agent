@@ -1,0 +1,1322 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "05_aurora_saneamento_dividendo_datas#1",
+  "document": {
+    "file_name": "05_aurora_saneamento_dividendo_datas.pdf",
+    "sha256": "925b6eb09fbcaecf81d3c1d125e041edd1460fed23d6a67bf10f8a6b170e9567",
+    "mime_type": "application/pdf",
+    "size_bytes": 2942,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1068
+  },
+  "run": {
+    "run_id": "3db099ad87f2",
+    "processed_at": "2026-11-04T06:15:57.748603+00:00",
+    "pipeline_version": "1.0.0",
+    "policy_profile": "case",
+    "models": {
+      "extractor": "llama3.1:8b@ollama",
+      "decision": "convaiinnovations/laya:multilingual",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden records.csv",
+      "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+      "rows": 12
+    }
+  },
+  "classification": {
+    "event_type": "DIVIDENDO",
+    "event_subtype": "INTERCALAR",
+    "declared_type_in_title": "DIVIDENDO",
+    "conflict": false,
+    "confidence": 0.9982,
+    "llm_label": "DIVIDENDO",
+    "llm_probability": 0.999,
+    "keyword_label": "DIVIDENDO",
+    "keyword_scores": {
+      "DIVIDENDO": 6.5
+    },
+    "laya_label": "DIVIDENDO",
+    "laya_probability": 0.9975,
+    "laya_probabilities": {
+      "DIVIDENDO": 0.9975,
+      "JCP": 0.0003,
+      "BONIFICACAO": 0.0003,
+      "GRUPAMENTO": 0.0003
+    },
+    "alternatives": [
+      {
+        "event_type": "DIVIDENDO",
+        "p": 0.9998
+      },
+      {
+        "event_type": "OUTRO",
+        "p": 0.0001
+      },
+      {
+        "event_type": "JCP",
+        "p": 0.0001
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Llama → DIVIDENDO (p=1.00); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 6.5}); Laya → DIVIDENDO (calibrated p=1.00, p(DIVIDENDO)=1.00, T=2.5); LLM rationale: distribution of profits/reserves as dividends (incl. intercalares/intermediários); Copilot confirmed DIVIDENDO (0.98) with verified evidence: The body describes interim dividends paid from profit reserves. It cites no JCP legal basis and no 17.5% IRRF.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "Dividendos",
+        "char_span": [
+          130,
+          140
+        ],
+        "bbox": [
+          350.1,
+          134.1,
+          408.0,
+          142.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "dividendos",
+        "char_span": [
+          282,
+          292
+        ],
+        "bbox": [
+          205.3,
+          170.9,
+          252.4,
+          178.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Dividendos Intercala",
+        "char_span": [
+          130,
+          150
+        ],
+        "bbox": [
+          350.1,
+          134.1,
+          456.5,
+          142.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "2026, aprovou a distribuição de dividendos intercalares à conta de reservas de lucros, conforme abaixo.",
+        "char_span": [
+          256,
+          335
+        ],
+        "bbox": [
+          90.9,
+          170.8,
+          440.8,
+          180.0
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Tipo de evento Dividendo intercalar",
+        "char_span": [
+          675,
+          710
+        ],
+        "bbox": [
+          62.9,
+          276.9,
+          326.9,
+          286.0
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "Since 2026 (Lei 15.270/2025) dividends are subject to 10% IRRF only on the portion above R$ 50,000/month per beneficiary from the same payer: net per share is holder-dependent."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "AURORA SANEAMENTO S.A.",
+      "raw_text": "AURORA SANEAMENTO S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9942,
+        "min_token_p": 0.9471,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AURORA SANEAMENTO S.A.",
+          "char_span": [
+            0,
+            22
+          ],
+          "bbox": [
+            206.6,
+            60.6,
+            387.7,
+            70.2
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "22.333.444/0001-77",
+      "raw_text": "22.333.444/0001-77",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9996,
+        "min_token_p": 0.9978,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 22.333.444/0001-77 | NIRE 33.300.000.005",
+          "char_span": [
+            53,
+            71
+          ],
+          "bbox": [
+            279.3,
+            83.3,
+            354.8,
+            89.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRAURSACNOR4",
+      "raw_text": "BRAURSACNOR4",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9933,
+        "min_token_p": 0.9489,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação AURS3 (ISIN BRAURSACNOR4)",
+          "char_span": [
+            914,
+            926
+          ],
+          "bbox": [
+            300.9,
+            402.7,
+            383.0,
+            410.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "AURS3",
+      "raw_text": "AURS3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 1.0,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação AURS3 (ISIN BRAURSACNOR4)",
+          "char_span": [
+            902,
+            907
+          ],
+          "bbox": [
+            238.4,
+            402.7,
+            271.3,
+            410.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ON",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9998,
+        "min_token_p": 0.9998,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AVISO AOS ACIONISTAS — Pagamento de Dividendos Intercalares",
+          "char_span": [
+            107,
+            109
+          ],
+          "bbox": [
+            205.5,
+            134.0,
+            220.6,
+            142.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,3100000000",
+          "char_span": [
+            732,
+            734
+          ],
+          "bbox": [
+            163.7,
+            297.7,
+            177.5,
+            305.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "RCA",
+      "raw_text": "Conselho de Administração",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9985,
+        "llm": 0.9985,
+        "min_token_p": 0.9899,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "A Aurora Saneamento S.A. comunica que o Conselho de Administração, em reunião de 01 de junho de",
+          "char_span": [
+            194,
+            219
+          ],
+          "bbox": [
+            268.8,
+            155.7,
+            391.0,
+            165.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-06-01",
+      "raw_text": "01/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.992,
+        "min_token_p": 0.9542,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de aprovação (RCA) 01/06/2026",
+          "char_span": [
+            775,
+            785
+          ],
+          "bbox": [
+            238.9,
+            318.7,
+            288.0,
+            326.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-07-15",
+      "raw_text": "data com 15/07/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9994,
+        "llm": 0.9994,
+        "min_token_p": 0.9977,
+        "weakest_token_alternative": null,
+        "evidence": 0.95,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Terão direito ao provento os acionistas inscritos nos registros da Companhia ao final do dia 15 de julho de 2026 (“data com”). As ações serão negociadas “ex-dividendos” a partir de 16 de julho de 2026.",
+          "char_span": [
+            447,
+            466
+          ],
+          "bbox": [
+            63.0,
+            193.8,
+            532.2,
+            216.1
+          ],
+          "match": "NORMALIZED",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 15/07/2026",
+          "char_span": [
+            809,
+            819
+          ],
+          "bbox": [
+            239.5,
+            339.7,
+            288.0,
+            347.1
+          ],
+          "match": "NORMALIZED",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-07-16",
+      "raw_text": "16/07/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.5,
+        "llm": 0.9998,
+        "min_token_p": 0.9994,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 0.5,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data “ex-dividendos” 16/07/2026",
+          "char_span": [
+            841,
+            851
+          ],
+          "bbox": [
+            239.5,
+            360.7,
+            288.0,
+            368.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003",
+        "DT-004",
+        "DT-008"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "UNRESOLVED",
+          "text": "The document states ex-date 16/07/2026 in both the body and the table. That is consistent with record date 15/07 and passes DT-002 and DT-003. DT-004 still fails because the payment date is earlier. I can't override a blocking rule.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": true,
+      "review_reason": "Confidence 0.50 < 0.9: rule issue DT-004"
+    },
+    "payment_date": {
+      "value": "2026-07-10",
+      "raw_text": "10/07/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.5,
+        "llm": 0.9924,
+        "min_token_p": 0.9625,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 0.5,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de pagamento 10/07/2026",
+          "char_span": [
+            870,
+            880
+          ],
+          "bbox": [
+            239.5,
+            381.7,
+            288.0,
+            389.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-004",
+        "DT-005"
+      ],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "UNRESOLVED",
+          "text": "The document states payment date 10/07/2026, which is before the record date (15/07) and ex-date (16/07). This looks like an error in the source notice. Nothing in the document supports a different date, so I did not correct it. DT-004 is a blocking failure, so this needs manual review.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": true,
+      "review_reason": "Confidence 0.50 < 0.9: rule issue DT-004"
+    },
+    "gross_amount_per_share": {
+      "value": "0.3100000000",
+      "raw_text": "R$ 0,3100000000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 0.9997,
+        "llm": 0.9997,
+        "min_token_p": 0.9985,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,3100000000",
+          "char_span": [
+            735,
+            750
+          ],
+          "bbox": [
+            239.2,
+            297.2,
+            317.5,
+            306.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "MISSING",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": 0.9701,
+        "min_token_p": 0.9701,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": null,
+      "raw_text": null,
+      "status": "MISSING",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": 0.9992,
+        "min_token_p": 0.9992,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": "BRL",
+      "raw_text": "R$ 0,3100000000",
+      "status": "INFERRED",
+      "unit": null,
+      "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,3100000000'",
+      "confidence": {
+        "final": 0.97,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,3100000000",
+          "char_span": [
+            735,
+            750
+          ],
+          "bbox": [
+            239.2,
+            297.2,
+            317.5,
+            306.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "CY-001"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-06-01",
+      "raw_text": "01 de junho de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9352,
+        "llm": 0.9352,
+        "min_token_p": 0.6116,
+        "weakest_token_alternative": "'01' (alt 'B')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Belo Horizonte (MG), 01 de junho de 2026.",
+          "char_span": [
+            949,
+            968
+          ],
+          "bbox": [
+            159.8,
+            438.8,
+            250.1,
+            448.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Aurora Saneamento S.A.",
+        "cnpj": "22.333.444/0001-77",
+        "isin": "BRAURSACNOR4",
+        "ticker": "AURS3",
+        "classe": "ON",
+        "segmento_listagem": "Novo Mercado",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRAURSACNOR4 == BRAURSACNOR4"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "AURS3 == AURS3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "22.333.444/0001-77 == 22.333.444/0001-77"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'AURORA SANEAMENTO S.A.' and 'Aurora Saneamento S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 22.333.444/0001-77 check digits INVALID"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code AURS vs ticker root AURS"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-06-01 ≤ record 2026-07-15"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-07-15 < ex 2026-07-16"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-07-15 (Wed) is 2026-07-16 (Thu); ex_date = 2026-07-16 (Thu)"
+      },
+      {
+        "rule_id": "DT-005",
+        "description": "payment_date present for cash events",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date"
+        ],
+        "details": "payment_date = 2026-07-10"
+      },
+      {
+        "rule_id": "DT-004",
+        "description": "payment_date ≥ ex_date",
+        "result": "FAIL",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date",
+          "ex_date"
+        ],
+        "details": "payment 2026-07-10 < ex 2026-07-16"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-01 (Mon)"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-06-01 vs approval 2026-06-01"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-01 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-07-15 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "ex_date"
+        ],
+        "details": "ex_date 2026-07-16 confirmed by body text"
+      },
+      {
+        "rule_id": "AM-003",
+        "description": "Dividend: no fixed per-share net (holder-dependent IRRF since 2026)",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "net_amount_per_share"
+        ],
+        "details": "No per-share net stated (correct for 2026+ dividends)"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "gross_amount_per_share"
+        ],
+        "details": "gross_amount_per_share = 0.3100000000 within (0, 100]"
+      },
+      {
+        "rule_id": "CY-001",
+        "description": "Currency is BRL",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "currency"
+        ],
+        "details": "currency BRL"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares DIVIDENDO; body classified as DIVIDENDO"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": true,
+    "trigger_reasons": [
+      "LOW_CONFIDENCE:ex_date (0.50)",
+      "LOW_CONFIDENCE:payment_date (0.50)",
+      "RULE_FAIL:DT-004"
+    ],
+    "agent": "copilot",
+    "model": "claude-sonnet-5.5",
+    "tool_calls": [
+      {
+        "tool": "get_page_text",
+        "args": {
+          "page": 1
+        },
+        "result_summary": "[{\"line\": 1, \"text\": \"AURORA SANEAMENTO S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 22.333.444/0001-77 | NIRE 33.300.000.005\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Pagamento de Dividendos Intercalares\", \"ocr_confidence\": null}, {"
+      },
+      {
+        "tool": "check_dates",
+        "args": {
+          "approval_date": "2026-06-01",
+          "record_date": "2026-07-15",
+          "ex_date": "2026-07-16",
+          "payment_date": "2026-07-10"
+        },
+        "result_summary": "[{\"rule_id\": \"DT-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"approval 2026-06-01 ≤ record 2026-07-15\"}, {\"rule_id\": \"DT-002\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"record 2026-07-15 < ex 2026-07-16\"}, {\"rule_id\": \"DT-003\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"detai"
+      }
+    ],
+    "verdicts": [
+      {
+        "field": "ex_date",
+        "verdict": "UNRESOLVED",
+        "value": "2026-07-16",
+        "confidence_after": 0.5,
+        "evidence_quotes": [
+          "Data “ex-dividendos” 16/07/2026",
+          "As ações serão negociadas “ex-dividendos” a partir de 16 de julho de 2026."
+        ],
+        "evidence_verified": true,
+        "note": "The document states ex-date 16/07/2026 in both the body and the table. That is consistent with record date 15/07 and passes DT-002 and DT-003. DT-004 still fails because the payment date is earlier. I can't override a blocking rule."
+      },
+      {
+        "field": "payment_date",
+        "verdict": "UNRESOLVED",
+        "value": "2026-07-10",
+        "confidence_after": 0.5,
+        "evidence_quotes": [
+          "Data de pagamento 10/07/2026"
+        ],
+        "evidence_verified": true,
+        "note": "The document states payment date 10/07/2026, which is before the record date (15/07) and ex-date (16/07). This looks like an error in the source notice. Nothing in the document supports a different date, so I did not correct it. DT-004 is a blocking failure, so this needs manual review."
+      }
+    ],
+    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"DIVIDENDO\", \"evidence_quotes\": [\"aprovou a distribuição de dividendos intercalares à conta de reservas de lucros\", \"Tipo de evento Dividendo intercalar\"], \"note\": \"The body describes interim dividends paid from profit reserves. It cites no JCP legal basis and no 17.5% IRRF.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The classification is confirmed as DIVIDENDO (interim dividend from profit reserves). The extraction matches the document: ex-date 16/07/2026 and payment date 10/07/2026. The source notice itself is inconsistent, because payment precedes the record date and ex-date. DT-004 is blocking and the document has no alternative date, so both fields are UNRESOLVED and need manual review. The CNPJ and ISIN check-digit failures are minor.",
+    "error": null
+  },
+  "routing": {
+    "decision": "HUMAN_REVIEW",
+    "priority": "HIGH",
+    "reasons": [
+      {
+        "code": "DT-004",
+        "field": "payment_date",
+        "priority": "HIGH",
+        "message": "payment_date ≥ ex_date: payment 2026-07-10 < ex 2026-07-16"
+      },
+      {
+        "code": "LOW_CONFIDENCE",
+        "field": "ex_date",
+        "priority": "MEDIUM",
+        "message": "Confidence 0.50 < 0.9: rule issue DT-004"
+      }
+    ],
+    "notes": [
+      "ID-001 CNPJ check digits valid: CNPJ 22.333.444/0001-77 check digits INVALID",
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch)"
+    ],
+    "justification": "Human review required: [HIGH] DT-004(payment_date): payment_date ≥ ex_date: payment 2026-07-10 < ex 2026-07-16 | [MEDIUM] LOW_CONFIDENCE(ex_date): Confidence 0.50 < 0.9: rule issue DT-004 Notes: ID-001 CNPJ check digits valid: CNPJ 22.333.444/0001-77 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRAURSACNOR4 check digit INVALID (expected for the synthetic batch) Investigator summary: The classification is confirmed as DIVIDENDO (interim dividend from profit reserves). The extraction matches the document: ex-date 16/07/2026 and payment date 10/07/2026. The source notice itself is inconsistent, because payment precedes the record date and ex-date. DT-004 is blocking and the document has no alternative date, so both fields are UNRESOLVED and need manual review. The CNPJ and ISIN check-digit failures are minor.",
+    "document_confidence": 0.5
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v1",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 6,
+      "classify_laya": 406,
+      "classify": 4465,
+      "extract": 7285,
+      "validate": 0,
+      "investigate": 13963,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": []
+  }
+}

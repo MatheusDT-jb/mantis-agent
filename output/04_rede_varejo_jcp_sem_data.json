@@ -1,0 +1,1402 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "04_rede_varejo_jcp_sem_data#1",
+  "document": {
+    "file_name": "04_rede_varejo_jcp_sem_data.pdf",
+    "sha256": "37f846a73cb5486b543bb1e580144c8d94eafee4aa7396424637c063a3bfbb83",
+    "mime_type": "application/pdf",
+    "size_bytes": 3117,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1273
+  },
+  "run": {
+    "run_id": "3db099ad87f2",
+    "processed_at": "2026-11-04T06:15:32.018442+00:00",
+    "pipeline_version": "1.0.0",
+    "policy_profile": "case",
+    "models": {
+      "extractor": "llama3.1:8b@ollama",
+      "decision": "convaiinnovations/laya:multilingual",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden records.csv",
+      "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+      "rows": 12
+    }
+  },
+  "classification": {
+    "event_type": "JCP",
+    "event_subtype": "COMPLEMENTAR",
+    "declared_type_in_title": "JCP",
+    "conflict": false,
+    "confidence": 0.9849,
+    "llm_label": "JCP",
+    "llm_probability": 0.9724,
+    "keyword_label": "JCP",
+    "keyword_scores": {
+      "JCP": 24.0
+    },
+    "laya_label": "JCP",
+    "laya_probability": 0.9975,
+    "laya_probabilities": {
+      "JCP": 0.9975,
+      "DIVIDENDO": 0.0003,
+      "BONIFICACAO": 0.0003,
+      "GRUPAMENTO": 0.0003
+    },
+    "alternatives": [
+      {
+        "event_type": "JCP",
+        "p": 0.9816
+      },
+      {
+        "event_type": "DIVIDENDO",
+        "p": 0.0184
+      },
+      {
+        "event_type": "BONIFICACAO",
+        "p": 0.0
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Llama → JCP (p=0.97); keyword classifier → JCP (scores {'JCP': 24}); Laya → JCP (calibrated p=1.00, p(JCP)=1.00, T=2.5); LLM rationale: Lei 9.249/95, TJLP-limited, IRRF 17%; Copilot confirmed JCP (0.98) with verified evidence: The body and the 17.5% IRRF both indicate JCP.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "Juros sobre o Capital Próprio",
+        "char_span": [
+          118,
+          147
+        ],
+        "bbox": [
+          295.1,
+          134.0,
+          449.1,
+          144.2
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Juros sobre o Capital Próprio",
+        "char_span": [
+          283,
+          312
+        ],
+        "bbox": [
+          249.6,
+          170.7,
+          380.6,
+          180.0
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "JCP",
+        "char_span": [
+          314,
+          317
+        ],
+        "bbox": [
+          387.9,
+          170.7,
+          406.1,
+          178.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "junho de 2026, aprovou o pagamento de Juros sobre o Capital Próprio (JCP), com retenção de IRRF de",
+        "char_span": [
+          260,
+          343
+        ],
+        "bbox": [
+          133.6,
+          170.7,
+          532.2,
+          180.1
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "Tipo de evento Juros sobre o Capital Próprio (JCP)",
+        "char_span": [
+          822,
+          872
+        ],
+        "bbox": [
+          62.9,
+          306.7,
+          395.9,
+          316.1
+        ],
+        "match": "AGENT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "JCP (Lei 9.249/95, art. 9º) — IRRF 17.5% on gross (2026+); deductible for the issuer; net per share = gross × (1 − 17.5%)."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "REDE VAREJO BRASIL S.A.",
+      "raw_text": "REDE VAREJO BRASIL S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9992,
+        "min_token_p": 0.9921,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "REDE VAREJO BRASIL S.A.",
+          "char_span": [
+            0,
+            23
+          ],
+          "bbox": [
+            211.5,
+            60.6,
+            383.8,
+            70.2
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "08.777.666/0001-33",
+      "raw_text": "08.777.666/0001-33",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9987,
+        "min_token_p": 0.9874,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 08.777.666/0001-33 | NIRE 35.300.000.004",
+          "char_span": [
+            54,
+            72
+          ],
+          "bbox": [
+            279.4,
+            83.3,
+            354.8,
+            89.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRRVBRACNOR9",
+      "raw_text": "BRRVBRACNOR9",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9981,
+        "min_token_p": 0.9849,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação RVBR3 (ISIN BRRVBRACNOR9)",
+          "char_span": [
+            1121,
+            1133
+          ],
+          "bbox": [
+            300.9,
+            453.7,
+            383.0,
+            461.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "RVBR3",
+      "raw_text": "RVBR3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 1.0,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação RVBR3 (ISIN BRRVBRACNOR9)",
+          "char_span": [
+            1109,
+            1114
+          ],
+          "bbox": [
+            239.2,
+            453.8,
+            271.3,
+            461.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ON",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9998,
+        "min_token_p": 0.9998,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AVISO AOS ACIONISTAS — Juros sobre o Capital Próprio",
+          "char_span": [
+            108,
+            110
+          ],
+          "bbox": [
+            229.3,
+            134.0,
+            244.5,
+            142.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,2050000000",
+          "char_span": [
+            894,
+            896
+          ],
+          "bbox": [
+            163.7,
+            327.7,
+            177.5,
+            335.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor líquido por ação ON R$ 0,1691250000",
+          "char_span": [
+            956,
+            958
+          ],
+          "bbox": [
+            170.9,
+            369.7,
+            184.7,
+            377.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "RCA",
+      "raw_text": "Conselho de Administração",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9996,
+        "llm": 0.9996,
+        "min_token_p": 0.9977,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "A Rede Varejo Brasil S.A. informa que o Conselho de Administração, em reunião realizada em 09 de",
+          "char_span": [
+            188,
+            213
+          ],
+          "bbox": [
+            258.7,
+            155.7,
+            382.3,
+            165.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-06-09",
+      "raw_text": "09 de junho de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9874,
+        "min_token_p": 0.9053,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "São Paulo (SP), 09 de junho de 2026.",
+          "char_span": [
+            1151,
+            1170
+          ],
+          "bbox": [
+            137.6,
+            489.8,
+            227.9,
+            499.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-06-23",
+      "raw_text": "data com 23/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9999,
+        "llm": 0.9999,
+        "min_token_p": 0.9998,
+        "weakest_token_alternative": null,
+        "evidence": 0.95,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Farão jus ao provento os acionistas titulares de ações ao final do dia 23 de junho de 2026 (“data com”),",
+          "char_span": [
+            442,
+            461
+          ],
+          "bbox": [
+            377.9,
+            208.8,
+            470.9,
+            218.1
+          ],
+          "match": "NORMALIZED",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 23/06/2026",
+          "char_span": [
+            998,
+            1008
+          ],
+          "bbox": [
+            238.7,
+            390.7,
+            288.0,
+            398.1
+          ],
+          "match": "NORMALIZED",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-06-24",
+      "raw_text": "24/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.999,
+        "min_token_p": 0.995,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data “ex-JCP” 24/06/2026",
+          "char_span": [
+            1023,
+            1033
+          ],
+          "bbox": [
+            238.7,
+            411.7,
+            288.0,
+            419.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "payment_date": {
+      "value": null,
+      "raw_text": "A definir",
+      "status": "DECLARED_PENDING",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": 0.9997,
+        "min_token_p": 0.9994,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de pagamento A definir (vide aviso complementar)",
+          "char_span": [
+            1052,
+            1061
+          ],
+          "bbox": [
+            238.4,
+            432.7,
+            275.3,
+            440.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [
+        {
+          "author": "copilot",
+          "verdict": "UNRESOLVED",
+          "text": "The notice explicitly says the payment date is still to be defined and will come in a supplementary notice. No value can be extracted, so the DT-005 warning stays open until that notice is published.",
+          "evidence_verified": true
+        }
+      ],
+      "required": true,
+      "needs_review": true,
+      "review_reason": "Notice states the value will be defined later"
+    },
+    "gross_amount_per_share": {
+      "value": "0.2050000000",
+      "raw_text": "R$ 0,2050000000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9998,
+        "min_token_p": 0.999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,2050000000",
+          "char_span": [
+            897,
+            912
+          ],
+          "bbox": [
+            239.2,
+            327.2,
+            317.5,
+            336.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": "0.1691250000",
+      "raw_text": "R$ 0,1691250000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 0.9684,
+        "llm": 0.9184,
+        "min_token_p": 0.6734,
+        "weakest_token_alternative": "'169' (alt '205')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor líquido por ação ON R$ 0,1691250000",
+          "char_span": [
+            959,
+            974
+          ],
+          "bbox": [
+            239.2,
+            369.2,
+            317.5,
+            378.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-004"
+      ],
+      "annotations": [
+        {
+          "author": "pipeline",
+          "verdict": "NOTE",
+          "text": "Re-asked in a focused single-field pass (first answer was an uncertain null or unparseable)",
+          "evidence_verified": null
+        }
+      ],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": "0.175",
+      "raw_text": "17,5%",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9993,
+        "min_token_p": 0.9975,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "17,5% sobre o valor bruto.",
+          "char_span": [
+            344,
+            349
+          ],
+          "bbox": [
+            63.8,
+            185.7,
+            90.4,
+            194.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "IRRF na fonte 17,5%",
+          "char_span": [
+            927,
+            932
+          ],
+          "bbox": [
+            239.5,
+            348.7,
+            266.2,
+            357.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-001",
+        "AM-002"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": "BRL",
+      "raw_text": "R$ 0,2050000000",
+      "status": "INFERRED",
+      "unit": null,
+      "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,2050000000'",
+      "confidence": {
+        "final": 0.97,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ON R$ 0,2050000000",
+          "char_span": [
+            897,
+            912
+          ],
+          "bbox": [
+            239.2,
+            327.2,
+            317.5,
+            336.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "CY-001"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-06-09",
+      "raw_text": "São Paulo (SP), 09 de junho de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "São Paulo (SP), 09 de junho de 2026.",
+          "char_span": [
+            1135,
+            1170
+          ],
+          "bbox": [
+            63.1,
+            489.7,
+            227.9,
+            499.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Rede Varejo Brasil S.A.",
+        "cnpj": "08.777.666/0001-33",
+        "isin": "BRRVBRACNOR9",
+        "ticker": "RVBR3",
+        "classe": "ON",
+        "segmento_listagem": "Novo Mercado",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRRVBRACNOR9 == BRRVBRACNOR9"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "RVBR3 == RVBR3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "08.777.666/0001-33 == 08.777.666/0001-33"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'REDE VAREJO BRASIL S.A.' and 'Rede Varejo Brasil S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 08.777.666/0001-33 check digits INVALID"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code RVBR vs ticker root RVBR"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-06-09 ≤ record 2026-06-23"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-06-23 < ex 2026-06-24"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-06-23 (Tue) is 2026-06-24 (Wed); ex_date = 2026-06-24 (Wed)"
+      },
+      {
+        "rule_id": "DT-005",
+        "description": "payment_date present for cash events",
+        "result": "WARN",
+        "severity": "MAJOR",
+        "fields": [
+          "payment_date"
+        ],
+        "details": "Payment date explicitly pending in the notice: 'Data de pagamento A definir (vide aviso complementar)'"
+      },
+      {
+        "rule_id": "DT-004",
+        "description": "payment_date ≥ ex_date",
+        "result": "SKIPPED",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date",
+          "ex_date"
+        ],
+        "details": "Missing input: ex_date"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-09 (Tue)"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-06-09 vs approval 2026-06-09"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-06-09 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-06-23 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "ex_date"
+        ],
+        "details": "ex_date 2026-06-24 confirmed by body text"
+      },
+      {
+        "rule_id": "AM-001",
+        "description": "JCP: net = gross × (1 − IRRF rate)",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "gross_amount_per_share",
+          "net_amount_per_share",
+          "withholding_tax_rate"
+        ],
+        "details": "0.2050000000 × (1 − 0.175) = 0.1691250000 == net 0.1691250000"
+      },
+      {
+        "rule_id": "AM-002",
+        "description": "JCP: IRRF rate is 17.5% (2026+ legislation)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "withholding_tax_rate"
+        ],
+        "details": "rate 0.175 vs expected 0.175"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "gross_amount_per_share"
+        ],
+        "details": "gross_amount_per_share = 0.2050000000 within (0, 100]"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "net_amount_per_share"
+        ],
+        "details": "net_amount_per_share = 0.1691250000 within (0, 100]"
+      },
+      {
+        "rule_id": "CY-001",
+        "description": "Currency is BRL",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "currency"
+        ],
+        "details": "currency BRL"
+      },
+      {
+        "rule_id": "CL-001",
+        "description": "JCP has a JCP legal/tax marker in the text",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "JCP marker found in text"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares JCP; body classified as JCP"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": true,
+    "trigger_reasons": [
+      "RULE_WARN:DT-005"
+    ],
+    "agent": "copilot",
+    "model": "claude-sonnet-5.5",
+    "tool_calls": [
+      {
+        "tool": "get_page_text",
+        "args": {
+          "page": 1
+        },
+        "result_summary": "[{\"line\": 1, \"text\": \"REDE VAREJO BRASIL S.A.\", \"ocr_confidence\": null}, {\"line\": 2, \"text\": \"Companhia Aberta | CNPJ/ME nº 08.777.666/0001-33 | NIRE 35.300.000.004\", \"ocr_confidence\": null}, {\"line\": 3, \"text\": \"AVISO AOS ACIONISTAS — Juros sobre o Capital Próprio\", \"ocr_confidence\": null}, {\"line\""
+      },
+      {
+        "tool": "check_amounts",
+        "args": {
+          "gross_amount_per_share": "0.2050000000",
+          "net_amount_per_share": "0.1691250000",
+          "withholding_tax_rate": "0.175"
+        },
+        "result_summary": "[{\"rule_id\": \"AM-001\", \"result\": \"PASS\", \"severity\": \"BLOCKING\", \"details\": \"0.2050000000 × (1 − 0.175) = 0.1691250000 == net 0.1691250000\"}, {\"rule_id\": \"AM-002\", \"result\": \"PASS\", \"severity\": \"MAJOR\", \"details\": \"rate 0.175 vs expected 0.175\"}, {\"rule_id\": \"AM-004\", \"result\": \"PASS\", \"severity\": \""
+      }
+    ],
+    "verdicts": [
+      {
+        "field": "payment_date",
+        "verdict": "UNRESOLVED",
+        "value": null,
+        "confidence_after": 0.97,
+        "evidence_quotes": [
+          "Data de pagamento A definir (vide aviso complementar)"
+        ],
+        "evidence_verified": true,
+        "note": "The notice explicitly says the payment date is still to be defined and will come in a supplementary notice. No value can be extracted, so the DT-005 warning stays open until that notice is published."
+      }
+    ],
+    "classification_verdict": "{\"confidence\": 0.98, \"event_type\": \"JCP\", \"evidence_quotes\": [\"aprovou o pagamento de Juros sobre o Capital Próprio (JCP), com retenção de IRRF de\", \"Tipo de evento Juros sobre o Capital Próprio (JCP)\"], \"note\": \"The body and the 17.5% IRRF both indicate JCP.\", \"verdict\": \"CONFIRMED\"}",
+    "summary": "The event is JCP, confirmed by the body text and the 17.5% IRRF. The amounts are consistent: gross R$ 0,2050000000 × (1 − 0.175) = net R$ 0,1691250000. The payment date is declared pending in the notice (DT-005), so it stays null and UNRESOLVED. The ID-001 and ID-002 check-digit failures are minor and expected for the synthetic batch.",
+    "error": null
+  },
+  "routing": {
+    "decision": "HUMAN_REVIEW",
+    "priority": "MEDIUM",
+    "reasons": [
+      {
+        "code": "DT-005",
+        "field": "payment_date",
+        "priority": "MEDIUM",
+        "message": "payment_date present for cash events: Payment date explicitly pending in the notice: 'Data de pagamento A definir (vide aviso complementar)'"
+      }
+    ],
+    "notes": [
+      "ID-001 CNPJ check digits valid: CNPJ 08.777.666/0001-33 check digits INVALID",
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch)"
+    ],
+    "justification": "Human review required: [MEDIUM] DT-005(payment_date): payment_date present for cash events: Payment date explicitly pending in the notice: 'Data de pagamento A definir (vide aviso complementar)' Notes: ID-001 CNPJ check digits valid: CNPJ 08.777.666/0001-33 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRRVBRACNOR9 check digit INVALID (expected for the synthetic batch) Investigator summary: The event is JCP, confirmed by the body text and the 17.5% IRRF. The amounts are consistent: gross R$ 0,2050000000 × (1 − 0.175) = net R$ 0,1691250000. The payment date is declared pending in the notice (DT-005), so it stays null and UNRESOLVED. The ID-001 and ID-002 check-digit failures are minor and expected for the synthetic batch.",
+    "document_confidence": 0.0
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v1",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 6,
+      "classify_laya": 469,
+      "classify": 4413,
+      "extract": 10379,
+      "validate": 1,
+      "investigate": 8159,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": []
+  }
+}

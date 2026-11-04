@@ -1,0 +1,122 @@
+{
+  "run_id": "3db099ad87f2",
+  "created_at": "2026-11-04T06:17:16.636188+00:00",
+  "pipeline_version": "1.0.0",
+  "policy_profile": "case",
+  "extractor_model": "llama3.1:8b",
+  "investigator": "copilot",
+  "golden_records": {
+    "source": "golden records.csv",
+    "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+    "rows": 12
+  },
+  "supported_extensions": [
+    ".bmp",
+    ".csv",
+    ".doc",
+    ".docx",
+    ".eml",
+    ".htm",
+    ".html",
+    ".jpeg",
+    ".jpg",
+    ".json",
+    ".markdown",
+    ".md",
+    ".msg",
+    ".odp",
+    ".ods",
+    ".odt",
+    ".pdf",
+    ".png",
+    ".ppt",
+    ".pptx",
+    ".rtf",
+    ".tif",
+    ".tiff",
+    ".tsv",
+    ".txt",
+    ".webp",
+    ".xls",
+    ".xlsm",
+    ".xlsx",
+    ".xml",
+    ".zip"
+  ],
+  "inputs": [
+    {
+      "file": "01_energetica_vale_tiete_dividendo.pdf",
+      "sha256": "e49afdf81d2a1e4a74985e78fa0ea3639633cfa19f5dba633a2b545d115153cb"
+    },
+    {
+      "file": "02_banco_meridional_jcp.pdf",
+      "sha256": "64e0787afd32c0d99e5407a5fbc6f5048245ba70826563d0b14205074b970668"
+    },
+    {
+      "file": "03_siderurgica_paranaense_proventos.pdf",
+      "sha256": "a21a294ac3ededbb6fdef195be0edb0572069544e0b73f6fc1918fa77d6b0e85"
+    },
+    {
+      "file": "04_rede_varejo_jcp_sem_data.pdf",
+      "sha256": "37f846a73cb5486b543bb1e580144c8d94eafee4aa7396424637c063a3bfbb83"
+    },
+    {
+      "file": "05_aurora_saneamento_dividendo_datas.pdf",
+      "sha256": "925b6eb09fbcaecf81d3c1d125e041edd1460fed23d6a67bf10f8a6b170e9567"
+    },
+    {
+      "file": "06_petroquimica_litoral_grupamento.pdf",
+      "sha256": "147d83f038f6ca94495a5d5248f36a6feedee7ae9a5cebc011d40e1f14d68068"
+    },
+    {
+      "file": "07_telecom_norte_jcp_SCAN.pdf",
+      "sha256": "cf4af08dd23f507ae72b852d86827bbee6c3fe2d0e31f96e70bc74ea4238c45f"
+    },
+    {
+      "file": "08_construtora_horizonte_bonificacao.pdf",
+      "sha256": "a509637f4b258454309e1d21e81beca56701a78624b8a6a6f9a6b0ec9389b0e5"
+    }
+  ],
+  "outputs": [
+    {
+      "file": "01_energetica_vale_tiete_dividendo.json",
+      "sha256": "d9ffcd09ba4c2df9faa9339aae37777fcc0f6c1f7b3c32d3672004ee73a48169"
+    },
+    {
+      "file": "02_banco_meridional_jcp.json",
+      "sha256": "5608ad725cd8db639e4039394ee425551ead9ec6b3b4e5eef2ad72b431d36422"
+    },
+    {
+      "file": "03_siderurgica_paranaense_proventos.json",
+      "sha256": "1d7d366bb8c664727a32b4496a4cde8a002486990e12ddf81e9ef8327e07a782"
+    },
+    {
+      "file": "04_rede_varejo_jcp_sem_data.json",
+      "sha256": "f17048757e12f9b2e7c9f55d49612960db539b5b042eab5bb6da29e41f428c86"
+    },
+    {
+      "file": "05_aurora_saneamento_dividendo_datas.json",
+      "sha256": "e79a400cf965be6a9538bf11ff7429fd6c6ef9fec738634e7f11589213a20102"
+    },
+    {
+      "file": "06_petroquimica_litoral_grupamento.json",
+      "sha256": "5125c57ed1c1c7547d865dbc7f766d32a39b00e127360c18155a12f66b4857b6"
+    },
+    {
+      "file": "07_telecom_norte_jcp_SCAN.json",
+      "sha256": "031241db5e13b8b368241788c0d82613bc36541ff8a0c75e129fa09716d4f633"
+    },
+    {
+      "file": "08_construtora_horizonte_bonificacao.json",
+      "sha256": "2cee93b24e26caab3e2c0f49bf5b114d8ab2f5b16258860f1438fff3269f1b9f"
+    },
+    {
+      "file": "exceptions_report.md",
+      "sha256": "dd361f098d7f37149449b5d860f43ee47b03234b896d09068351736add6db6b6"
+    },
+    {
+      "file": "exceptions_report.csv",
+      "sha256": "45c018e162b61f57332011d4017fe0f2eed6b3d50a8d73bb8724eaff3abe45a0"
+    }
+  ]
+}

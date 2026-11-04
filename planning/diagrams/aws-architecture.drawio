@@ -1,0 +1,180 @@
+<mxfile host="65bd71144e">
+    <diagram id="AWSarchitecture" name="AWS architecture">
+        <mxGraphModel dx="1093" dy="946" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0" adaptiveColors="auto">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="vpce" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ede7f6;strokeColor=#8C4FFF;fontSize=13;verticalAlign=top;spacingTop=10;" value="VPC endpoints&lt;br&gt;(PrivateLink)&lt;br&gt;&lt;br&gt;&lt;small&gt;bedrock-runtime&lt;br&gt;sqs&lt;br&gt;s3 (gateway)&lt;br&gt;secretsmanager&lt;br&gt;kms&lt;br&gt;logs · xray&lt;br&gt;ecr.api · ecr.dkr&lt;br&gt;sts&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="655" width="105" x="915" y="375" as="geometry"/>
+                </mxCell>
+                <mxCell id="title" parent="1" style="text;html=1;fontSize=22;fontStyle=1;align=left;" value="AWS architecture — Amazon Bedrock as the only AI provider (no internet egress)" vertex="1">
+                    <mxGeometry height="40" width="1200" as="geometry"/>
+                </mxCell>
+                <mxCell id="cloud" parent="1" style="swimlane;startSize=26;html=1;fillColor=none;strokeColor=#232F3E;fontSize=14;fontStyle=1;dashed=0;rounded=0;" value="AWS Cloud" vertex="1">
+                    <mxGeometry height="1030" width="1460" x="110" y="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="region" parent="1" style="swimlane;startSize=26;html=1;fillColor=none;strokeColor=#00A4A6;fontSize=14;fontStyle=1;dashed=1;rounded=0;" value="Region sa-east-1 (São Paulo)" vertex="1">
+                    <mxGeometry height="970" width="1420" x="130" y="100" as="geometry"/>
+                </mxCell>
+                <mxCell id="x14" edge="1" parent="region" source="wk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;" target="brl" value="classify / extract&lt;br&gt;(Laya in-process)">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="770" y="400"/>
+                            <mxPoint x="770" y="520"/>
+                            <mxPoint x="930" y="520"/>
+                            <mxPoint x="930" y="400"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="vpc" parent="1" style="swimlane;startSize=26;html=1;fillColor=#f4f0fb;strokeColor=#8C4FFF;fontSize=14;fontStyle=1;dashed=0;rounded=0;" value="VPC — private subnets only · no IGW / NAT" vertex="1">
+                    <mxGeometry height="710" width="870" x="170" y="340" as="geometry"/>
+                </mxCell>
+                <mxCell id="app" parent="1" style="swimlane;startSize=26;html=1;fillColor=#fdf3e7;strokeColor=#ED7100;fontSize=14;fontStyle=1;dashed=0;rounded=0;" value="Private subnets — app (ECS Fargate, 3 AZ)" vertex="1">
+                    <mxGeometry height="430" width="570" x="320" y="375" as="geometry"/>
+                </mxCell>
+                <mxCell id="data" parent="1" style="swimlane;startSize=26;html=1;fillColor=#f8eefa;strokeColor=#C925D1;fontSize=14;fontStyle=1;dashed=0;rounded=0;" value="Private subnets — data" vertex="1">
+                    <mxGeometry height="200" width="570" x="320" y="830" as="geometry"/>
+                </mxCell>
+                <mxCell id="users" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;fontSize=13;" value="Operators&lt;br&gt;&lt;small&gt;(corporate network)&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="70" width="40" x="30" y="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="waf" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.waf;" value="AWS WAF" vertex="1">
+                    <mxGeometry height="60" width="60" x="200" y="150" as="geometry"/>
+                </mxCell>
+                <mxCell id="cf" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudfront;" value="CloudFront&lt;br&gt;&lt;small&gt;VPC origin&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="360" y="150" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3web" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" value="S3 — SPA&lt;br&gt;&lt;small&gt;React build (OAC)&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="520" y="150" as="geometry"/>
+                </mxCell>
+                <mxCell id="cog" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;" value="Cognito&lt;br&gt;&lt;small&gt;federated to corp IdP&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="680" y="150" as="geometry"/>
+                </mxCell>
+                <mxCell id="alb" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elastic_load_balancing;" value="Internal ALB&lt;br&gt;&lt;small&gt;WebSockets&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="200" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="be" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;" value="Backend API&lt;br&gt;&lt;small&gt;.NET 10 · SignalR&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="360" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="sqsj" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;" value="SQS runs-jobs&lt;br&gt;&lt;small&gt;+ DLQ (via endpoint)&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="570" y="410" as="geometry"/>
+                </mxCell>
+                <mxCell id="sqse" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;" value="SQS runs-events&lt;br&gt;&lt;small&gt;+ DLQ (via endpoint)&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="570" y="560" as="geometry"/>
+                </mxCell>
+                <mxCell id="wk" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;" value="AI Worker&lt;br&gt;&lt;small&gt;Python · LangGraph&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="780" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="cache" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" value="ElastiCache Valkey&lt;br&gt;&lt;small&gt;SignalR backplane&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="520" y="700" as="geometry"/>
+                </mxCell>
+                <mxCell id="aurora" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aurora;" value="Aurora PostgreSQL&lt;br&gt;&lt;small&gt;Serverless v2 · EF Core&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="360" y="900" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3d" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" value="S3 documents + artifacts&lt;br&gt;&lt;small&gt;SSE-KMS · Object Lock&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="1110" y="330" as="geometry"/>
+                </mxCell>
+                <mxCell id="brl" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Bedrock — Llama&lt;br&gt;&lt;small&gt;Custom Model Import&lt;br&gt;return_logprobs&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="1110" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="bri" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Bedrock — investigator&lt;br&gt;&lt;small&gt;Converse tool use&lt;br&gt;+ vision re-read&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="1110" y="640" as="geometry"/>
+                </mxCell>
+                <mxCell id="brg" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Bedrock Guardrails&lt;br&gt;&lt;small&gt;+ invocation logging&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="1300" y="640" as="geometry"/>
+                </mxCell>
+                <mxCell id="sm" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.secrets_manager;" value="Secrets Manager" vertex="1">
+                    <mxGeometry height="60" width="60" x="1300" y="330" as="geometry"/>
+                </mxCell>
+                <mxCell id="kms" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.key_management_service;" value="KMS CMKs" vertex="1">
+                    <mxGeometry height="60" width="60" x="1450" y="330" as="geometry"/>
+                </mxCell>
+                <mxCell id="ecr" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ecr;" value="ECR" vertex="1">
+                    <mxGeometry height="60" width="60" x="1300" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="cw" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch_2;" value="CloudWatch + X-Ray&lt;br&gt;&lt;small&gt;ADOT / OTel&lt;/small&gt;" vertex="1">
+                    <mxGeometry height="60" width="60" x="1110" y="830" as="geometry"/>
+                </mxCell>
+                <mxCell id="ct" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudtrail;" value="CloudTrail" vertex="1">
+                    <mxGeometry height="60" width="60" x="1300" y="830" as="geometry"/>
+                </mxCell>
+                <mxCell id="x1" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0.25;entryY=1;" target="cf" value="HTTPS">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="375" y="315"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x2" edge="1" parent="1" source="waf" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;dashed=1;endArrow=none;" target="cf" value="protects">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x3" edge="1" parent="1" source="cf" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;" target="s3web" value="static">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x4" edge="1" parent="1" source="users" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=0;entryX=0.5;entryY=0;" target="cog" value="OIDC sign-in">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="50" y="135"/>
+                            <mxPoint x="710" y="135"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x5" edge="1" parent="1" source="cf" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" target="alb" value="/api · /hubs">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="405" y="420"/>
+                            <mxPoint x="230" y="420"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x6" edge="1" parent="1" source="alb" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;" target="be" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x7" edge="1" parent="1" source="be" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="aurora" value="SQL">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x8" edge="1" parent="1" source="be" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;entryX=0;entryY=0.5;" target="cache" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="405" y="730"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x9" edge="1" parent="1" source="be" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.25;entryX=0;entryY=0.5;" target="sqsj" value="enqueue">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x10" edge="1" parent="1" source="sqsj" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.25;" target="wk" value="poll">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x11" edge="1" parent="1" source="wk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=0;exitY=0.75;entryX=1;entryY=0.5;" target="sqse" value="events">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x12" edge="1" parent="1" source="sqse" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=1;entryY=0.75;" target="be" value="consume">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="x13" edge="1" parent="1" source="wk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.2;entryX=0;entryY=0.5;" target="s3d" value="read / write">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="870" y="482"/>
+                            <mxPoint x="870" y="360"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x15" edge="1" parent="1" source="wk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;exitX=1;exitY=0.8;entryX=0;entryY=0.5;" target="bri" value="investigate / chat">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="870" y="518"/>
+                            <mxPoint x="870" y="670"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="x16" edge="1" parent="1" source="bri" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=13;strokeColor=#4D5B7C;labelBackgroundColor=#ffffff;dashed=1;endArrow=none;" target="brg" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="legend" parent="1" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=left;spacingLeft=6;" value="All traffic from Fargate tasks to AWS services goes through VPC endpoints. No GitHub / OpenAI / third-party calls. Same code as local; only adapters change (BedrockExtractor, BedrockInvestigator, S3BlobStore, SqsJobSource, SqsEventSink)." vertex="1">
+                    <mxGeometry height="50" width="1460" x="110" y="1110" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

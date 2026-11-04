@@ -1,0 +1,117 @@
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Group, Panel, Separator } from 'react-resizable-panels'
+import { api, ApiError } from './api'
+import { useUi } from './store'
+import { useRunHub } from './hooks'
+import DocumentsPanel from './components/DocumentsPanel'
+import GoldenPanel from './components/GoldenPanel'
+import CopilotPanel from './components/CopilotPanel'
+import CompletionModal from './components/CompletionModal'
+import ReviewDrawer from './components/ReviewDrawer'
+import RecordModal from './components/RecordModal'
+import { StatusIcon } from './components/common'
+
+export default function App() {
+  const theme = useUi((s) => s.theme)
+  const toggleTheme = useUi((s) => s.toggleTheme)
+  const currentRunId = useUi((s) => s.currentRunId)
+  const setCompletionRunId = useUi((s) => s.setCompletionRunId)
+  const qc = useQueryClient()
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: 15000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId })
+  const setCurrentRunId = useUi((s) => s.setCurrentRunId)
+
+  // A run remembered by the browser may not exist anymore (e.g. the "no data" environment is wiped at every start).
+  useEffect(() => {
+    if (run.error instanceof ApiError && run.error.status === 404) setCurrentRunId(undefined)
+  }, [run.error, setCurrentRunId])
+
+  useRunHub(currentRunId, {
+    onEvent: () => qc.invalidateQueries({ queryKey: ['run', currentRunId] }),
+    onCompleted: () => {
+      qc.invalidateQueries({ queryKey: ['run', currentRunId] })
+      qc.invalidateQueries({ queryKey: ['chat', currentRunId] })
+      qc.invalidateQueries({ queryKey: ['reviews', currentRunId] })
+      setCompletionRunId(currentRunId)
+    },
+  })
+
+  const w = status.data?.worker
+  return (
+    <div className="app">
+      <header className="titlebar">
+        <div className="brand">
+          <div className="logo">CA</div>
+          Corporate Actions Agent
+          <span className="small" style={{ opacity: 0.7, fontWeight: 400 }}>· Asset Servicing</span>
+        </div>
+        {run.data && (
+          <div className="run-pill" title="Current run">
+            <StatusIcon status={runStatusToStep(run.data.status)} /> Run {run.data.shortId} · {run.data.status}
+          </div>
+        )}
+        <div className="spacer" />
+        <button className="icon-btn" title="Toggle theme" onClick={toggleTheme}>
+          <i className={`codicon codicon-${theme === 'light' ? 'color-mode' : 'lightbulb'}`} />
+        </button>
+        <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title="API reference (Scalar)">
+          <i className="codicon codicon-plug" />
+        </a>
+        {me.data?.authenticated ? (
+          <div className="user">
+            {me.data.avatarUrl && <img src={me.data.avatarUrl} alt="" />}
+            {me.data.login}
+          </div>
+        ) : (
+          <div className="user small" style={{ opacity: 0.8 }}><i className="codicon codicon-account" /> not signed in</div>
+        )}
+      </header>
+
+      <Group orientation="horizontal" className="workspace">
+        <Panel defaultSize="27%" minSize="18%">
+          <DocumentsPanel run={run.data} />
+        </Panel>
+        <Separator className="separator" />
+        <Panel defaultSize="30%" minSize="18%">
+          <GoldenPanel />
+        </Panel>
+        <Separator className="separator" />
+        <Panel defaultSize="43%" minSize="26%">
+          <CopilotPanel me={me.data} run={run.data} />
+        </Panel>
+      </Group>
+
+      <footer className="statusbar">
+        <span className="item"><i className="codicon codicon-server-environment" /> {status.data?.mode ?? '…'} mode{status.data?.mode === 'Dev' && status.data?.data ? ` · ${status.data.data === 'Clean' ? 'no data' : 'initial data'}` : ''}</span>
+        <span className="item"><i className="codicon codicon-database" /> {status.data?.db ?? '…'}</span>
+        <span className="item"><i className="codicon codicon-archive" /> {status.data?.blob ?? '…'}</span>
+        <span className="item" title={w?.ollama}>
+          <i className={`codicon codicon-${w?.status === 'ok' ? 'check' : 'warning'}`} /> AI worker {w ? w.status : 'offline'}
+        </span>
+        <span className="item"><i className="codicon codicon-hubot" /> {w?.model ?? '—'}</span>
+        <span className="spacer" />
+        <span className="item">
+          <i className="codicon codicon-copilot" /> Copilot {me.data?.copilot?.ok ? 'ready' : me.data?.authenticated ? 'unavailable' : 'signed out'}
+        </span>
+      </footer>
+
+      <CompletionModal />
+      <ReviewDrawer />
+      <RecordModal />
+    </div>
+  )
+}
+
+function runStatusToStep(s: string) {
+  if (s === 'completed') return 'success'
+  if (s === 'failed' || s === 'cancelled') return 'failed'
+  if (s === 'running' || s === 'finalizing' || s === 'queued') return 'running'
+  return 'queued'
+}

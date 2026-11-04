@@ -1,0 +1,209 @@
+namespace Cae.Data;
+
+public static class RunStatus
+{
+    public const string Queued = "queued";
+    public const string Running = "running";
+    public const string Finalizing = "finalizing";
+    public const string Completed = "completed";
+    public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
+}
+
+public static class ReviewStatus
+{
+    public const string Open = "open";
+    public const string Resolved = "resolved";
+}
+
+public class User
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string GitHubLogin { get; set; } = "";
+    public long GitHubId { get; set; }
+    public string? Name { get; set; }
+    public string? AvatarUrl { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime LastLoginAt { get; set; } = DateTime.UtcNow;
+    public List<Credential> Credentials { get; set; } = [];
+}
+
+public class Credential
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+    public string Kind { get; set; } = "DEVICE"; // DEVICE | PAT
+    public string TokenEncrypted { get; set; } = "";
+    public string? Scopes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? RevokedAt { get; set; }
+}
+
+public class GoldenSet
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public int Version { get; set; } = 1;
+    public string Sha256 { get; set; } = "";
+    public string CsvContent { get; set; } = "";
+    public bool IsDefault { get; set; }
+    public bool IsActive { get; set; }
+    public string? UploadedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public List<GoldenRecord> Records { get; set; } = [];
+}
+
+public class GoldenRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid GoldenSetId { get; set; }
+    public string Emissor { get; set; } = "";
+    public string Cnpj { get; set; } = "";
+    public string Isin { get; set; } = "";
+    public string Ticker { get; set; } = "";
+    public string Classe { get; set; } = "";
+    public string? SegmentoListagem { get; set; }
+    public string Status { get; set; } = "";
+}
+
+public class Document
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string FileName { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public string BlobKey { get; set; } = "";
+    public string? UploadedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public bool Deleted { get; set; }
+}
+
+public class Run
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string ShortId { get; set; } = "";
+    public string Status { get; set; } = RunStatus.Queued;
+    public string PolicyProfile { get; set; } = "case";
+    public bool UseCopilot { get; set; }
+    public Guid GoldenSetId { get; set; }
+    public GoldenSet? GoldenSet { get; set; }
+    public string? StartedBy { get; set; }
+    public string? Message { get; set; }
+    public string? SummaryJson { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? StartedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public List<RunDocument> Documents { get; set; } = [];
+    public List<RunStep> Steps { get; set; } = [];
+    public List<Record> Records { get; set; } = [];
+    public List<Artifact> Artifacts { get; set; } = [];
+}
+
+public class RunDocument
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public Guid DocumentId { get; set; }
+    public Document? Document { get; set; }
+    public string FileName { get; set; } = "";
+    public string Status { get; set; } = "queued";
+    public string? Decision { get; set; }
+}
+
+public class RunStep
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public string DocumentName { get; set; } = "";
+    public string Stage { get; set; } = "";
+    public int Order { get; set; }
+    public string Status { get; set; } = "queued";
+    public string? Message { get; set; }
+    public int? DurationMs { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public string Log { get; set; } = "";
+}
+
+public class Record
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public string RecordId { get; set; } = "";
+    public string DocumentName { get; set; } = "";
+    public string? EventType { get; set; }
+    public string Decision { get; set; } = "";
+    public string? Priority { get; set; }
+    public double DocumentConfidence { get; set; }
+    public string ReviewState { get; set; } = "none"; // none | pending | approved_by_human | rejected_by_human
+    public string PayloadJson { get; set; } = "{}";
+    public int Version { get; set; } = 1;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ReviewTask
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public Guid RecordRowId { get; set; }
+    public string RecordId { get; set; } = "";
+    public string DocumentName { get; set; } = "";
+    public string Priority { get; set; } = "MEDIUM";
+    public string ReasonsJson { get; set; } = "[]";
+    public string Status { get; set; } = ReviewStatus.Open;
+    public string? Resolution { get; set; }
+    public string? ResolvedBy { get; set; }
+    public string? Justification { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ResolvedAt { get; set; }
+    public List<Correction> Corrections { get; set; } = [];
+}
+
+public class Correction
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReviewTaskId { get; set; }
+    public string Field { get; set; } = "";
+    public string? OldValue { get; set; }
+    public string? NewValue { get; set; }
+    public string Justification { get; set; } = "";
+    public string By { get; set; } = "";
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class ChatMessage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public string Role { get; set; } = "user"; // user | assistant | system
+    public string Content { get; set; } = "";
+    public string? MetaJson { get; set; }
+    public string? Author { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class Artifact
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "record"; // record | exceptions | manifest | other
+    public string BlobKey { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public int Version { get; set; } = 1;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class AuditEvent
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public string Actor { get; set; } = "system";
+    public string Action { get; set; } = "";
+    public string? EntityType { get; set; }
+    public string? EntityId { get; set; }
+    public string? DataJson { get; set; }
+}

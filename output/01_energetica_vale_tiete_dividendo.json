@@ -1,0 +1,1217 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "01_energetica_vale_tiete_dividendo#1",
+  "document": {
+    "file_name": "01_energetica_vale_tiete_dividendo.pdf",
+    "sha256": "e49afdf81d2a1e4a74985e78fa0ea3639633cfa19f5dba633a2b545d115153cb",
+    "mime_type": "application/pdf",
+    "size_bytes": 3268,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1379
+  },
+  "run": {
+    "run_id": "3db099ad87f2",
+    "processed_at": "2026-11-04T06:14:20.038802+00:00",
+    "pipeline_version": "1.0.0",
+    "policy_profile": "case",
+    "models": {
+      "extractor": "llama3.1:8b@ollama",
+      "decision": "convaiinnovations/laya:multilingual",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden records.csv",
+      "sha256": "6ce677a6849febc4d3ccc02b4430e14ad50c415639017f159abb6219e6584f33",
+      "rows": 12
+    }
+  },
+  "classification": {
+    "event_type": "DIVIDENDO",
+    "event_subtype": null,
+    "declared_type_in_title": "DIVIDENDO",
+    "conflict": false,
+    "confidence": 0.9745,
+    "llm_label": "DIVIDENDO",
+    "llm_probability": 0.9994,
+    "keyword_label": "DIVIDENDO",
+    "keyword_scores": {
+      "DIVIDENDO": 3.5
+    },
+    "laya_label": "DIVIDENDO",
+    "laya_probability": 0.9503,
+    "laya_probabilities": {
+      "DIVIDENDO": 0.9503,
+      "RENDIMENTO": 0.0239,
+      "NAO_EVENTO": 0.0239,
+      "JCP": 0.0002
+    },
+    "alternatives": [
+      {
+        "event_type": "DIVIDENDO",
+        "p": 0.9998
+      },
+      {
+        "event_type": "OUTRO",
+        "p": 0.0001
+      },
+      {
+        "event_type": "JCP",
+        "p": 0.0001
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Llama → DIVIDENDO (p=1.00); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 3.5}); Laya → DIVIDENDO (calibrated p=0.95, p(DIVIDENDO)=0.95, T=2.5); LLM rationale: distribution of profits/reserves as dividends (incl. intercalares/intermediários)",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "Dividendos",
+        "char_span": [
+          137,
+          147
+        ],
+        "bbox": [
+          382.5,
+          134.1,
+          440.4,
+          142.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "dividendos",
+        "char_span": [
+          415,
+          425
+        ],
+        "bbox": [
+          366.1,
+          185.9,
+          413.2,
+          193.1
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "Since 2026 (Lei 15.270/2025) dividends are subject to 10% IRRF only on the portion above R$ 50,000/month per beneficiary from the same payer: net per share is holder-dependent."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "ENERGÉTICA VALE DO TIETÊ S.A.",
+      "raw_text": "ENERGÉTICA VALE DO TIETÊ S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9866,
+        "min_token_p": 0.8339,
+        "weakest_token_alternative": "'ENER' (alt 'EN')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "ENERGÉTICA VALE DO TIETÊ S.A.",
+          "char_span": [
+            0,
+            29
+          ],
+          "bbox": [
+            190.6,
+            58.3,
+            404.7,
+            70.2
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "12.345.678/0001-90",
+      "raw_text": "12.345.678/0001-90",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9994,
+        "min_token_p": 0.9945,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 12.345.678/0001-90 | NIRE 35.300.000.001",
+          "char_span": [
+            60,
+            78
+          ],
+          "bbox": [
+            280.0,
+            83.3,
+            354.8,
+            89.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRTIETACNOR3",
+      "raw_text": "BRTIETACNOR3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9976,
+        "min_token_p": 0.9816,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação TIET3 (ISIN BRTIETACNOR3)",
+          "char_span": [
+            1228,
+            1240
+          ],
+          "bbox": [
+            294.7,
+            477.7,
+            370.8,
+            485.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "TIET3",
+      "raw_text": "TIET3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 1.0,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação TIET3 (ISIN BRTIETACNOR3)",
+          "char_span": [
+            1216,
+            1221
+          ],
+          "bbox": [
+            238.7,
+            477.8,
+            265.2,
+            485.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ON",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9776,
+        "min_token_p": 0.9776,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AVISO AOS ACIONISTAS — Pagamento de Dividendos",
+          "char_span": [
+            114,
+            116
+          ],
+          "bbox": [
+            237.9,
+            134.0,
+            253.0,
+            142.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "(ON)",
+          "char_span": [
+            1045,
+            1047
+          ],
+          "bbox": [
+            66.5,
+            372.7,
+            80.2,
+            380.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "RCA",
+      "raw_text": "Conselho de Administração",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9996,
+        "llm": 0.9996,
+        "min_token_p": 0.9973,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "nº 6.404/76, comunica aos seus acionistas e ao mercado em geral que o Conselho de Administração, em",
+          "char_span": [
+            318,
+            343
+          ],
+          "bbox": [
+            390.9,
+            170.7,
+            512.6,
+            180.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-05-28",
+      "raw_text": "28/05/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9998,
+        "min_token_p": 0.9994,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de aprovação (RCA) 28/05/2026",
+          "char_span": [
+            1089,
+            1099
+          ],
+          "bbox": [
+            238.7,
+            393.7,
+            288.0,
+            401.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-06-12",
+      "raw_text": "12/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9664,
+        "llm": 0.9164,
+        "min_token_p": 0.5958,
+        "weakest_token_alternative": "'12' (alt 'data')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 12/06/2026",
+          "char_span": [
+            1123,
+            1133
+          ],
+          "bbox": [
+            239.5,
+            414.7,
+            288.0,
+            422.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-06-15",
+      "raw_text": "15/06/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data “ex-dividendos” 15/06/2026",
+          "char_span": [
+            1155,
+            1165
+          ],
+          "bbox": [
+            239.5,
+            435.7,
+            288.0,
+            443.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003",
+        "DT-004",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "payment_date": {
+      "value": "2026-07-03",
+      "raw_text": "03/07/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9986,
+        "llm": 0.9986,
+        "min_token_p": 0.9919,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de pagamento 03/07/2026",
+          "char_span": [
+            1184,
+            1194
+          ],
+          "bbox": [
+            238.9,
+            456.7,
+            288.0,
+            464.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-004",
+        "DT-005"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "gross_amount_per_share": {
+      "value": "0.4275000000",
+      "raw_text": "R$ 0,4275000000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 0.9994,
+        "llm": 0.9994,
+        "min_token_p": 0.9976,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "R$ 0,4275000000",
+          "char_span": [
+            1049,
+            1064
+          ],
+          "bbox": [
+            239.2,
+            357.2,
+            317.5,
+            366.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "MISSING",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": 0.9814,
+        "min_token_p": 0.9814,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": "0.1",
+      "raw_text": "10%",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9866,
+        "llm": 0.9866,
+        "min_token_p": 0.977,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "sujeitos à retenção de Imposto de Renda na Fonte (IRRF) à alíquota de 10% sobre a parcela que exceder",
+          "char_span": [
+            892,
+            895
+          ],
+          "bbox": [
+            384.2,
+            291.7,
+            402.6,
+            299.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": "BRL",
+      "raw_text": "R$ 0,4275000000",
+      "status": "INFERRED",
+      "unit": null,
+      "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,4275000000'",
+      "confidence": {
+        "final": 0.97,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "R$ 0,4275000000",
+          "char_span": [
+            1049,
+            1064
+          ],
+          "bbox": [
+            239.2,
+            357.2,
+            317.5,
+            366.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "CY-001"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-05-28",
+      "raw_text": "28 de maio de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9307,
+        "llm": 0.9307,
+        "min_token_p": 0.6408,
+        "weakest_token_alternative": "'28' (alt 'S')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "reunião realizada em 28 de maio de 2026, aprovou a distribuição de dividendos referentes ao resultado do",
+          "char_span": [
+            369,
+            387
+          ],
+          "bbox": [
+            158.8,
+            185.8,
+            245.9,
+            193.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "São Paulo (SP), 28 de maio de 2026.",
+          "char_span": [
+            1258,
+            1276
+          ],
+          "bbox": [
+            137.5,
+            513.8,
+            225.1,
+            521.1
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Energética Vale do Tietê S.A.",
+        "cnpj": "12.345.678/0001-90",
+        "isin": "BRTIETACNOR3",
+        "ticker": "TIET3",
+        "classe": "ON",
+        "segmento_listagem": "Novo Mercado",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRTIETACNOR3 == BRTIETACNOR3"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "TIET3 == TIET3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "12.345.678/0001-90 == 12.345.678/0001-90"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'ENERGÉTICA VALE DO TIETÊ S.A.' and 'Energética Vale do Tietê S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 12.345.678/0001-90 check digits INVALID"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code TIET vs ticker root TIET"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-05-28 ≤ record 2026-06-12"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-06-12 < ex 2026-06-15"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-06-12 (Fri) is 2026-06-15 (Mon); ex_date = 2026-06-15 (Mon)"
+      },
+      {
+        "rule_id": "DT-005",
+        "description": "payment_date present for cash events",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date"
+        ],
+        "details": "payment_date = 2026-07-03"
+      },
+      {
+        "rule_id": "DT-004",
+        "description": "payment_date ≥ ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date",
+          "ex_date"
+        ],
+        "details": "payment 2026-07-03 ≥ ex 2026-06-15"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-05-28 (Thu)"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-05-28 vs approval 2026-05-28"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-05-28 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-06-12 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "ex_date"
+        ],
+        "details": "ex_date 2026-06-15 confirmed by body text"
+      },
+      {
+        "rule_id": "AM-003",
+        "description": "Dividend: no fixed per-share net (holder-dependent IRRF since 2026)",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "net_amount_per_share"
+        ],
+        "details": "No per-share net stated (correct for 2026+ dividends)"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "gross_amount_per_share"
+        ],
+        "details": "gross_amount_per_share = 0.4275000000 within (0, 100]"
+      },
+      {
+        "rule_id": "CY-001",
+        "description": "Currency is BRL",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "currency"
+        ],
+        "details": "currency BRL"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares DIVIDENDO; body classified as DIVIDENDO"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": false,
+    "trigger_reasons": [],
+    "agent": null,
+    "model": null,
+    "tool_calls": [],
+    "verdicts": [],
+    "classification_verdict": null,
+    "summary": null,
+    "error": null
+  },
+  "routing": {
+    "decision": "AUTO_APPROVED",
+    "priority": null,
+    "reasons": [],
+    "notes": [
+      "ID-001 CNPJ check digits valid: CNPJ 12.345.678/0001-90 check digits INVALID",
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)"
+    ],
+    "justification": "All required fields ≥ 0.9 (document confidence 0.97), grounded in the source, golden record matched and no blocking/major rule issues. Notes: ID-001 CNPJ check digits valid: CNPJ 12.345.678/0001-90 check digits INVALID | ID-002 ISIN check digit (ISO 6166) valid: ISIN BRTIETACNOR3 check digit INVALID (expected for the synthetic batch)",
+    "document_confidence": 0.9664
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v1",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 33,
+      "classify_laya": 534,
+      "classify": 15253,
+      "extract": 7679,
+      "validate": 253,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": []
+  }
+}
