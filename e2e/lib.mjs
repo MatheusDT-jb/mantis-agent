@@ -1,0 +1,96 @@
+// Test harness: named sections and steps, a screenshot per step, failures recorded without stopping the run.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ROOT = path.dirname(fileURLToPath(import.meta.url))
+export const REPO = path.resolve(ROOT, '..')
+export const RESULTS = path.join(ROOT, 'results')
+export const SHOTS = path.join(RESULTS, 'shots')
+
+export class Suite {
+  constructor(id, title) {
+    this.id = id
+    this.file = path.join(RESULTS, `${id}.json`)
+    fs.mkdirSync(SHOTS, { recursive: true })
+    this.data = fs.existsSync(this.file)
+      ? JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      : { id, title, startedAt: new Date().toISOString(), sections: [] }
+    this.data.title = title
+    this.section = null
+    // Next screenshot index = highest one already used (sections can be replaced, so counting steps could collide)
+    this.n = Math.max(0, ...this.data.sections.flatMap((s) => s.steps.map((x) => Number((x.screenshot ?? '').match(/-(\d+)\.jpg$/)?.[1] ?? 0))))
+  }
+
+  startSection(title, description = '') {
+    this.section = { title, description, steps: [] }
+    this.data.sections.push(this.section)
+    this.save()
+    console.log(`\n== ${title}`)
+  }
+
+  /**
+   * Run one step. `fn` receives a context with `check(cond, msg)` (hard), `warn(cond, msg)` (soft) and `note(msg)`.
+   * A screenshot of `page` is taken after the step (or `shot: false` / `shot: locator`).
+   */
+  async step(page, name, fn, { shot = true, fullPage = false } = {}) {
+    const step = { name, status: 'pass', notes: [], startedAt: new Date().toISOString() }
+    this.section.steps.push(step)
+    const t0 = Date.now()
+    const ctx = {
+      check: (cond, msg) => { if (!cond) throw new Error(msg) },
+      warn: (cond, msg) => { if (!cond) { step.status = step.status === 'fail' ? 'fail' : 'warn'; step.notes.push(`⚠ ${msg}`) } },
+      note: (msg) => step.notes.push(String(msg)),
+    }
+    try {
+      await fn(ctx)
+    } catch (e) {
+      step.status = 'fail'
+      step.error = (e && e.message ? e.message : String(e)).split('\n').slice(0, 6).join('\n')
+    }
+    step.durationMs = Date.now() - t0
+    if (shot && page) {
+      try {
+        const file = `${this.id}-${String(++this.n).padStart(3, '0')}.jpg`
+        const target = shot === true ? page : shot
+        await target.screenshot({ path: path.join(SHOTS, file), type: 'jpeg', quality: 72, fullPage: shot === true && fullPage, timeout: 15000 })
+        step.screenshot = file
+      } catch (e) {
+        step.notes.push(`(screenshot failed: ${e.message.split('\n')[0]})`)
+      }
+    }
+    const icon = step.status === 'pass' ? '✔' : step.status === 'warn' ? '⚠' : '✘'
+    console.log(`${icon} ${name} (${step.durationMs} ms)${step.error ? ' — ' + step.error.split('\n')[0] : ''}`)
+    this.save()
+    return step.status !== 'fail'
+  }
+
+  finish() {
+    this.data.finishedAt = new Date().toISOString()
+    this.save()
+  }
+
+  save() {
+    fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2))
+  }
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** Poll `fn` until it returns a truthy value or the timeout expires. */
+export async function waitFor(fn, { timeout = 60_000, interval = 1000, what = 'condition' } = {}) {
+  const t0 = Date.now()
+  let last
+  while (Date.now() - t0 < timeout) {
+    try {
+      last = await fn()
+      if (last) return last
+    } catch { /* retry */ }
+    await sleep(interval)
+  }
+  throw new Error(`Timed out after ${Math.round(timeout / 1000)} s waiting for ${what}`)
+}
+
+/** Click without Playwright's stability wait (the status bar polls and re-renders the header continuously). */
+export const click = (locator) => locator.click({ force: true, timeout: 10_000 })
+export const press = (locator) => locator.dispatchEvent('click')

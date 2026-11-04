@@ -110,6 +110,7 @@ export default function SettingsModal() {
   const preferred = (worker?.copilot_preference ?? []).find((m) => copilotModels.includes(m)) ?? 'auto'
   const ollamaDefault = worker?.model ?? 'llama3.1:8b'
   const copilotOnly = pipelineMode === 'copilot'
+  const noLocalModels = status.data?.models === 'Copilot'
   const copilotSelect = (step: 'classify' | 'extract' | 'investigate' | 'chat' | 'review', disabled = false) => (
     <ModelSelect value={models[step]} onChange={(v) => setModel(step, v)} options={copilotModels} defaultLabel={preferred}
       disabled={!canCopilot || disabled} label={`${step} model`} />
@@ -123,10 +124,12 @@ export default function SettingsModal() {
       <div className="section-label">Pipeline</div>
       <div className="choice-cards" role="radiogroup" aria-label="Pipeline mode">
         {MODES.map((m) => {
-          const blocked = m.id === 'copilot' && !canCopilot
+          const noLocal = m.id === 'hybrid' && noLocalModels
+          const blocked = (m.id === 'copilot' && !canCopilot) || noLocal
           return (
             <label key={m.id} className={`choice-card ${pipelineMode === m.id ? 'active' : ''} ${blocked ? 'disabled' : ''}`}
-              title={blocked ? 'Sign in to Copilot first' : ''}>
+              title={noLocal ? 'Not available: this environment was started without local models (start.ps1 -Models Copilot)'
+                : blocked ? 'Sign in to Copilot first' : ''}>
               <input type="radio" name="mode" value={m.id} checked={pipelineMode === m.id} disabled={blocked} onChange={() => setPipelineMode(m.id)} />
               <span>
                 <span className="row" style={{ gap: 6 }}><strong>{m.title}</strong><Tip text={m.tip} /></span>
@@ -136,6 +139,7 @@ export default function SettingsModal() {
           )
         })}
       </div>
+      {noLocalModels && <div className="small muted"><i className="codicon codicon-info" /> This environment was started without local models (<span className="mono">-Models Copilot</span>): only the Copilot-only pipeline is available.</div>}
       {copilotOnly && !canCopilot && <div className="error-text">Copilot-only mode needs a Copilot sign-in: runs will be rejected until you sign in.</div>}
 
       <div className="pipeline" aria-label="Pipeline diagram">

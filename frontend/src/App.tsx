@@ -47,6 +47,14 @@ export default function App() {
   })
 
   const w = status.data?.worker
+  const copilotOnlyEnv = status.data?.models === 'Copilot'
+  const pipelineMode = useUi((s) => s.pipelineMode)
+  const setPipelineMode = useUi((s) => s.setPipelineMode)
+  // Without local models the hybrid pipeline cannot run: switch the remembered choice to Copilot-only.
+  useEffect(() => {
+    if (copilotOnlyEnv && pipelineMode !== 'copilot') setPipelineMode('copilot')
+  }, [copilotOnlyEnv, pipelineMode, setPipelineMode])
+
   return (
     <div className="app">
       <header className="titlebar">
@@ -101,7 +109,9 @@ export default function App() {
         <span className="item" title={w?.ollama}>
           <i className={`codicon codicon-${w?.status === 'ok' ? 'check' : 'warning'}`} /> AI worker {w ? w.status : 'offline'}
         </span>
-        <span className="item"><i className="codicon codicon-hubot" /> {w?.model ?? '—'}</span>
+        <span className="item" title={copilotOnlyEnv ? 'Started with -Models Copilot: no local models, Copilot-only pipeline' : 'Local LLM'}>
+          <i className="codicon codicon-hubot" /> {copilotOnlyEnv ? 'Copilot only' : w?.model ?? '—'}
+        </span>
         <span className="spacer" />
         <span className="item">
           <i className="codicon codicon-copilot" /> Copilot {me.data?.copilot?.ok ? 'ready' : me.data?.authenticated ? 'unavailable' : 'signed out'}

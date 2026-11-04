@@ -52,7 +52,7 @@ function safeJson(text: string): unknown {
 }
 
 export const api = {
-  status: () => request<{ mode: string; data?: string; db: string; blob: string; worker?: WorkerHealth | null }>('GET', '/api/status'),
+  status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; worker?: WorkerHealth | null }>('GET', '/api/status'),
   // auth
   authConfig: () => request<{ deviceFlowEnabled: boolean; patEnabled: boolean }>('GET', '/api/auth/config'),
   me: () => request<Me>('GET', '/api/auth/me'),
@@ -122,7 +122,9 @@ export interface TelemetryFilter { from?: string; to?: string; runId?: string }
 export interface WorkerHealth {
   status: string
   ollama: string
-  model: string
+  model: string | null
+  /** false when the environment was started with `-Models Copilot` (no Ollama / Laya). */
+  local_models?: boolean
   ollama_models?: string[]
   copilot_preference?: string[]
   laya?: { enabled: boolean; loaded: boolean; model: string; error?: string | null }

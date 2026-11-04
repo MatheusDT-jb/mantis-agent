@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .models import CorporateActionRecord
 from .parsing.registry import SUPPORTED_EXTENSIONS, UnsupportedDocument, expand
-from .pipeline import PIPELINE_VERSION, DocumentPipeline, RunConfig
+from .pipeline import PIPELINE_VERSION, DocumentPipeline, RunCancelled, RunConfig
 from .report import write_exceptions, write_manifest, write_record
 
 
@@ -53,7 +53,10 @@ async def run_batch(inputs: list[Path], out_dir: Path, cfg: RunConfig) -> RunRes
         for path in expanded:
             if cfg.cancelled():
                 break
-            rec = await pipeline.process(path)
+            try:
+                rec = await pipeline.process(path)
+            except RunCancelled:
+                break  # stop at the current document; finished ones keep their outputs
             if rec.document.sha256 in seen:
                 rec.audit.warnings.append(f"Duplicate of {seen[rec.document.sha256]} (same SHA-256)")
             seen.setdefault(rec.document.sha256, rec.document.file_name)

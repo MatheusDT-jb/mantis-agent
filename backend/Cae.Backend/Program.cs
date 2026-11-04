@@ -95,7 +95,7 @@ app.MapOpenApi();
 app.MapScalarApiReference("/scalar");
 app.MapDefaultEndpoints();
 app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, CancellationToken ct) =>
-    Results.Ok(new { mode = o.Value.Mode, data = o.Value.DataProfile, db = o.Value.DbProvider, blob = app.Configuration["Blob:Provider"] ?? "FileSystem", worker = await worker.HealthAsync(ct) }));
+    Results.Ok(new { mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider, blob = app.Configuration["Blob:Provider"] ?? "FileSystem", worker = await worker.HealthAsync(ct) }));
 app.MapAuth();
 app.MapDocuments();
 app.MapGolden();

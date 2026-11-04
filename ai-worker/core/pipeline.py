@@ -41,6 +41,21 @@ from .rules.engine import RuleContext, run_all
 PIPELINE_VERSION = "1.1.0"
 STAGES = ["parse", "classify", "extract", "validate", "investigate", "route"]
 
+
+class RunCancelled(Exception):
+    """The user cancelled the run; raised between stages so the current document stops cleanly."""
+
+
+def _caused_by(e: BaseException, kind: type[BaseException]) -> bool:
+    seen: set[int] = set()
+    cur: BaseException | None = e
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, kind):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
+
 Emit = Callable[[dict[str, Any]], None]
 
 
@@ -127,7 +142,7 @@ class DocumentPipeline:
 
     async def _timed(self, s: DocState, stage: str, fn):
         if self.cfg.cancelled():
-            raise asyncio.CancelledError("run cancelled")
+            raise RunCancelled("run cancelled")
         self._emit(s, stage, "running")
         t0 = time.perf_counter()
         try:
@@ -336,7 +351,13 @@ class DocumentPipeline:
     async def process(self, path: Path) -> CorporateActionRecord:
         record_id = f"{path.stem}#1"
         state: DocState = {"path": str(path), "record_id": record_id, "timings": {}}
-        final: DocState = await self.graph.ainvoke(state)
+        try:
+            final: DocState = await self.graph.ainvoke(state)
+        except Exception as e:
+            # LangGraph may wrap exceptions raised inside nodes: surface a cancellation as such.
+            if self.cfg.cancelled() or _caused_by(e, RunCancelled):
+                raise RunCancelled(f"run cancelled while processing {path.name}") from e
+            raise
         return self._to_record(final)
 
     def _to_record(self, s: DocState) -> CorporateActionRecord:
