@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
+using OpenIddict.Validation.AspNetCore;
 
 namespace Cae.Backend.Infrastructure.Security;
 
@@ -41,10 +43,11 @@ public static class Scopes
 
     public static string Policy(string scope) => $"scope:{scope}";
 
-    /// <summary>True for the browser session or a token that has the scope.</summary>
+    /// <summary>True for the browser session or a token (personal or OAuth) that has the scope.</summary>
     public static bool Has(ClaimsPrincipal user, string scope) =>
         user.Identity is { IsAuthenticated: true } id
-        && (id.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme || user.HasClaim(AccessTokenDefaults.ScopeClaim, scope));
+        && (id.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme
+            || user.HasClaim(AccessTokenDefaults.ScopeClaim, scope) || user.HasScope(scope));
 
     public static bool IsToken(ClaimsPrincipal user) => user.Identity?.AuthenticationType == AccessTokenDefaults.Scheme;
 }
@@ -144,7 +147,7 @@ public sealed class AccessTokenHandler(IOptionsMonitor<AuthenticationSchemeOptio
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, t.UserId.ToString()),
-            new(ClaimTypes.Name, t.User.GitHubLogin),
+            new(ClaimTypes.Name, UserClaims.Actor(t.User)),
             new(AccessTokenDefaults.TokenIdClaim, t.Id.ToString()),
         };
         claims.AddRange(t.Scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => new Claim(AccessTokenDefaults.ScopeClaim, s)));
@@ -219,15 +222,21 @@ public static class AccessTokenSetup
     public static IServiceCollection AddMantisAuthentication(this IServiceCollection services)
     {
         services.AddAuthentication(AccessTokenDefaults.Smart)
-            .AddPolicyScheme(AccessTokenDefaults.Smart, "Cookie or access token", o => o.ForwardDefaultSelector = ctx =>
-                ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                    ? AccessTokenDefaults.Scheme : CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddPolicyScheme(AccessTokenDefaults.Smart, "Cookie, OAuth or personal access token", o => o.ForwardDefaultSelector = ctx =>
+            {
+                var header = ctx.Request.Headers.Authorization.ToString();
+                if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return CookieAuthenticationDefaults.AuthenticationScheme;
+                // Personal tokens are temporary (planning/12 §5); every other bearer token is a Mantis OAuth token.
+                return header[7..].TrimStart().StartsWith(AccessTokenDefaults.Prefix, StringComparison.Ordinal)
+                    ? AccessTokenDefaults.Scheme : OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+            })
             .AddScheme<AuthenticationSchemeOptions, AccessTokenHandler>(AccessTokenDefaults.Scheme, null)
             .AddCookie(o =>
             {
                 o.Cookie.Name = "cae.session";
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Strict;
+                o.Events.OnValidatePrincipal = AccountSession.ValidateAsync;
                 o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
                 o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
             });

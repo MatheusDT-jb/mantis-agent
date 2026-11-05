@@ -17,10 +17,10 @@ Notation: rounded rectangles = tasks (👤 user task, ⚙ service task), diamond
 
 ```mermaid
 flowchart LR
-  s((Start)) --> upload[Upload notices<br/>any format · preview] --> gold[Golden records<br/>default or own CSV]
-  gold --> signin["Sign in to Copilot<br/>(optional for Hybrid)"] --> settings[Run settings<br/>pipeline · models · double-check · rules]
+  s((Start)) --> account[Sign in to Mantis<br/>own account] --> upload[Upload notices<br/>any format · preview] --> gold[Golden records<br/>default or own CSV]
+  gold --> signin["Link GitHub for Copilot<br/>(optional for Hybrid)"] --> settings[Run settings<br/>pipeline · models · double-check · rules]
   settings --> start[Run agent] --> ok{Run allowed?}
-  ok -- "no: Copilot only without sign-in /<br/>Hybrid in a Copilot-only environment" --> rej((400))
+  ok -- "no: Copilot only without a linked GitHub /<br/>Hybrid in a Copilot-only environment" --> rej((400))
   ok -- yes --> dispatch[Backend: create run,<br/>dispatch job]
   dispatch --> perdoc[[Per-document subprocess ×N]]
   perdoc -. cancel requested .-> cancelled((Run cancelled))

@@ -1,6 +1,6 @@
 # 12 — User accounts, per-user data and OAuth (plan)
 
-**Status: planned, not implemented. Decisions answered on 2026-11-05 (§9).** Three steps, each one built on the previous:
+**Status: U1 (accounts) and U3 (OAuth device flow + CLI) implemented; U2 (per-user data), U4 (MCP authorization), U5 (e2e) and U6 (remove personal tokens) are next. Decisions answered on 2026-11-05 (§9); what the implementation settled is in §10.** Three steps, each one built on the previous:
 
 1. **Accounts.** Every user has a Mantis account (name, email and password), created in a few seconds by anyone. A Mantis account and a GitHub account are separate things: GitHub is only *linked* to an account to give it Copilot (and the profile photo).
 2. **Per-user data.** Every user sees only their own documents, golden records, runs, reviews, outputs, telemetry and settings. There is no sharing between users.
@@ -10,7 +10,7 @@ It builds on [10 — Security hardening](./10-security.md) (authentication on ev
 
 ---
 
-## 0. Where we are today
+## 0. Where we are today (before U1)
 
 | # | Finding | Where | Impact |
 |---|---|---|---|
@@ -302,3 +302,24 @@ U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in
 | D10 | `-simple` | **Standalone**: no Mantis sign-in, only GitHub for the models (`mantis -simple -auth`); runs without the application (§7) |
 | D11 | Personal tokens on `/mcp` | **Behind `Mcp:AllowPersonalTokens` only until OAuth ships (U4)**, then removed (U6) |
 | D12 | Where accounts and OAuth live | **In the backend** (Identity + OpenIddict). The AWS mapping (Cognito federated to the corporate IdP, [05](./05-aws-architecture.md)) is revisited in U5 |
+
+---
+
+## 10. Implementation notes (U1 + U3)
+
+| Topic | As built |
+|---|---|
+| Accounts | `User : IdentityUser<Guid>` in `CaeDbContext : IdentityUserContext` (no roles); the user name is the email. Identity does password hashing, lockout (5 failures → 5 minutes, `429 locked_out`) and reset tokens (1 hour, single use through the security stamp). The session is our own cookie (`cae.session`, 7 days) carrying the security stamp, checked on every request (cached 30 s): changing or resetting the password signs out every other session. Cookies from before accounts are refused |
+| Passwords | At least 12 characters; refused when common (a short list), too repetitive or sequential, or containing the email's local part |
+| Rate limits | Sign-up, sign-in and the password endpoints: 20 per minute per client IP (`Cae:AuthRequestsPerMinute`); code look-ups on /device: 10 per minute per user. Behind a proxy every client shares the proxy's IP until forwarded headers are configured (AWS) |
+| Email | Sent in the background (`EmailOutbox`), so *forgot password* takes the same time whether or not the email has an account; at most 3 reset emails per account per hour. Gmail through AppHost parameters; without them the link goes to the backend log in Development and, a deviation from §2.2, in **local Production-style** too (`Email:AllowLogFallback`, set by the AppHost) so the environment starts before Gmail is set up. Cloud environments must configure a sender |
+| Pre-account users (§2.4) | Linking a GitHub account that belongs to a user row from before accounts takes the row over: Run settings and personal tokens move to the account and the old row is removed. D4 (seed/demo rows to the first account) comes with U2, when rows get owners |
+| OAuth server | OpenIddict 7, EF Core stores in the same database; device flow and refresh tokens; **reference** access tokens (1 day) and refresh tokens (30 days, sliding, rotating, with OpenIddict's 30-second reuse leeway); authorization entry validation, so revoking a device stops its access token on the next request |
+| Issuer | Development: the fixed `https://mantis.localhost/` (`Cae:OAuthIssuer` overrides it), so CLI sign-ins survive the random ports of every start; elsewhere the public URL. The endpoint URLs in the metadata come from the request host. U4 needs the stable MCP URL anyway |
+| Keys | An RSA signing key and an AES encryption key, generated once and stored in `data/oauth/keys.bin`, protected by Data Protection (whose key ring is encrypted with the master key). If they can't be read anymore (new master key), new keys are created and devices sign in again |
+| User codes | RFC 8628 §6.1: 8 consonants from `BCDFGHJKLMNPQRSTVWXZ`, shown as `WDJB-MJHT` (OpenIddict's default is 12 digits). `verification_uri` is `{PublicUrl}/device`; that page talks to OpenIddict's end-user verification endpoint at `/api/oauth/verify` (GET to look the code up, form POST to approve or deny) |
+| Grant ownership | OpenIddict creates an ad-hoc authorization without a subject when the device asks for a code; approving gives it the user as subject and makes it permanent, so *Connected devices* lists it and revoking it ends every token of the device |
+| Replay | Entering an already used code again is treated by OpenIddict as a leak and revokes that device's grant; the /device page removes the code from the address after a decision, so a reload can't do it by accident |
+| Logout | `mantis -logout` revokes the refresh token (RFC 7009); a custom handler then revokes the whole grant, access token included |
+| CLI scopes | `offline_access`, every resource scope the CLI uses, and `copilot`: Copilot-only runs use the linked GitHub account server-side, which tokens may only do with that scope ([10 D11](./10-security.md)) |
+| Not yet | Per-user data (U2: until then documents, golden records and runs are shared by all accounts); authorization code + PKCE, Client ID Metadata Documents, audience binding and *Use in VS Code* (U4); the `mantis-mcp-bridge` client; a real Gmail send (tested with a local SMTP server and the log sender) |

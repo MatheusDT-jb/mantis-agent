@@ -1,4 +1,5 @@
-"""The mantis commands: -auth, -r (through the app), -simple -r (locally, Copilot only) and -tel."""
+"""The mantis commands: -auth / -logout (Mantis account), -r and -tel (through the app), and the standalone
+-simple -auth / -simple -r / -simple -logout (this machine only, Copilot through GitHub)."""
 
 from __future__ import annotations
 
@@ -14,9 +15,9 @@ from rich import box
 from rich.console import Console
 from rich.table import Table
 
-from . import credentials, github_auth
+from . import credentials, github_auth, mantis_oauth
 from .app_client import AppClient, AppError
-from .config import ALLOWED_EXTENSIONS, MAX_DOCUMENT_BYTES, github_client_id, load_settings_cache, save_settings_cache
+from .config import ALLOWED_EXTENSIONS, MAX_DOCUMENT_BYTES, github_client_id
 
 console = Console(highlight=False)
 
@@ -78,13 +79,6 @@ def golden_path(raw: str) -> Path:
     return p.resolve()
 
 
-def _github() -> dict:
-    creds = credentials.load_github()
-    if not creds:
-        raise CliError("Not signed in. Run `mantis -auth` first.")
-    return creds
-
-
 def _copilot_check(token: str) -> tuple[bool, str, list[str]]:
     from agents.copilot_investigator import CopilotInvestigator
 
@@ -107,26 +101,134 @@ def _describe(settings: dict, source: str) -> None:
                   f"policy {settings.get('policyProfile') or 'case'} · models {chosen}")
 
 
-# ---------------------------------------------------------------------------------------------------- -auth
+def _account_label(me: dict) -> str:
+    account = me.get("account") or {}
+    return account.get("email") or account.get("name") or me.get("login") or "your account"
+
+
+def _print_device_code(code: mantis_oauth.DeviceCode, waiting_for: str) -> None:
+    console.print()
+    console.print(f"  Open      [bold]{code.verification_uri}[/bold]")
+    console.print(f"  Enter     [bold]{code.user_code}[/bold]")
+    if code.verification_uri_complete:
+        console.print(f"  [dim]or open {code.verification_uri_complete} (the code is already filled in)[/dim]")
+    console.print(f"  [dim]Waiting for {waiting_for} (the code expires in {max(1, code.expires_in // 60)} min, Ctrl+C to stop)...[/dim]")
+
+
+# ---------------------------------------------------------------------------------------------------- -auth / -logout (Mantis)
+def _mantis_sign_in(app: AppClient) -> dict:
+    """Device flow against the app (approve in the browser); saves the tokens; returns /api/auth/me."""
+    with httpx.Client(timeout=30.0, transport=app.auth.transport) as http:
+        try:
+            code = mantis_oauth.start(app.url, http)
+        except (mantis_oauth.AuthError, httpx.HTTPError) as e:
+            raise CliError(f"Could not start the Mantis sign-in: {e}") from e
+        _print_device_code(code, "your approval in the browser")
+        try:
+            tokens = mantis_oauth.wait_for_tokens(app.url, code, http)
+        except KeyboardInterrupt:
+            raise CliError("Sign-in stopped.", 130) from None
+        except (mantis_oauth.AuthError, httpx.HTTPError) as e:
+            raise CliError(str(e)) from e
+    credentials.save_mantis(tokens)
+    me = app.me()
+    if not me.get("authenticated"):
+        raise CliError("The app did not accept the new sign-in. Run `mantis -auth` again.")
+    console.print(f"[green]✓[/green] Signed in to Mantis as [bold]{_account_label(me)}[/bold] (saved in {credentials.where()})")
+    return me
+
+
+def _signed_in(app: AppClient) -> dict:
+    """The signed-in Mantis account; starts the sign-in when there is none (only when a person is at the terminal)."""
+    me = app.current_account()
+    if me:
+        return me
+    if not sys.stdin.isatty():
+        raise CliError("Not signed in to Mantis. Run `mantis -auth` first.")
+    console.print("You need to sign in to Mantis for this command.")
+    return _mantis_sign_in(app)
+
+
+def _show_account(app: AppClient, me: dict) -> None:
+    github = me.get("github") or {}
+    copilot = me.get("copilot") or {}
+    if not github.get("linked"):
+        console.print("[yellow]⚠ No GitHub account is linked: link one in the app (Account → GitHub) to use Copilot.[/yellow]")
+    elif copilot.get("ok"):
+        console.print(f"[green]✓[/green] GitHub {github.get('login')} linked · Copilot ready · {len(copilot.get('models') or [])} model(s)")
+    else:
+        console.print(f"[yellow]⚠ GitHub {github.get('login')} is linked, but Copilot is not available: "
+                      f"{copilot.get('detail') or 'not checked yet'}[/yellow]")
+    s = app.settings()
+    _describe(s["settings"], "saved in the app" if s.get("saved") else "app defaults")
+
+
 def cmd_auth(url: str | None) -> int:
+    app = AppClient.find(url)
+    try:
+        me = app.current_account()
+        if me:
+            console.print(f"Signed in to Mantis as [bold]{_account_label(me)}[/bold] at {app.url}.")
+            if (_ask("Sign in again? [y/N] ") or "").strip().lower() not in YES:
+                _show_account(app, me)
+                return 0
+            _revoke_saved(app.url, app.auth.transport)
+        me = _mantis_sign_in(app)
+        _show_account(app, me)
+        return 0
+    finally:
+        app.close()
+
+
+def _revoke_saved(url: str, transport: httpx.BaseTransport | None = None) -> bool:
+    """Revokes the saved grant on the server (best effort) and deletes the local tokens."""
+    tokens = credentials.load_mantis()
+    revoked = False
+    if tokens and tokens.get("refresh_token"):
+        with httpx.Client(timeout=15.0, transport=transport) as http:
+            revoked = mantis_oauth.revoke(url, tokens["refresh_token"], http)
+    credentials.save_mantis(None)
+    return revoked
+
+
+def cmd_logout(url: str | None) -> int:
+    if not credentials.load_mantis():
+        console.print("Not signed in to Mantis.")
+        return 0
+    try:
+        app = AppClient.find(url)
+    except AppError:
+        credentials.save_mantis(None)
+        console.print("Signed out on this machine. The app wasn't reachable to end the session: revoke this device in the "
+                      "app (Account → Connected devices).")
+        return 0
+    try:
+        revoked = _revoke_saved(app.url, app.auth.transport)
+    finally:
+        app.close()
+    console.print("[green]✓[/green] Signed out of Mantis" + ("" if revoked else
+                  " on this machine (the app didn't confirm the revocation: check Account → Connected devices)"))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- -simple -auth / -logout (GitHub)
+def cmd_simple_auth() -> int:
+    """GitHub Device Flow for the models of `-simple` (no Mantis account involved)."""
     with httpx.Client(timeout=30.0) as gh:
         current = credentials.load_github()
         if current:
             login = github_auth.get_login(current["token"], gh)
             if login:
-                console.print(f"Signed in to GitHub as [bold]{login}[/bold] (token in {credentials.where()}).")
+                console.print(f"Signed in to GitHub as [bold]{login}[/bold] for `-simple` (token in {credentials.where()}).")
                 if (_ask("Sign in again? [y/N] ") or "").strip().lower() not in YES:
-                    return _after_auth(current["token"], login, url)
+                    return _report_copilot(current["token"])
             else:
                 console.print("[yellow]The saved GitHub token is no longer valid: signing in again.[/yellow]")
         try:
             code = github_auth.start(github_client_id(), gh)
         except (github_auth.AuthError, httpx.HTTPError) as e:
             raise CliError(f"Could not start the GitHub sign-in: {e}") from e
-        console.print()
-        console.print(f"  Open      [bold]{code.verification_uri}[/bold]")
-        console.print(f"  Enter     [bold]{code.user_code}[/bold]")
-        console.print(f"  [dim]Waiting for GitHub (the code expires in {code.expires_in // 60} min, Ctrl+C to stop)...[/dim]")
+        _print_device_code(code, "GitHub")
         try:
             token = github_auth.wait_for_token(github_client_id(), code, gh)
         except KeyboardInterrupt:
@@ -135,54 +237,52 @@ def cmd_auth(url: str | None) -> int:
             raise CliError(str(e)) from e
         login = github_auth.get_login(token, gh) or "unknown"
     credentials.save_github(token, login)
-    console.print(f"[green]✓[/green] Signed in to GitHub as [bold]{login}[/bold] (saved in {credentials.where()})")
-    return _after_auth(token, login, url)
+    console.print(f"[green]✓[/green] Signed in to GitHub as [bold]{login}[/bold] for `-simple` (saved in {credentials.where()})")
+    return _report_copilot(token)
 
 
-def _after_auth(token: str, login: str, url: str | None) -> int:
+def _report_copilot(token: str) -> int:
     ok, detail, models = _copilot_check(token)
     if ok:
         shown = ", ".join(models[:10]) + (f" (+{len(models) - 10} more)" if len(models) > 10 else "")
         console.print(f"[green]✓[/green] Copilot ready · {len(models)} model(s): {shown}")
-    else:
-        console.print(f"[yellow]⚠ Copilot is not available for this account: {detail}[/yellow]")
-    try:
-        app = AppClient.find(url)
-    except AppError:
-        console.print("[dim]· The Mantis app is not running: -r and -tel sign in to it automatically when it is.[/dim]")
-        return 0 if ok else 1
-    try:
-        me = app.ensure_session(token)
-        console.print(f"[green]✓[/green] Signed in to the app at {app.url} as {me.get('login') or login}")
-        s = app.settings()
-        save_settings_cache(s["settings"], app.url)
-        _describe(s["settings"], "saved in the app" if s.get("saved") else "app defaults")
-    except AppError as e:
-        console.print(f"[yellow]⚠ App sign-in failed: {e}[/yellow]")
-        return 1
-    finally:
-        app.close()
-    return 0 if ok else 1
+        return 0
+    console.print(f"[yellow]⚠ Copilot is not available for this GitHub account: {detail}[/yellow]")
+    return 1
 
+
+def cmd_simple_logout() -> int:
+    if not credentials.load_github():
+        console.print("Not signed in to GitHub for `-simple`.")
+        return 0
+    credentials.save_github(None)
+    console.print("[green]✓[/green] GitHub token for `-simple` deleted from this machine. To revoke it on GitHub too: "
+                  "https://github.com/settings/applications")
+    return 0
 
 # ---------------------------------------------------------------------------------------------------- -r (app)
 def _check_app_models(app: AppClient, me: dict, status: dict, settings: dict) -> None:
     mode = settings.get("pipelineMode", "hybrid")
     models = settings.get("models") or {}
     use_copilot = settings.get("useCopilot", True)
-    copilot = me.get("copilot") or app.recheck_copilot()
+    copilot = me.get("copilot") or ((me.get("github") or {}).get("linked") and app.recheck_copilot()) or None
     copilot_ok = bool(copilot and copilot.get("ok"))
     available = set((copilot or {}).get("models") or [])
     problems: list[str] = []
 
     def copilot_model(step: str) -> None:
         if (m := models.get(step)) and copilot_ok and m not in available:
-            problems.append(f"The {step} model '{m}' is not available to {me.get('login')}. Pick another one in the app's "
+            problems.append(f"The {step} model '{m}' is not available to {_account_label(me)}. Pick another one in the app's "
                             f"Run settings. Available: {', '.join(sorted(available)) or 'none'}")
 
+    github_linked = bool((me.get("github") or {}).get("linked"))
     if mode == "copilot":
-        if not copilot_ok:
-            problems.append(f"Copilot is not available: {(copilot or {}).get('detail') or 'not checked'}. Run `mantis -auth`.")
+        if not github_linked:
+            problems.append("No GitHub account is linked to your Mantis account: link one in the app (Account → GitHub) "
+                            "to use the Copilot-only pipeline.")
+        elif not copilot_ok:
+            problems.append(f"Copilot is not available: {(copilot or {}).get('detail') or 'not checked'}. "
+                            "Re-check it in the app (Account → GitHub).")
         for step in ("classify", "extract") + (("investigate",) if use_copilot else ()):
             copilot_model(step)
     else:
@@ -203,7 +303,8 @@ def _check_app_models(app: AppClient, me: dict, status: dict, settings: dict) ->
             if copilot_ok:
                 copilot_model("investigate")
             else:
-                console.print("[yellow]⚠ Copilot is unavailable: uncertain documents go straight to human review.[/yellow]")
+                why = "no GitHub account is linked" if not github_linked else "Copilot is unavailable"
+                console.print(f"[yellow]⚠ {why}: uncertain documents go straight to human review.[/yellow]")
     if problems:
         raise CliError("Cannot run:\n  " + "\n  ".join(problems))
     console.print(f"[green]✓[/green] Models available for the {mode} pipeline"
@@ -211,18 +312,16 @@ def _check_app_models(app: AppClient, me: dict, status: dict, settings: dict) ->
 
 
 def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: str | None) -> int:
-    creds = _github()
     files = collect_documents(documents)
     csv = golden_path(golden) if golden else None
     app = AppClient.find(url)
     try:
         console.print(f"App: {app.url} [dim]({app.location.source})[/dim]")
-        me = app.ensure_session(creds["token"])
-        console.print(f"[green]✓[/green] Signed in as [bold]{me.get('login')}[/bold]")
+        me = _signed_in(app)
+        console.print(f"[green]✓[/green] Signed in as [bold]{_account_label(me)}[/bold]")
         status = app.status()
         s = app.settings()
         settings = s["settings"]
-        save_settings_cache(settings, app.url)
         _describe(settings, "saved in the app" if s.get("saved") else "app defaults")
         _check_app_models(app, me, status, settings)
 
@@ -309,12 +408,29 @@ def _records_table(run: str, rows: list[tuple]) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- -simple -r
-def cmd_run_simple(documents: list[str], golden: str | None, out: str | None) -> int:
-    creds = _github()
+def _github_for_simple() -> dict:
+    """The GitHub sign-in of `-simple`; starts it when missing (only when a person is at the terminal)."""
+    creds = credentials.load_github()
+    if creds:
+        return creds
+    if not sys.stdin.isatty():
+        raise CliError("`-simple` uses Copilot through your GitHub account. Run `mantis -simple -auth` first.")
+    console.print("`-simple` uses Copilot through your GitHub account: signing in to GitHub first.")
+    cmd_simple_auth()
+    creds = credentials.load_github()
+    if not creds:
+        raise CliError("GitHub sign-in did not complete. Run `mantis -simple -auth`.")
+    return creds
+
+
+def cmd_run_simple(documents: list[str], golden: str | None, out: str | None, *, model: str | None = None,
+                   policy: str = "case", investigate: bool = True) -> int:
+    """Standalone: the agent, the given documents and golden records, and Copilot. No Mantis account, app or worker."""
     if not golden:
         raise CliError("-simple runs without the app, so it needs the golden records file: -gr <file.csv>", 2)
     files = collect_documents(documents)
     csv = golden_path(golden)
+    creds = _github_for_simple()
 
     from agents.factory import build_copilot
     from core.golden import load_golden
@@ -323,14 +439,10 @@ def cmd_run_simple(documents: list[str], golden: str | None, out: str | None) ->
     from core.runner import run_batch
 
     logging.disable(logging.INFO)
-    cache = load_settings_cache()
-    settings = (cache or {}).get("settings") or {}
-    models = settings.get("models") or {}
-    use_copilot = settings.get("useCopilot", True)
-    policy = settings.get("policyProfile") or "case"
-    _describe({**settings, "pipelineMode": "copilot", "useCopilot": use_copilot, "policyProfile": policy},
-              f"from the app, cached {_local(cache.get('at'))}" if cache
-              else "defaults; run `mantis -auth` while the app is running to use yours")
+    models = {step: model for step in ("classify", "extract", "investigate")} if model else {}
+    use_copilot = investigate
+    _describe({"pipelineMode": "copilot", "useCopilot": use_copilot, "policyProfile": policy, "models": models},
+              "command line")
 
     gs = load_golden(csv)
     if gs.errors:
@@ -357,11 +469,11 @@ def cmd_run_simple(documents: list[str], golden: str | None, out: str | None) ->
         try:
             ok, who, available = await wiring.client_owner.check()
             if not ok:
-                raise CliError(f"Copilot is not available: {who}. Run `mantis -auth`.")
+                raise CliError(f"Copilot is not available: {who}. Run `mantis -simple -auth`.")
             missing = [f"{s}='{m}'" for s in ("classify", "extract", "investigate")
                        if (m := models.get(s)) and m not in available and (s != "investigate" or use_copilot)]
             if missing:
-                raise CliError(f"Model(s) not available to this account: {', '.join(missing)}. "
+                raise CliError(f"Model not available to this GitHub account: {', '.join(missing)}. "
                                f"Available: {', '.join(sorted(available))}")
             console.print(f"[green]✓[/green] Copilot ready ({who}) · running locally, nothing is sent to the app\n")
             return await run_batch(files, dest, cfg)
@@ -382,13 +494,12 @@ def cmd_run_simple(documents: list[str], golden: str | None, out: str | None) ->
 
 # ---------------------------------------------------------------------------------------------------- -tel
 def cmd_telemetry(run_ref: str | None, url: str | None) -> int:
-    creds = _github()
     app = AppClient.find(url)
     try:
-        me = app.ensure_session(creds["token"])
+        me = _signed_in(app)
         runs = app.my_runs()
         if not runs:
-            console.print(f"No runs started by {me.get('login')} yet. Start one with `mantis -r -d <documents>`.")
+            console.print(f"No runs started by {_account_label(me)} yet. Start one with `mantis -r -d <documents>`.")
             return 0
         chosen = _pick_run(runs, run_ref)
         if chosen is None:

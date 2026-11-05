@@ -1,10 +1,14 @@
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cae.Data;
 
-public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(options)
+/// <summary>
+/// Application data plus the account tables: Identity (users, without roles) and OpenIddict (OAuth clients, grants and
+/// tokens of planning/12 §4).
+/// </summary>
+public class CaeDbContext(DbContextOptions<CaeDbContext> options) : IdentityUserContext<User, Guid>(options)
 {
-    public DbSet<User> Users => Set<User>();
     public DbSet<Credential> Credentials => Set<Credential>();
     public DbSet<GoldenSet> GoldenSets => Set<GoldenSet>();
     public DbSet<GoldenRecord> GoldenRecords => Set<GoldenRecord>();
@@ -25,6 +29,9 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        base.OnModelCreating(b);
+        b.UseOpenIddict();
+        b.Entity<User>().ToTable("Users");
         b.Entity<User>().HasIndex(u => u.GitHubId).IsUnique();
         b.Entity<User>().Property(u => u.GitHubLogin).HasMaxLength(100);
         b.Entity<Credential>().HasOne(c => c.User).WithMany(u => u.Credentials).HasForeignKey(c => c.UserId);

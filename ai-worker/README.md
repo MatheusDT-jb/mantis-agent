@@ -29,10 +29,10 @@ uv run uvicorn app.main:app --port 8000   # HTTP API (normally started by Aspire
 | `agents/` | Copilot investigator, run-scoped chat agent, shared tools |
 | `ports/` | Provider-agnostic interfaces (Copilot locally, Bedrock on AWS) |
 | `app/main.py` | FastAPI service |
-| `app/mantis_cli/` | The `mantis` command: `main.py` (arguments, help), `commands.py` (`-auth`, `-r`, `-simple -r`, `-tel`), `app_client.py` (backend REST API), `github_auth.py` (Device Flow), `credentials.py` (OS credential store, file fallback), `config.py` (`~/.mantis`, app discovery) |
+| `app/mantis_cli/` | The `mantis` command: `main.py` (arguments, help), `commands.py` (`-auth`, `-r`, `-tel`, `-logout`, `-simple -auth/-r/-logout`), `app_client.py` (backend REST API with the OAuth bearer token), `mantis_oauth.py` (Mantis device flow, refresh rotation, revocation), `github_auth.py` (GitHub Device Flow for `-simple`), `device_flow.py` (RFC 8628 polling shared by both), `credentials.py` (OS credential store, file fallback), `config.py` (`~/.mantis`, app discovery) |
 | `app/devtools.py` | Developer commands (`run`, `eval`, `check`, `schema`), formerly the `cae` CLI |
 
-The `mantis` command keeps its files in `$MANTIS_HOME` (default `~/.mantis`): `app.json` (written by the Development backend so the command finds the app), `settings.json` (the Run settings last read from the app, used by `-simple`) and, only without a usable OS credential store or with `MANTIS_CREDENTIAL_STORE=file`, `credentials.json`. Other variables: `MANTIS_URL` (app address), `MANTIS_GITHUB_CLIENT_ID` (OAuth App for `-auth`).
+The `mantis` command keeps its files in `$MANTIS_HOME` (default `~/.mantis`): `app.json` (written by the Development backend so the command finds the app) and, only without a usable OS credential store or with `MANTIS_CREDENTIAL_STORE=file`, `credentials.json` (the Mantis OAuth tokens of `-auth` and the GitHub token of `-simple -auth`). Other variables: `MANTIS_URL` (app address), `MANTIS_GITHUB_CLIENT_ID` (OAuth App for `-simple -auth`).
 
 Environment: `OLLAMA_HOST` (default `http://localhost:11434`), `CAE_LLM_MODEL` (`llama3.1:8b`), `CAE_LAYA` (`1`; `0` disables Laya), `CAE_LAYA_MODEL` (`multilingual`), `CAE_LAYA_MAX_LEN` (`2048`), `COPILOT_GITHUB_TOKEN` (fine-grained PAT with *Copilot Requests*), `CAE_COPILOT_MODEL` / `CAE_COPILOT_MODEL_PREFERENCE`, `CAE_INTERNAL_KEY`, `CAE_BACKEND_URL`.
 

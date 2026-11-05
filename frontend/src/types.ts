@@ -39,11 +39,11 @@ export interface CopilotStatus {
   checkedAt: string
 }
 
+/** `/api/auth/me`: the signed-in Mantis account and its linked GitHub account (planning/12 §2). */
 export interface Me {
   authenticated: boolean
-  login?: string
-  name?: string
-  avatarUrl?: string
+  account?: { id: string; name: string; email: string; createdAt?: string }
+  github?: { linked: boolean; login?: string | null; avatarUrl?: string | null }
   copilot?: CopilotStatus | null
 }
 

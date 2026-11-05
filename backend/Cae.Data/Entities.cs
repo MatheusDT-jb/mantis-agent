@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Identity;
+
 namespace Cae.Data;
 
 public static class RunStatus
@@ -18,12 +20,24 @@ public static class ReviewStatus
     public const string Resolved = "resolved";
 }
 
-public class User
+/// <summary>
+/// A Mantis account: email + password through ASP.NET Core Identity (planning/12 §2). GitHub is only linked, for
+/// Copilot and the avatar (D1). Rows from before accounts have a GitHub id but no email and can't sign in; linking the
+/// same GitHub account to a new account takes them over (§2.4).
+/// </summary>
+public class User : IdentityUser<Guid>
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public string GitHubLogin { get; set; } = "";
-    public long GitHubId { get; set; }
+    public User()
+    {
+        Id = Guid.NewGuid();
+        SecurityStamp = Guid.NewGuid().ToString("N");
+    }
+
+    /// <summary>Linked GitHub account (null until linked); one GitHub account per Mantis account.</summary>
+    public long? GitHubId { get; set; }
+    public string? GitHubLogin { get; set; }
     public string? Name { get; set; }
+    /// <summary>The linked GitHub account's photo, shown at the top right.</summary>
     public string? AvatarUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime LastLoginAt { get; set; } = DateTime.UtcNow;

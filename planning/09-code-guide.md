@@ -132,7 +132,7 @@ flowchart TD
 |---|---|---|
 | [main.tsx](../frontend/src/main.tsx) | Bootstraps React, global CSS/icons, the React Query client | [`queryClient`](../frontend/src/main.tsx#L9) |
 | [Root.tsx](../frontend/src/Root.tsx) | Remounts `App` when the language changes | [`Root`](../frontend/src/Root.tsx#L5) |
-| [App.tsx](../frontend/src/App.tsx) | Shell: header buttons, status bar, three resizable panels, global modals, run subscription | [`App`](../frontend/src/App.tsx#L19), [`runStatusToStep`](../frontend/src/App.tsx#L142) |
+| [App.tsx](../frontend/src/App.tsx) | Account gate (sign-in page, `/device` page, workspace), then the shell: header buttons, account menu, status bar, three resizable panels, global modals, run subscription | [`App`](../frontend/src/App.tsx#L33), [`Workspace`](../frontend/src/App.tsx#L59), [`runStatusToStep`](../frontend/src/App.tsx#L188) |
 | [api.ts](../frontend/src/api.ts) | Every backend call (REST + chat SSE) | [`api`](../frontend/src/api.ts#L54), [`streamChat`](../frontend/src/api.ts#L157) |
 | [store.ts](../frontend/src/store.ts) | UI state + persisted preferences | [`useUi`](../frontend/src/store.ts#L63), [`ModelChoices`](../frontend/src/store.ts#L7) |
 | [hooks.ts](../frontend/src/hooks.ts) | SignalR subscription; date/size/duration formatting | [`useRunHub`](../frontend/src/hooks.ts#L5), [`formatDuration`](../frontend/src/hooks.ts#L54) |
@@ -141,7 +141,8 @@ flowchart TD
 | [types.ts](../frontend/src/types.ts) | Contracts shared with the backend | [`RunDetail`](../frontend/src/types.ts#L72), [`ReviewTask`](../frontend/src/types.ts#L111), [`CorporateActionRecord`](../frontend/src/types.ts#L168), [`TelemetrySummary`](../frontend/src/types.ts#L249) |
 | [components/DocumentsPanel.tsx](../frontend/src/components/DocumentsPanel.tsx) | Upload/delete/select notices, run settings gear, **Run agent** | [`DocumentsPanel`](../frontend/src/components/DocumentsPanel.tsx#L12) |
 | [components/GoldenPanel.tsx](../frontend/src/components/GoldenPanel.tsx) | Golden-record sets: validate, upload, activate, browse | [`GoldenPanel`](../frontend/src/components/GoldenPanel.tsx#L7) |
-| [components/CopilotPanel.tsx](../frontend/src/components/CopilotPanel.tsx) | Copilot sign-in (device flow / PAT), dashboard and chat tabs | [`CopilotPanel`](../frontend/src/components/CopilotPanel.tsx#L10) |
+| [components/CopilotPanel.tsx](../frontend/src/components/CopilotPanel.tsx) | Dashboard and chat tabs; a *Link GitHub* card until the account has a linked GitHub (Copilot) | [`CopilotPanel`](../frontend/src/components/CopilotPanel.tsx#L10), [`LinkGitHubCard`](../frontend/src/components/CopilotPanel.tsx#L40) |
+| [account/](../frontend/src/account) | Mantis account screens ([12](./12-accounts-oauth.md)): sign in / create account / forgot / reset, the `/device` approval page of `mantis -auth`, the account menu (avatar) and the account window (profile, password, GitHub & Copilot, connected devices, delete) | [`AuthScreen`](../frontend/src/account/AuthScreen.tsx#L12), [`DeviceApproval`](../frontend/src/account/DeviceApproval.tsx#L9), [`AccountMenu`](../frontend/src/account/AccountMenu.tsx#L7), [`AccountModal`](../frontend/src/account/AccountModal.tsx#L20), [`accountApi`](../frontend/src/account/accountApi.ts#L80), [`errorText`](../frontend/src/account/accountApi.ts#L127) |
 | [components/Dashboard.tsx](../frontend/src/components/Dashboard.tsx) | Run header, stage summary, **job rows** (row → Route, cell → that stage), records table | [`Dashboard`](../frontend/src/components/Dashboard.tsx#L23) |
 | [components/StepDetails.tsx](../frontend/src/components/StepDetails.tsx) | What passed / was uncertain in one stage, technical log, **Open result** | [`StepDetails`](../frontend/src/components/StepDetails.tsx#L23) |
 | [components/RecordModal.tsx](../frontend/src/components/RecordModal.tsx) | Full result: fields, confidence breakdown, evidence, raw JSON | [`RecordModal`](../frontend/src/components/RecordModal.tsx#L9) |
@@ -221,11 +222,13 @@ flowchart LR
 | ② | [`api.startDemo`](../frontend/src/api.ts#L115) → [`MapDemo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L24) |
 | ③–⑤ | [Tour](../frontend/src/components/Tour.tsx#L127) (steps, overlay, `applyFix`, `close`) |
 
-#### d) Copilot sign-in, chat, telemetry and language
+#### d) Sign-in, GitHub link, chat, telemetry and language
 
 | Flow | Steps → code |
 |---|---|
-| Sign-in (device flow) | [CopilotPanel](../frontend/src/components/CopilotPanel.tsx#L10) → [`api.deviceStart`](../frontend/src/api.ts#L59) → show code → poll [`api.devicePoll`](../frontend/src/api.ts#L61) → [`api.me`](../frontend/src/api.ts#L58). Fallback: [`api.pat`](../frontend/src/api.ts#L63) |
+| Sign-in | [`App`](../frontend/src/App.tsx#L33) shows [AuthScreen](../frontend/src/account/AuthScreen.tsx#L12) while `/api/auth/me` says signed out → `accountApi.signIn` / `signUp` / `forgotPassword` / `resetPassword` in [accountApi.ts](../frontend/src/account/accountApi.ts#L80) → [`Workspace`](../frontend/src/App.tsx#L59) |
+| Link GitHub (Copilot) | [LinkGitHubCard](../frontend/src/components/CopilotPanel.tsx#L40) or the account menu → [GitHubLink](../frontend/src/account/AccountModal.tsx#L96) → `githubDeviceStart` → show code → poll `githubDevicePoll`. Fallback: `githubLinkPat` |
+| Approve a `mantis -auth` code | `/device?user_code=…` → [DeviceApproval](../frontend/src/account/DeviceApproval.tsx#L9) → `deviceRequest` (client + scopes) → `decideDevice` (form post to the OpenIddict verification endpoint). Grants: [Devices](../frontend/src/account/AccountModal.tsx#L209) |
 | Chat | [Chat](../frontend/src/components/Chat.tsx#L12) → history [`api.chatHistory`](../frontend/src/api.ts#L113) → [`streamChat`](../frontend/src/api.ts#L157) (SSE) |
 | Telemetry | header button in [App.tsx](../frontend/src/App.tsx#L83) → [TelemetryModal](../frontend/src/components/TelemetryModal.tsx#L11) → [`api.telemetrySummary`](../frontend/src/api.ts#L117) / [`telemetryDocuments`](../frontend/src/api.ts#L118) / [`telemetryRuns`](../frontend/src/api.ts#L119) |
 | Language | globe button in [App.tsx](../frontend/src/App.tsx#L77) → `setLang` in [store.ts](../frontend/src/store.ts#L119) → [Root](../frontend/src/Root.tsx#L5) remounts |
@@ -244,8 +247,8 @@ worker.
 flowchart TD
     B["backend/"] --> API["Cae.Backend/ (the API)"]
     API --> PG["Program.cs<br/><i>composition root, middleware, endpoint mapping</i>"]
-    API --> EP["Endpoints/<br/><i>Auth · Documents+Golden · Runs+Reviews+Chat+Internal · Telemetry · Demo</i>"]
-    API --> INF["Infrastructure/<br/><i>RunService · WorkerClient · GitHub · BlobStore ·<br/>GoldenCsv · Telemetry · Services (hub, audit, seeder) · Options</i>"]
+    API --> EP["Endpoints/<br/><i>Auth (accounts) · GitHub link · OAuth · Tokens · Me · Documents+Golden · Runs+Reviews+Chat+Internal · Telemetry · Demo</i>"]
+    API --> INF["Infrastructure/<br/><i>Accounts · Security (tokens, OAuth server, encryption) · Email ·<br/>RunService · WorkerClient · GitHub · BlobStore · GoldenCsv · Telemetry · Services (hub, audit, seeder) · Options</i>"]
     API --> DEMO["Demo/<br/><i>recorded welcome-tour run (fixtures)</i>"]
     B --> DATA["Cae.Data/<br/><i>CaeDbContext + Entities</i>"]
     B --> MIG["Cae.Migrations.Sqlite/ · Cae.Migrations.Postgres/<br/><i>one migration history per provider</i>"]
@@ -262,7 +265,9 @@ flowchart TD
 | **SignalR hub** `/hubs/runs` with groups per run | Clients `Watch(runId)` and only receive that run's events | [`RunHub`](../backend/Cae.Backend/Infrastructure/Services.cs#L11), [Program.cs](../backend/Cae.Backend/Program.cs#L106) |
 | **SQLite in Development, PostgreSQL in Production-style**; migrations in git, one assembly per provider | Laptop-friendly dev, real database in containers, schema changes reviewed | [`DbProvider`](../backend/Cae.Data/CaeDbContext.cs#L61), [add-migration.ps1](../scripts/add-migration.ps1) |
 | **Blob store port**: filesystem or S3-compatible (SeaweedFS in prod) | Same code locally and on AWS S3 | [`IBlobStore`](../backend/Cae.Backend/Infrastructure/BlobStore.cs#L8) |
-| GitHub tokens **encrypted at rest** (Data Protection), cookie session in the browser | The browser never sees the token | [`TokenProtector`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L10), [`CompleteLoginAsync`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L90) |
+| **Mantis accounts** with ASP.NET Core Identity (passwords, lockout, reset tokens) and our own cookie bound to the security stamp | Email + password accounts; a password change signs out the other sessions | [`AddIdentityCore`](../backend/Cae.Backend/Program.cs#L62), [`AccountSession`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L84), [`MapAuth`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L35) |
+| **Mantis as an OAuth server** (OpenIddict): device flow, reference access tokens, rotating refresh tokens, revocation | `mantis -auth` signs in with a URL + code; devices are listed and revoked per account | [`AddMantisOAuth`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L31), [`MapOAuth`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L29) |
+| GitHub tokens **encrypted at rest** (Data Protection), linked to the account | The browser never sees the token; GitHub only gives Copilot and the avatar | [`TokenProtector`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L10), [`LinkAsync`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L98) |
 | **Anti-CSRF header**: state-changing `/api` calls need `X-CAE-Client: web` | Cheap protection for a cookie-authenticated API | [Program.cs](../backend/Cae.Backend/Program.cs#L82) |
 | **Audit trail** for uploads, runs, reviews and corrections | Every human decision is traceable | [`Audit`](../backend/Cae.Backend/Infrastructure/Services.cs#L17) |
 
@@ -271,7 +276,12 @@ flowchart TD
 | File | Responsibility | Key symbols |
 |---|---|---|
 | [Program.cs](../backend/Cae.Backend/Program.cs) | Options, database, auth cookie, blob store, worker client, migrations at startup, CSRF middleware, `/api/status`, endpoint + hub mapping | [`DbProvider.Configure`](../backend/Cae.Backend/Program.cs#L25), [CSRF check](../backend/Cae.Backend/Program.cs#L82), [`/api/status`](../backend/Cae.Backend/Program.cs#L97), [`MapHub<RunHub>`](../backend/Cae.Backend/Program.cs#L106) |
-| [Endpoints/AuthEndpoints.cs](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs) | Device flow, PAT, session, Copilot status, logout | [`MapAuth`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L21), [`CompleteLoginAsync`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L90) |
+| [Endpoints/AuthEndpoints.cs](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs) | Accounts: me, sign-up, sign-in (lockout), sign-out, forgot / reset / change password, profile, delete account | [`MapAuth`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L35), [`/login`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L60), [`/password/forgot`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L103) |
+| [Endpoints/GitHubEndpoints.cs](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs) | The linked GitHub account: device flow, fine-grained token, unlink, Copilot re-check; takes over pre-account users | [`MapGitHub`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L25), [`LinkAsync`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L98) |
+| [Endpoints/OAuthEndpoints.cs](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs) | Token endpoint passthrough, the `/device` page API (look up, approve, deny), connected devices | [`Token`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L44), [`Decide`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L82), [`ListDevices`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L128) |
+| [Infrastructure/Accounts.cs](../backend/Cae.Backend/Infrastructure/Accounts.cs) | Password rules, the session cookie and its stamp check, revoking every grant, the email outbox | [`PasswordRules`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L46), [`AccountSession`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L84), [`AccountGrants`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L128), [`EmailOutbox`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L148) |
+| [Infrastructure/Security/OAuthServer.cs](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs) | OpenIddict setup, the `mantis-cli` client, persisted signing/encryption keys, revocation of the whole grant | [`AddMantisOAuth`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L31), [`SeedClientsAsync`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L86), [`OAuthKeys`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L132) |
+| [Infrastructure/Email/](../backend/Cae.Backend/Infrastructure/Email) | Password-recovery emails: Gmail (App Password or XOAUTH2), any SMTP server, or the log in Development | `SmtpEmailSender`, `AccountEmails`, `EmailSetup.AddMantisEmail` |
 | [Endpoints/DocumentEndpoints.cs](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs) | Documents (upload/list/content/text/delete) and golden-record sets | [`MapDocuments`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L26), [`MapGolden`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L126) |
 | [Endpoints/RunEndpoints.cs](../backend/Cae.Backend/Endpoints/RunEndpoints.cs) | Runs, steps log, cancel, records, artifacts, reviews (resolve/assist), chat, worker callbacks | [`MapRuns`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L22), [`ResolveRequest`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L16), [`MapInternal`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L360) |
 | [Endpoints/TelemetryEndpoints.cs](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs) | Telemetry summary/documents/runs; backfill of older runs | [`MapTelemetry`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L12), [`LoadAsync`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L31) |
@@ -294,7 +304,9 @@ flowchart TD
 | Area | Endpoints (click to jump to the mapping) |
 |---|---|
 | Status | [`GET /api/status`](../backend/Cae.Backend/Program.cs#L97) |
-| Auth | [`GET /api/auth/config`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L25) · [`POST …/device/start`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L27) · [`POST …/device/poll`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L37) · [`POST …/pat`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L48) · [`GET …/me`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L56) · [`POST …/copilot/recheck`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L66) · [`POST …/logout`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L76) |
+| Account | [`GET /api/auth/me`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L39) · [`POST …/signup`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L44) · [`POST …/login`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L60) · [`POST …/logout`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L91) · [`POST …/password/forgot`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L103) · [`POST …/password/reset`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L119) · [`POST …/password/change`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L136) · [`PUT …/profile`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L147) · [`DELETE …/account`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L163) |
+| GitHub link | [`GET /api/github/config`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L31) · [`POST …/device/start`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L33) · [`POST …/device/poll`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L44) · [`POST …/pat`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L56) · [`POST …/unlink`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L66) · [`POST …/recheck`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L81) |
+| OAuth | `POST /oauth/device` · [`POST /oauth/token`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L44) · `POST /oauth/revoke` · `/.well-known/openid-configuration` (OpenIddict) · [`GET /api/oauth/verify`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L67) · [`POST /api/oauth/verify`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L82) · [`GET /api/me/devices`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L128) · [`DELETE /api/me/devices/{id}`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L153) |
 | Documents | [`GET /api/documents`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L30) · [`POST`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L35) · [`GET {id}/content`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L73) · [`GET {id}/text`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L90) · [`DELETE {id}`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L112) |
 | Golden records | [`GET /api/golden-sets`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L130) · [`GET {id}/records`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L135) · [`POST validate`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L139) · [`POST`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L150) · [`POST {id}/activate`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L173) |
 | Runs | [`GET /api/runs`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L26) · [`POST`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L31) · [`GET {id}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L93) · [`GET {id}/steps/log`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L116) · [`POST {id}/cancel`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L122) · [`GET {id}/records/{recordId}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L132) · [`GET {id}/artifacts/{name}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L138) · [`GET {id}/artifacts.zip`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L146) |
@@ -380,7 +392,9 @@ flowchart LR
 | ③ ④ | [`WorkerClient.RevalidateAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L51) → [`revalidate`](../ai-worker/core/revalidate.py#L20); outputs regenerated in [RunService.cs](../backend/Cae.Backend/Infrastructure/RunService.cs#L230) |
 | Review assistant | [`POST /api/reviews/{id}/assist`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L250) → [`review_assist`](../ai-worker/app/main.py#L353) (proposes only; nothing changes until the user applies it) |
 
-#### c) Copilot sign-in (GitHub OAuth device flow)
+#### c) Linking GitHub (Copilot) and signing in the CLI
+
+Linking GitHub to the signed-in account (GitHub OAuth device flow, the backend is the client):
 
 ```mermaid
 sequenceDiagram
@@ -389,20 +403,41 @@ sequenceDiagram
     participant BE as Backend
     participant GH as GitHub
     participant W as AI worker
-    FE->>BE: POST /api/auth/device/start
+    FE->>BE: POST /api/github/device/start
     BE->>GH: request device + user code (OAuth app client id)
     BE-->>FE: user code + verification URL
     loop until authorized
-        FE->>BE: POST /api/auth/device/poll
+        FE->>BE: POST /api/github/device/poll
         BE->>GH: exchange device code
     end
-    BE->>GH: GET /user
+    BE->>GH: GET /user (409 if linked to another account)
     BE->>W: POST /v1/auth/copilot-check (has Copilot?)
-    BE->>BE: encrypt token (Data Protection), save Credential, set cookie
-    BE-->>FE: signed in
+    BE->>BE: encrypt token (Data Protection), save Credential on the account
+    BE-->>FE: linked (avatar, Copilot models)
 ```
 
-Code: [`device/start`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L27) → [`StartDeviceFlowAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L37) → [`device/poll`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L37) → [`PollAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L53) → [`CompleteLoginAsync`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L90). PAT fallback: [`POST /api/auth/pat`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L48).
+Code: [`device/start`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L33) → [`StartDeviceFlowAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L37) → [`device/poll`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L44) → [`PollAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L53) → [`LinkAsync`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L98). Token fallback: [`POST /api/github/pat`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L56).
+
+Signing in the `mantis` CLI (Mantis OAuth device flow, the backend is the server):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as mantis -auth
+    participant AS as Backend /oauth (OpenIddict)
+    participant U as Browser /device (signed in)
+    C->>AS: POST /oauth/device (client_id=mantis-cli, scopes)
+    AS-->>C: device_code, user_code WDJB-MJHT, verification_uri = <app>/device
+    U->>AS: GET /api/oauth/verify?user_code=… (client + scopes shown)
+    U->>AS: POST /api/oauth/verify approve=true
+    loop every interval
+        C->>AS: POST /oauth/token (device_code)
+    end
+    AS-->>C: access token (reference, 1 day) + refresh token (rotating, 30 days)
+    C->>AS: later: POST /oauth/token (refresh_token) · POST /oauth/revoke on -logout
+```
+
+Code: [`mantis_oauth.start`](../ai-worker/app/mantis_cli/mantis_oauth.py#L28) → [`Describe`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L67) / [`Decide`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L82) → [`Token`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L44) → [`MantisAuth`](../ai-worker/app/mantis_cli/mantis_oauth.py#L69) (bearer + refresh on every app request) → [`RevokeGrantOnTokenRevocation`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L112).
 
 #### d) Demo run (welcome tour) and telemetry
 
@@ -467,7 +502,7 @@ flowchart TD
 | File | Responsibility | Key symbols |
 |---|---|---|
 | [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background), callbacks to the backend, preview, revalidate, review assist, chat | [`lifespan`](../ai-worker/app/main.py#L54), [`start_run`](../ai-worker/app/main.py#L144), [`_execute_run`](../ai-worker/app/main.py#L163), [`revalidate_record`](../ai-worker/app/main.py#L314) |
-| [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` (Device Flow, OS credential store), `-r` (through the app with the user's saved Run settings), `-simple -r` (in-process, Copilot only), `-tel` (KPIs of the user's runs) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L69), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L213), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L312), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L384) |
+| [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` / `-logout` (Mantis OAuth device flow, OS credential store), `-r` (through the app with the account's saved Run settings), `-tel` (KPIs of the account's runs), `-simple -auth/-r/-logout` (standalone, GitHub Copilot only) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L93), [`cmd_auth`](../ai-worker/app/mantis_cli/commands.py#L166), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L314), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L426), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L496), [`MantisAuth`](../ai-worker/app/mantis_cli/mantis_oauth.py#L69) |
 | [app/devtools.py](../ai-worker/app/devtools.py) | Developer commands (formerly `cae`): `run` (case deliverable), `eval`, `schema`, `check` | [`run`](../ai-worker/app/devtools.py#L37), [`eval`](../ai-worker/app/devtools.py#L113) |
 | [core/pipeline.py](../ai-worker/core/pipeline.py) | LangGraph graph, stage nodes, events, cancellation | [`RunConfig`](../ai-worker/core/pipeline.py#L63), [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110), [`process`](../ai-worker/core/pipeline.py#L351), [`RunCancelled`](../ai-worker/core/pipeline.py#L45) |
 | [core/runner.py](../ai-worker/core/runner.py) | Expands inputs (ZIPs), runs documents in order, writes outputs | [`collect_inputs`](../ai-worker/core/runner.py#L25), [`run_batch`](../ai-worker/core/runner.py#L35) |

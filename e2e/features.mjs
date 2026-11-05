@@ -1,11 +1,11 @@
 // New-features test: welcome tour (recorded demo run), English/Portuguese, resolved-review status, clickable job rows.
 // Usage: BASE_URL=http://localhost:<frontend port> node features.mjs
 // Needs a running Development environment with the AI worker (the tour's correction re-runs the rules).
-// Copilot sign-in is not needed: the demo run replays recorded results and calls no model.
+// Copilot is not needed (the demo run replays recorded results and calls no model); the e2e Mantis account signs in.
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { RESULTS, Suite, sleep, waitFor, click } from './lib.mjs'
+import { RESULTS, Suite, sleep, waitFor, click, signIn } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 if (!BASE) throw new Error('Set BASE_URL to the frontend URL')
@@ -15,6 +15,7 @@ const suite = new Suite('3-features', 'New features (welcome tour, English/Portu
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 // a fresh profile in a Brazilian browser: the app must open in Portuguese and show the welcome tour
 const context = await browser.newContext({ viewport: { width: 1600, height: 940 }, locale: 'pt-BR' })
+await signIn(context, BASE)
 const page = await context.newPage()
 page.setDefaultTimeout(20_000)
 

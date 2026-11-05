@@ -25,8 +25,7 @@ public sealed class ApiHost : IDisposable
     private readonly Dictionary<string, string?> _previous = new();
     private readonly bool _ownsData;
 
-    public ApiHost(Dictionary<string, string>? settings = null, string? dataDir = null,
-        Action<IServiceCollection>? services = null)
+    public ApiHost(Dictionary<string, string>? settings = null, string? dataDir = null, Action<IServiceCollection>? services = null)
     {
         _ownsData = dataDir is null;
         DataDir = dataDir ?? Path.Combine(Path.GetTempPath(), "mantis-test-" + Guid.NewGuid().ToString("N")[..8]);
@@ -42,9 +41,8 @@ public sealed class ApiHost : IDisposable
         };
         foreach (var (k, v) in settings ?? []) env[k] = v;
         foreach (var (k, v) in env) { _previous[k] = Environment.GetEnvironmentVariable(k); Environment.SetEnvironmentVariable(k, v); }
-        var factory = new WebApplicationFactory<Program>();
-        Factory = services is null ? factory
-            : factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => services(s)));
+        Factory = services is null ? new WebApplicationFactory<Program>()
+            : new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.ConfigureTestServices(services));
         try { Factory.CreateClient().Dispose(); } // start the host now, while the variables are set
         catch { Restore(); throw; }
     }
@@ -126,7 +124,7 @@ public class SecurityApiTests
         var status = await c.GetFromJsonAsync<JsonObject>("/api/status");
         Assert.True(status!["encryption"]!.GetValue<bool>());
         Assert.Equal(20 * 1024 * 1024, status["limits"]!["maxDocumentBytes"]!.GetValue<long>());
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/auth/config")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/github/config")).StatusCode);
         Assert.False((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/alive")).StatusCode);
     }

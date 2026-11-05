@@ -17,6 +17,8 @@ export default defineConfig({
       '/openapi': { target: backend, changeOrigin: true },
       // MCP (planning/11): the UI origin serves it too; clients usually use the fixed port printed by the start script.
       '/mcp': { target: backend, changeOrigin: true },
+      '/oauth': { target: backend, changeOrigin: true },
+      '/.well-known': { target: backend, changeOrigin: true },
     },
   },
 })
