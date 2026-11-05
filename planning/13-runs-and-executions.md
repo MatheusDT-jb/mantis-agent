@@ -178,6 +178,7 @@ New tools in **bold**; existing ones keep their names and now take a **`run_id`*
 | **`get-run`** | Documents (id, name, size, type, state, latest decision), the golden set used, executions | `runs:read` |
 | **`rename-run`** / **`archive-run`** / **`restore-run`** | Manage runs (archived runs are hidden from `list-runs` unless `include_archived`) | `runs:write` |
 | **`add-documents`** | {run_id, documents: [{name, content_base64 \| text}] (1–50)} → stored, duplicates, rejected (same checks as an upload) | `documents:write` |
+| **`add-documents-from-paths`** (added after R2) | {run_id, paths: [absolute file or folder paths]} → the server reads the files (no base64); a folder gives the supported files directly inside it. Only when Mantis runs on the client's machine (`Cae:Mcp:LocalFiles:Enabled`, default: Development), inside `Cae:Mcp:LocalFiles:Roots` (default the user profile), no hidden/system entries, links or the data folder ([LocalFiles.cs](../backend/Cae.Backend/Mcp/LocalFiles.cs)). `upload-golden-records` takes `csv_path` the same way | `documents:write` |
 | **`remove-document`** | {run_id, document_id} | `documents:write` |
 | **`list-documents`** | {run_id} → the run's documents | `documents:read` |
 | **`get-document`** | {run_id, document_id, format: `text` \| `pages` \| `base64`} → the text the agent extracts (with page markers, OCR for scans), page by page, or the original bytes (size-limited) | `documents:read` |

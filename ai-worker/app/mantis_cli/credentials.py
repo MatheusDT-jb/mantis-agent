@@ -16,7 +16,7 @@ from .config import home
 
 SERVICE = "mantis"
 _GITHUB = "github"
-_MANTIS = "mantis-oauth"
+_MANTIS = "mantis-oauth"  # one entry per app: mantis-oauth:<app address>; the bare key is the first version's (no app)
 _LEGACY_SESSION = "app-session"  # app cookie of the first CLI version, deleted on the next sign-in
 
 
@@ -105,9 +105,10 @@ def save_github(token: str | None, login: str | None = None) -> None:
          json.dumps({"token": token, "login": login, "saved_at": datetime.now(UTC).isoformat()}))
 
 
-def load_mantis() -> dict | None:
-    """{"access_token", "refresh_token", "expires_at"} from `mantis -auth`, or None."""
-    raw = _get(_MANTIS)
+def load_mantis(app_url: str) -> dict | None:
+    """{"access_token", "refresh_token", "expires_at"} from `mantis -auth` for this app, or None. A sign-in belongs to
+    the app address it was made at: its tokens are never sent to another one (switching with -set-url keeps both)."""
+    raw = _get(_mantis_key(app_url))
     if not raw:
         return None
     try:
@@ -117,7 +118,18 @@ def load_mantis() -> dict | None:
         return None
 
 
-def save_mantis(tokens: dict | None) -> None:
-    """Saves the Mantis token set (None deletes it)."""
-    _set(_MANTIS, None if tokens is None else json.dumps(tokens))
+def save_mantis(app_url: str, tokens: dict | None) -> None:
+    """Saves this app's Mantis token set (None deletes it). Sign-ins of the first versions, not tied to an app, go."""
+    _set(_mantis_key(app_url), None if tokens is None else json.dumps(tokens))
+    _set(_MANTIS, None)
     _set(_LEGACY_SESSION, None)
+
+
+def _mantis_key(app_url: str) -> str:
+    from .config import normalize_app_url
+
+    try:
+        url = normalize_app_url(app_url)
+    except ValueError:
+        url = app_url.rstrip("/")
+    return f"{_MANTIS}:{url}"

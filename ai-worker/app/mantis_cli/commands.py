@@ -1,23 +1,25 @@
-"""The mantis commands: -auth / -logout (Mantis account), -r and -tel (through the app), and the standalone
--simple -auth / -simple -r / -simple -logout (this machine only, Copilot through GitHub)."""
+"""The mantis commands: -auth / -logout (Mantis account), -r and -tel (through the app), -set-url (the app's address),
+and the standalone -simple -auth / -simple -r / -simple -logout (this machine only, Copilot through GitHub)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from rich import box
 from rich.console import Console
 from rich.table import Table
 
-from . import credentials, github_auth, mantis_oauth
+from . import config, credentials, github_auth, mantis_oauth
 from .app_client import AppClient, AppError
-from .config import ALLOWED_EXTENSIONS, MAX_DOCUMENT_BYTES, github_client_id
+from .config import ALLOWED_EXTENSIONS, MAX_DOCUMENT_BYTES, app_candidates, github_client_id
 
 console = Console(highlight=False)
 
@@ -148,7 +150,7 @@ def _mantis_sign_in(app: AppClient) -> dict:
             raise CliError("Sign-in stopped.", 130) from None
         except (mantis_oauth.AuthError, httpx.HTTPError) as e:
             raise CliError(str(e)) from e
-    credentials.save_mantis(tokens)
+    credentials.save_mantis(app.url, tokens)
     me = app.me()
     if not me.get("authenticated"):
         raise CliError("The app did not accept the new sign-in. Run `mantis -auth` again.")
@@ -162,7 +164,7 @@ def _signed_in(app: AppClient) -> dict:
     if me:
         return me
     if not sys.stdin.isatty():
-        raise CliError("Not signed in to Mantis. Run `mantis -auth` first.")
+        raise CliError(f"Not signed in to Mantis at {app.url}. Run `mantis -auth` first.")
     console.print("You need to sign in to Mantis for this command.")
     return _mantis_sign_in(app)
 
@@ -199,33 +201,92 @@ def cmd_auth(url: str | None) -> int:
 
 
 def _revoke_saved(url: str, transport: httpx.BaseTransport | None = None) -> bool:
-    """Revokes the saved grant on the server (best effort) and deletes the local tokens."""
-    tokens = credentials.load_mantis()
+    """Revokes this app's saved grant on the server (best effort) and deletes the local tokens."""
+    tokens = credentials.load_mantis(url)
     revoked = False
     if tokens and tokens.get("refresh_token"):
         with httpx.Client(timeout=15.0, transport=transport) as http:
             revoked = mantis_oauth.revoke(url, tokens["refresh_token"], http)
-    credentials.save_mantis(None)
+    credentials.save_mantis(url, None)
     return revoked
 
 
 def cmd_logout(url: str | None) -> int:
-    if not credentials.load_mantis():
-        console.print("Not signed in to Mantis.")
-        return 0
     try:
         app = AppClient.find(url)
     except AppError:
-        credentials.save_mantis(None)
-        console.print("Signed out on this machine. The app wasn't reachable to end the session: revoke this device in the "
-                      "app (Account → Connected devices).")
+        # The app isn't answering: forget the sign-in of the address it would be at.
+        target = app_candidates(url)[0].url
+        if not credentials.load_mantis(target):
+            console.print(f"Not signed in to Mantis at {target}.")
+            return 0
+        credentials.save_mantis(target, None)
+        console.print(f"Signed out on this machine. The app at {target} wasn't reachable to end the session: revoke this "
+                      "device in the app (Account → Connected devices).")
         return 0
     try:
+        if not credentials.load_mantis(app.url):
+            console.print(f"Not signed in to Mantis at {app.url}.")
+            return 0
         revoked = _revoke_saved(app.url, app.auth.transport)
     finally:
         app.close()
-    console.print("[green]✓[/green] Signed out of Mantis" + ("" if revoked else
+    console.print(f"[green]✓[/green] Signed out of Mantis at {app.url}" + ("" if revoked else
                   " on this machine (the app didn't confirm the revocation: check Account → Connected devices)"))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- -set-url
+AUTO_WORDS = ("auto", "automatic", "default", "clear", "none")
+
+
+def cmd_set_url(value: str | None) -> int:
+    """Shows the app address in use (no value), saves one (production or a local port), or goes back to automatic."""
+    if not value:
+        return _show_url()
+    if value.strip().lower() in AUTO_WORDS:
+        config.save_url(None)
+        console.print("[green]✓[/green] App address: automatic again ($MANTIS_URL, then the running Development app, "
+                      f"then {config.PRODUCTION_STYLE_URL}).")
+        return 0
+    try:
+        url = config.normalize_app_url(value)
+    except ValueError as e:
+        raise CliError(str(e), 2) from e
+    status = AppClient.probe(url)
+    config.save_url(url)
+    console.print(f"[green]✓[/green] App address saved: [bold]{url}[/bold] (in {config.home()})")
+    if status:
+        console.print(f"  [green]✓[/green] Mantis answers there ({status.get('mode')} mode)")
+    else:
+        console.print("  [yellow]⚠ Nothing answers as a Mantis app there right now; the address is saved anyway.[/yellow]")
+    host = urlsplit(url).hostname or ""
+    if url.startswith("http://") and host not in ("localhost", "127.0.0.1", "::1") and not host.endswith(".localhost"):
+        console.print("  [yellow]⚠ http:// is not encrypted: use https:// for an app outside this machine.[/yellow]")
+    if os.environ.get("MANTIS_URL"):
+        console.print(f"  [yellow]⚠ $MANTIS_URL ({os.environ['MANTIS_URL']}) is set and comes first.[/yellow]")
+    if not credentials.load_mantis(url):
+        console.print("  Not signed in there yet: run [bold]mantis -auth[/bold].")
+    return 0
+
+
+def _show_url() -> int:
+    saved = config.saved_url()
+    console.print("Mantis app address")
+    console.print(f"  saved (mantis -set-url)    {saved or '[dim]none: automatic[/dim]'}")
+    if os.environ.get("MANTIS_URL"):
+        console.print(f"  $MANTIS_URL                {os.environ['MANTIS_URL']}")
+    console.print(f"  Development app (app.json) {config.discovered_url() or '[dim]not running[/dim]'}")
+    try:
+        app = AppClient.find()
+    except AppError:
+        console.print("[yellow]⚠ No Mantis app answers. Start it, or save its address: mantis -set-url <address>[/yellow]")
+        return 1
+    try:
+        signed = "signed in" if credentials.load_mantis(app.url) else "not signed in (mantis -auth)"
+        console.print(f"In use: [bold]{app.url}[/bold] [dim]({app.location.source})[/dim] · {signed}")
+    finally:
+        app.close()
     return 0
 
 

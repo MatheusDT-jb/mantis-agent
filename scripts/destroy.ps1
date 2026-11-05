@@ -14,9 +14,11 @@
        leftover copies of the data, such as backups or OneDrive history, can't be read without it).
     7. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj,
        Python caches (-KeepDeps).
-  Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models on the host) and installed tools are
-  not touched. The plan is shown first and nothing changes until you type "destroy" (or pass -Yes).
-  Afterwards scripts\start.ps1 reinstalls the dependencies and recreates the data.
+    8. The global `mantis` command, when it was installed from this checkout (-KeepCli), and the Development app's
+       address file ~/.mantis/app.json when no app runs anymore. The CLI's sign-ins and saved address are kept.
+  Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models on the host) and other installed tools
+  are not touched. The plan is shown first and nothing changes until you type "destroy" (or pass -Yes).
+  Afterwards scripts\start.ps1 reinstalls the dependencies and the mantis command and recreates the data.
 .PARAMETER DryRun
   Show what would be destroyed and exit without changing anything (alias -WhatIf).
 .PARAMETER Yes
@@ -32,6 +34,7 @@ param(
     [switch]$KeepData,
     [switch]$KeepDeps,
     [switch]$KeepOllama,
+    [switch]$KeepCli,
     [Alias('WhatIf')][switch]$DryRun,
     [switch]$Yes
 )
@@ -180,6 +183,28 @@ if (-not $KeepDeps) {
     $depDirs = @($candidates | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
 }
 
+# The global `mantis` command: removed only when it runs this checkout's code (start.ps1 reinstalls it).
+$cliInstalled = $false; $cliOther = $null
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    $toolDir = "$(uv tool dir 2>$null)".Trim()
+    $receipt = if ($toolDir) { Join-Path $toolDir 'mantis\uv-receipt.toml' } else { '' }
+    if ($receipt -and (Test-Path -LiteralPath $receipt)) {
+        $receiptText = [IO.File]::ReadAllText($receipt)  # UTF-8: the folder may have non-ASCII characters
+        $here = ((Join-Path $root 'ai-worker') -replace '\\', '/').TrimEnd('/')
+        if ($receiptText -match ('(?i)editable = "' + [regex]::Escape($here) + '"')) { $cliInstalled = $true }
+        elseif ($receiptText -match 'editable = "([^"]+)"') { $cliOther = $Matches[1] }
+    }
+}
+$removeCli = $cliInstalled -and -not $KeepCli
+# The Development app's address for the CLI: stale once no backend that wrote it is running.
+$mantisHome = if ($env:MANTIS_HOME) { $env:MANTIS_HOME } else { Join-Path $env:USERPROFILE '.mantis' }
+$appFile = Join-Path $mantisHome 'app.json'
+$staleAppFile = $false
+if (Test-Path -LiteralPath $appFile) {
+    try { $writer = (Get-Content -LiteralPath $appFile -Raw | ConvertFrom-Json).pid } catch { $writer = $null }
+    $staleAppFile = -not $writer -or -not (Get-Process -Id $writer -ErrorAction SilentlyContinue) -or (@($processes | Where-Object { $_.Id -eq $writer }).Count -gt 0)
+}
+
 # ---- Plan ---------------------------------------------------------------------------------------------------------
 Write-Host "`nDestroy plan:" -ForegroundColor Cyan
 $total = 0
@@ -218,7 +243,12 @@ elseif ($depDirs.Count) {
     Write-Status '[x]' "Dependencies and build outputs ($($depDirs.Count) folders)" Yellow
     Write-Host "          $(($depDirs | ForEach-Object { Get-Relative $_ }) -join ', ')" -ForegroundColor DarkGray
 } else { Write-Status '[--]' 'Dependencies: none installed' DarkGray }
-$total += $dataDirs.Count + $depDirs.Count + [int]$shredKey
+if ($removeCli) { Write-Status '[x]' 'mantis command: uninstalled (start.ps1 installs it again)' Yellow }
+elseif ($cliInstalled) { Write-Status '[--]' 'mantis command: kept (-KeepCli)' DarkGray }
+elseif ($cliOther) { Write-Status '[--]' "mantis command: kept (installed from another checkout: $cliOther)" DarkGray }
+else { Write-Status '[--]' 'mantis command: not installed' DarkGray }
+if ($staleAppFile) { Write-Status '[x]' "CLI discovery file: $appFile (the Development app's address)" Yellow }
+$total += $dataDirs.Count + $depDirs.Count + [int]$shredKey + [int]$removeCli + [int]$staleAppFile
 
 if ($total -eq 0) { Write-Host "`nNothing to destroy." -ForegroundColor Green; exit 0 }
 if ($DryRun) { Write-Host "`nDry run: nothing was changed." -ForegroundColor Green; exit 0 }
@@ -243,6 +273,17 @@ function Remove-Tree([string]$Path) {
 }
 
 $ErrorActionPreference = 'Continue'
+if ($removeCli) {
+    Write-Host "`nUninstalling the mantis command..." -ForegroundColor Cyan
+    # First, so a mantis.exe that runs this checkout's code is not left behind when the files go.
+    $out = @(uv tool uninstall mantis 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -eq 0) { Write-Status '[ok]' 'mantis command uninstalled' Green }
+    else {
+        Write-Status '[!]' 'mantis command could not be uninstalled (is a mantis command still running?)' Yellow
+        $out | Select-Object -Last 5 | ForEach-Object { Write-Host "        $_" -ForegroundColor DarkGray }
+        $failed++
+    }
+}
 if ($processes.Count) {
     Write-Host "`nStopping processes..." -ForegroundColor Cyan
     # The AppHost first: DCP notices and shuts its resources down cleanly (containers included).
@@ -289,7 +330,12 @@ if ($dockerUp -and ($containers.Count + $networks.Count + $volumes.Count + $imag
     }
 }
 
-if ($dataDirs.Count -or $depDirs.Count) { Write-Host "`nDeleting files..." -ForegroundColor Cyan }
+if ($dataDirs.Count -or $depDirs.Count -or $staleAppFile) { Write-Host "`nDeleting files..." -ForegroundColor Cyan }
+if ($staleAppFile) {
+    Remove-Item -LiteralPath $appFile -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $appFile) { Write-Status '[!]' "$appFile could not be deleted" Yellow; $failed++ }
+    else { Write-Status '[ok]' "$appFile deleted" Green }
+}
 foreach ($d in $dataDirs + $depDirs) {
     if (Remove-Tree $d) { Write-Status '[ok]' "$(Get-Relative $d) deleted" Green }
     else { Write-Status '[!]' "$(Get-Relative $d) could not be fully deleted (a program may still have it open)" Yellow; $failed++ }
@@ -305,4 +351,4 @@ if ($shredKey) {
 }
 
 if ($failed) { Write-Host "`nDone with $failed problem(s) - see above. Run the script again after closing what holds the files." -ForegroundColor Yellow; exit 1 }
-Write-Host "`nEnvironment destroyed. Start again with .\scripts\start.ps1 (it reinstalls the dependencies and recreates the data)." -ForegroundColor Green
+Write-Host "`nEnvironment destroyed. Start again with .\scripts\start.ps1 (it reinstalls the dependencies and the mantis command and recreates the data)." -ForegroundColor Green

@@ -123,6 +123,7 @@ builder.Services.AddScoped<RunsMigration>();
 builder.Services.AddScoped<DelegationService>();
 builder.Services.AddHostedService<DelegationExpiryService>();
 if (cae.Mcp.Enabled) builder.Services.AddMantisMcp(cae);
+builder.Services.AddSingleton(sp => new LocalFiles(sp.GetRequiredService<IOptions<CaeOptions>>().Value, dataDir));
 if (ring is not null) builder.Services.AddScoped<EncryptionMigration>();
 if (builder.Configuration["Blob:Provider"] == "S3") builder.Services.AddSingleton<S3BlobStore>();
 else builder.Services.AddSingleton<FileSystemBlobStore>();
@@ -238,6 +239,7 @@ app.MapDemo();
 app.MapInternal();
 app.MapHub<RunHub>("/hubs/runs").RequireScope(Scopes.RunsRead);
 if (cae.Mcp.Enabled) app.MapMantisMcp(cae);
+CliDiscovery.Register(app);
 
 app.Run();
 

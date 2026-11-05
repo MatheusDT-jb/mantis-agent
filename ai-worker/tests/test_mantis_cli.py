@@ -156,7 +156,7 @@ def test_app_candidates_order(isolated_home, monkeypatch):
 def test_find_uses_first_answering_candidate_without_sending_the_token(isolated_home):
     isolated_home.mkdir(parents=True)
     (isolated_home / "app.json").write_text(json.dumps({"url": "http://dev:1"}))
-    credentials.save_mantis({"access_token": "secret", "refresh_token": "r", "expires_at": time.time() + 3600})
+    credentials.save_mantis("http://dev:1", {"access_token": "secret", "refresh_token": "r", "expires_at": time.time() + 3600})
     seen_auth = []
 
     def handler(req: httpx.Request):
@@ -181,16 +181,111 @@ def test_find_does_not_replace_an_explicit_url():
     assert "wrong:9" in str(e.value)
 
 
+# ------------------------------------------------------------------------------------------------ -set-url
+@pytest.mark.parametrize(("given", "expected"), [
+    ("http://localhost:8765", "http://localhost:8765"),
+    ("localhost:8765/", "http://localhost:8765"),
+    ("HTTPS://Mantis.Example.com/", "https://mantis.example.com"),
+    ("http://localhost:8765/mcp", "http://localhost:8765"),
+    ("https://corp.example.com/mantis/api/", "https://corp.example.com/mantis"),
+])
+def test_app_addresses_are_normalized(given, expected):
+    assert config.normalize_app_url(given) == expected
+
+
+@pytest.mark.parametrize("bad", ["", "ftp://x", "http://", "file:///etc/passwd"])
+def test_invalid_app_addresses_are_refused(bad):
+    with pytest.raises(ValueError):
+        config.normalize_app_url(bad)
+
+
+def test_saved_address_comes_after_the_flag_and_env_and_before_discovery(isolated_home, monkeypatch):
+    isolated_home.mkdir(parents=True)
+    (isolated_home / "app.json").write_text(json.dumps({"url": "http://localhost:5123/"}))
+    config.save_url("https://mantis.example.com")
+    assert [c.url for c in config.app_candidates()] == ["https://mantis.example.com", "http://localhost:5123", config.PRODUCTION_STYLE_URL]
+    monkeypatch.setenv("MANTIS_URL", "http://env:1")
+    candidates = config.app_candidates("http://flag:2")
+    assert [c.url for c in candidates][:3] == ["http://flag:2", "http://env:1", "https://mantis.example.com"]
+    assert [c.explicit for c in candidates] == [True, True, True, False, False]
+
+
+def test_a_saved_address_that_does_not_answer_is_not_replaced(isolated_home):
+    config.save_url("https://down.example.com")
+
+    def handler(req):
+        if req.url.host == "localhost":
+            return httpx.Response(200, json={"mode": "Prod"})  # the Production-style default would answer
+        raise httpx.ConnectError("refused", request=req)
+
+    with pytest.raises(AppError) as e:
+        AppClient.find(transport=httpx.MockTransport(handler))
+    assert "down.example.com" in str(e.value) and "localhost:8088" not in str(e.value)
+    assert "mantis -set-url" in str(e.value)
+
+
+def test_set_url_saves_shows_and_goes_back_to_automatic(isolated_home, monkeypatch, capsys):
+    monkeypatch.setattr(AppClient, "probe", staticmethod(lambda url, transport=None: {"mode": "Dev"}))
+    assert run_cli(["-set-url", "localhost:8765/mcp"]) == 0
+    assert config.saved_url() == "http://localhost:8765"
+    out = capsys.readouterr().out
+    assert "App address saved: http://localhost:8765" in out and "Mantis answers there (Dev mode)" in out
+    assert "Not signed in there yet" in out
+
+    monkeypatch.setattr(AppClient, "probe", staticmethod(lambda url, transport=None: None))
+    assert run_cli(["-set-url", "http://mantis.example.com"]) == 0
+    out = capsys.readouterr().out
+    assert "Nothing answers as a Mantis app there" in out and "http:// is not encrypted" in out
+    assert config.saved_url() == "http://mantis.example.com"
+
+    assert run_cli(["-set-url", "auto"]) == 0
+    assert config.saved_url() is None and "automatic again" in capsys.readouterr().out
+
+    assert run_cli(["-set-url", "ftp://nope"]) == 2
+    assert run_cli(["-set-url", "http://x", "-simple"]) == 2
+
+
+def test_set_url_without_a_value_shows_where_the_app_is(isolated_home, monkeypatch, capsys):
+    config.save_url("http://app")
+    _use_fake(monkeypatch, FakeApp())
+    assert run_cli(["-set-url"]) == 0
+    out = capsys.readouterr().out
+    assert "saved (mantis -set-url)    http://app" in out and "In use: http://app" in out and "not signed in" in out
+
+
+def test_each_app_keeps_its_own_sign_in_and_tokens_never_cross(isolated_home):
+    credentials.save_mantis("https://prod.example.com", {"access_token": "prod-secret", "refresh_token": "r", "expires_at": time.time() + 3600})
+    seen = []
+
+    def local(req: httpx.Request):
+        seen.append(req.headers.get("authorization"))
+        return httpx.Response(200, json={"authenticated": False})
+
+    app = AppClient(AppLocation("http://localhost:8765", "test"), transport=httpx.MockTransport(local))
+    assert app.current_account() is None
+    assert seen == []  # not even asked: no sign-in for this address
+    app.http.get("/api/auth/me")
+    assert seen == [None]  # the production token is never sent to another address
+    assert credentials.load_mantis("HTTPS://prod.example.com/")["access_token"] == "prod-secret"  # same app, other spelling
+
+
+def test_sign_ins_of_the_first_versions_are_not_used(isolated_home):
+    credentials._set(credentials._MANTIS, json.dumps({"access_token": "old", "refresh_token": "r", "expires_at": time.time() + 99}))
+    assert credentials.load_mantis("http://app") is None
+    credentials.save_mantis("http://app", {"access_token": "new", "refresh_token": "r2", "expires_at": 1})
+    assert credentials._get(credentials._MANTIS) is None  # removed on the next sign-in
+
+
 # ------------------------------------------------------------------------------------------------ credentials
 def test_credentials_file_store(isolated_home):
-    assert credentials.load_github() is None and credentials.load_mantis() is None
+    assert credentials.load_github() is None and credentials.load_mantis("http://app") is None
     credentials.save_github("gho_x", "octo")
-    credentials.save_mantis({"access_token": "a", "refresh_token": "r", "expires_at": 1})
+    credentials.save_mantis("http://app", {"access_token": "a", "refresh_token": "r", "expires_at": 1})
     assert credentials.load_github()["login"] == "octo"
-    assert credentials.load_mantis()["refresh_token"] == "r"
+    assert credentials.load_mantis("http://app")["refresh_token"] == "r"
     credentials.save_github(None)
-    credentials.save_mantis(None)
-    assert credentials.load_github() is None and credentials.load_mantis() is None
+    credentials.save_mantis("http://app", None)
+    assert credentials.load_github() is None and credentials.load_mantis("http://app") is None
     assert (isolated_home / "credentials.json").exists()
 
 
@@ -257,7 +352,7 @@ class FakeApp:
     def seed(self, expires_in: float = 3600) -> None:
         """Saves a valid token set on the machine, as after `mantis -auth`."""
         t = self.issue()
-        credentials.save_mantis({"access_token": t["access_token"], "refresh_token": t["refresh_token"],
+        credentials.save_mantis("http://app", {"access_token": t["access_token"], "refresh_token": t["refresh_token"],
                                  "expires_at": time.time() + expires_in})
 
     def authed(self, req: httpx.Request) -> bool:
@@ -402,7 +497,7 @@ def test_auth_runs_the_mantis_device_flow(monkeypatch, capsys):
     fake = FakeApp(pending_polls=2)
     _use_fake(monkeypatch, fake)
     assert commands.cmd_auth(None) == 0
-    saved = credentials.load_mantis()
+    saved = credentials.load_mantis("http://app")
     assert saved["access_token"] in fake.access and saved["refresh_token"] in fake.refresh
     assert fake.device_requests[0]["client_id"] == "mantis-cli" and "offline_access" in fake.device_requests[0]["scope"]
     text = capsys.readouterr().out
@@ -430,21 +525,22 @@ def test_logout_revokes_the_grant_and_forgets_it(monkeypatch):
     fake = FakeApp()
     _use_fake(monkeypatch, fake)
     fake.seed()
-    rt = credentials.load_mantis()["refresh_token"]
+    rt = credentials.load_mantis("http://app")["refresh_token"]
     assert commands.cmd_logout(None) == 0
     assert fake.revoked == [rt] and rt not in fake.refresh
-    assert credentials.load_mantis() is None
+    assert credentials.load_mantis("http://app") is None
 
 
 def test_logout_without_the_app_still_forgets_locally(monkeypatch, capsys):
-    credentials.save_mantis({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 99})
+    monkeypatch.setenv("MANTIS_URL", "http://app")
+    credentials.save_mantis("http://app", {"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 99})
 
     def unreachable(cls, url=None, transport=None):
         raise AppError("not reachable")
 
     monkeypatch.setattr(commands.AppClient, "find", classmethod(unreachable))
     assert commands.cmd_logout(None) == 0
-    assert credentials.load_mantis() is None and "Connected devices" in capsys.readouterr().out
+    assert credentials.load_mantis("http://app") is None and "Connected devices" in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------------------------------------ token renewal
@@ -452,9 +548,9 @@ def test_expiring_token_is_renewed_before_the_request(monkeypatch):
     fake = FakeApp()
     _use_fake(monkeypatch, fake)
     fake.seed(expires_in=10)  # inside the renewal margin
-    old = credentials.load_mantis()
+    old = credentials.load_mantis("http://app")
     assert commands.cmd_telemetry("1", None) == 0
-    new = credentials.load_mantis()
+    new = credentials.load_mantis("http://app")
     assert new["refresh_token"] != old["refresh_token"] and old["refresh_token"] not in fake.refresh  # rotated
 
 
@@ -465,7 +561,7 @@ def test_rejected_token_is_renewed_once_after_a_401(monkeypatch):
     fake.access.clear()  # e.g. the server restarted its token store; the refresh token still works
     _terminal(monkeypatch, False)
     assert commands.cmd_telemetry("1", None) == 0
-    assert credentials.load_mantis()["access_token"] in fake.access
+    assert credentials.load_mantis("http://app")["access_token"] in fake.access
 
 
 def test_revoked_grant_asks_to_sign_in_again(monkeypatch):
@@ -478,7 +574,7 @@ def test_revoked_grant_asks_to_sign_in_again(monkeypatch):
     with pytest.raises(commands.CliError) as e:
         commands.cmd_telemetry("1", None)
     assert "mantis -auth" in str(e.value)
-    assert credentials.load_mantis() is None  # the dead grant isn't kept
+    assert credentials.load_mantis("http://app") is None  # the dead grant isn't kept
 
 
 def test_missing_sign_in_starts_the_device_flow_at_a_terminal(monkeypatch, capsys):
@@ -626,7 +722,7 @@ def test_simple_needs_only_github_and_never_the_app(tmp_path, monkeypatch, no_ap
     golden = tmp_path / "g.csv"
     golden.write_text("x")
     _terminal(monkeypatch, False)
-    credentials.save_mantis(None)  # no Mantis account at all
+    credentials.save_mantis("http://app", None)  # no Mantis account at all
     with pytest.raises(commands.CliError) as e:
         commands.cmd_run_simple([str(tmp_path / "a.pdf")], str(golden), None)
     assert "mantis -simple -auth" in str(e.value)
@@ -634,9 +730,9 @@ def test_simple_needs_only_github_and_never_the_app(tmp_path, monkeypatch, no_ap
 
 def test_simple_logout_deletes_only_the_github_token(no_app):
     credentials.save_github("gho_x", "octo")
-    credentials.save_mantis({"access_token": "a", "refresh_token": "r", "expires_at": 1})
+    credentials.save_mantis("http://app", {"access_token": "a", "refresh_token": "r", "expires_at": 1})
     assert commands.cmd_simple_logout() == 0
-    assert credentials.load_github() is None and credentials.load_mantis() is not None
+    assert credentials.load_github() is None and credentials.load_mantis("http://app") is not None
 
 
 def test_mantis_oauth_refresh_returns_none_on_invalid_grant():

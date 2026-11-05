@@ -12,6 +12,7 @@ import { ROOT, REPO, RESULTS, SHOTS, Suite, sleep, waitFor, englishNoTour, signI
 
 const WEB = (process.env.BASE_URL ?? 'http://localhost:5399').replace(/\/$/, '')
 const API = (process.env.API_URL ?? 'http://localhost:5391').replace(/\/$/, '')
+const API_BASE = API.toLowerCase() // the app address as the CLI normalizes it (lower-case, no trailing slash)
 const UNREACHABLE = 'http://127.0.0.1:9'
 const PY = path.join(REPO, 'ai-worker', '.venv', 'Scripts', 'python.exe')
 const ENTRY = "import sys; sys.argv[0]='mantis'; from app.mantis_cli import main; main()"
@@ -56,6 +57,7 @@ function cliEnv(home, url = API) {
     ...process.env, PYTHONPATH: path.join(REPO, 'ai-worker'), MANTIS_HOME: home, MANTIS_CREDENTIAL_STORE: 'file',
     MANTIS_URL: url, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', COLUMNS: '160', NO_COLOR: '1', CAE_COPILOT_HOME: COPILOT_HOME,
   }
+  if (url === null) delete env.MANTIS_URL // the address comes from MANTIS_HOME (mantis -set-url) or discovery
   // -simple must use only the credential it saved, never a token inherited from this shell
   for (const k of ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'PYTHONHOME', 'VIRTUAL_ENV']) delete env[k]
   return env
@@ -120,7 +122,9 @@ function readCredentials(home) {
   }
   return { exists: true, file, data, shape, text }
 }
-const mantisTokens = (home) => { const v = readCredentials(home).data['mantis-oauth']; return v ? JSON.parse(v) : null }
+// One sign-in per app address (mantis -set-url): the key names the app the tokens belong to.
+const TOKEN_KEY = `mantis-oauth:${API_BASE}`
+const mantisTokens = (home) => { const v = readCredentials(home).data[TOKEN_KEY]; return v ? JSON.parse(v) : null }
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 /** Output folder: files present, run_manifest.json lists outputs that exist with the hashes it records. */
@@ -262,8 +266,8 @@ try {
     ['`-simple -runs`', ['-simple', '-runs'], '-tel and -runs show your runs in the app; -simple runs never reach the app.'],
     ['`-simple -tel`', ['-simple', '-tel'], '-tel and -runs show your runs in the app; -simple runs never reach the app.'],
     ['an unknown option', ['-r', '-d', 'notices', '--bogus'], 'mantis: unrecognized arguments: --bogus'],
-    ['two commands (`-auth -runs`)', ['-auth', '-runs'], 'choose one command: -r, -runs, -auth, -tel or -logout, with -simple for the standalone ones (-runs -auth given).'],
-    ['only options, no command (`-d`)', ['-d', 'notices'], 'choose one command: -r, -runs, -auth, -tel or -logout, with -simple for the standalone ones (none given).'],
+    ['two commands (`-auth -runs`)', ['-auth', '-runs'], 'choose one command: -r, -runs, -auth, -tel, -logout or -set-url, with -simple for the standalone ones (-runs -auth given).'],
+    ['only options, no command (`-d`)', ['-d', 'notices'], 'choose one command: -r, -runs, -auth, -tel, -logout or -set-url, with -simple for the standalone ones (none given).'],
     ['`-gr` without `-r`', ['-runs', '-gr', GOLDEN], '-d, -gr and -o go with -r.'],
     ['`-in` with `-simple -r`', ['-simple', '-r', '-d', 'notices', '-gr', GOLDEN, '-in', '1'], '-in and --new go with -r (runs in the app).'],
     ['`--execution` without `-tel`', ['-runs', '--execution', '2'], '--execution goes with -tel.'],
@@ -286,7 +290,7 @@ try {
     await suite.step(null, `\`${commandLine(args)}\` when not signed in asks to run mantis -auth`, async (t) => {
       const p = await mantis(t, args)
       expectExit(t, p, 1)
-      expectOut(t, p, 'Not signed in to Mantis. Run `mantis -auth` first.')
+      expectOut(t, p, `Not signed in to Mantis at ${API_BASE}. Run \`mantis -auth\` first.`)
       expectNoOut(t, p, /Enter\s+[A-Z0-9]{4}-/, 'started a device sign-in without a terminal')
       expectNoOut(t, p, 'New run', 'created a run without a sign-in')
     })
@@ -294,8 +298,72 @@ try {
   await suite.step(null, '`mantis -logout` when not signed in says so (exit 0) and writes nothing', async (t) => {
     const p = await mantis(t, ['-logout'])
     expectExit(t, p, 0)
-    expectOut(t, p, 'Not signed in to Mantis.')
+    expectOut(t, p, `Not signed in to Mantis at ${API_BASE}.`)
     t.check(!readCredentials(HOME_A).exists, 'a credentials file was written before any sign-in')
+  })
+
+  // ================================================================== 2b. app address (-set-url)
+  suite.startSection('App address (-set-url)', 'Where the CLI finds the app, without MANTIS_URL: the Development backend writes its fixed address to app.json; in a fresh MANTIS_HOME nothing answers until `mantis -set-url` saves an address (a pasted /mcp URL is cut back to the app); a saved address that doesn\'t answer is not replaced by another one; `auto` goes back to discovery.')
+  const HOME_URL = path.join(WORK, 'home-set-url')
+  fs.mkdirSync(HOME_URL, { recursive: true })
+  const plain = { home: HOME_URL, url: null }
+  await suite.step(null, 'The Development backend writes its fixed address to MANTIS_HOME/app.json (what -r, -runs and -tel find by default)', async (t) => {
+    const file = path.join(ROOT, '.stack', 'mantis-home', 'app.json')
+    t.check(fs.existsSync(file), `${path.relative(REPO, file)} was not written by the backend`)
+    const disc = JSON.parse(fs.readFileSync(file, 'utf8'))
+    t.capture('json', path.relative(REPO, file), disc)
+    t.check(disc.url === API_BASE, `app.json url ${disc.url}, expected ${API_BASE} (the MCP URL's origin)`)
+  })
+  await suite.step(null, '`mantis -set-url` in a fresh MANTIS_HOME (no MANTIS_URL): nothing saved, no app answers (exit 1)', async (t) => {
+    const p = await mantis(t, ['-set-url'], plain)
+    expectExit(t, p, 1)
+    expectOut(t, p, 'none: automatic')
+    expectOut(t, p, 'mantis -set-url <address>')
+  })
+  await suite.step(null, '`mantis -runs` there: not reachable, and the message says how to set the address', async (t) => {
+    const p = await mantis(t, ['-runs'], plain)
+    expectExit(t, p, 1)
+    expectOut(t, p, 'The Mantis app is not reachable')
+    expectOut(t, p, 'mantis -set-url <address>')
+  })
+  await suite.step(null, `\`mantis -set-url ${API_BASE}/mcp\` saves ${API_BASE} (the app answers) in MANTIS_HOME/config.json`, async (t) => {
+    const p = await mantis(t, ['-set-url', `${API_BASE}/mcp`], plain)
+    expectExit(t, p, 0)
+    expectOut(t, p, `App address saved: ${API_BASE}`)
+    expectOut(t, p, 'Mantis answers there (Dev mode)')
+    expectOut(t, p, 'Not signed in there yet')
+    const saved = JSON.parse(fs.readFileSync(path.join(HOME_URL, 'config.json'), 'utf8'))
+    t.capture('json', 'config.json', saved)
+    t.check(saved.url === API_BASE, `config.json url ${saved.url}`)
+  })
+  await suite.step(null, '`mantis -set-url` shows the address in use and where it comes from', async (t) => {
+    const p = await mantis(t, ['-set-url'], plain)
+    expectExit(t, p, 0)
+    expectOut(t, p, `In use: ${API_BASE} (saved with mantis -set-url)`)
+    expectOut(t, p, 'not signed in (mantis -auth)')
+  })
+  await suite.step(null, '`mantis -runs` now reaches the saved address (and asks to sign in there)', async (t) => {
+    const p = await mantis(t, ['-runs'], plain)
+    expectExit(t, p, 1)
+    expectOut(t, p, `Not signed in to Mantis at ${API_BASE}. Run \`mantis -auth\` first.`)
+  })
+  await suite.step(null, 'A saved address that doesn\'t answer is kept and not replaced by another one', async (t) => {
+    const set = await mantis(t, ['-set-url', 'http://127.0.0.1:9'], plain)
+    expectExit(t, set, 0)
+    expectOut(t, set, 'Nothing answers as a Mantis app there right now; the address is saved anyway.')
+    const p = await mantis(t, ['-runs'], plain)
+    expectExit(t, p, 1)
+    expectOut(t, p, 'http://127.0.0.1:9 (saved with mantis -set-url)')
+    expectNoOut(t, p, 'localhost:8088', 'fell back to the Production-style address')
+  })
+  await suite.step(null, '`mantis -set-url auto` goes back to discovery; an invalid address is refused (exit 2)', async (t) => {
+    const p = await mantis(t, ['-set-url', 'auto'], plain)
+    expectExit(t, p, 0)
+    expectOut(t, p, 'App address: automatic again')
+    t.check(!('url' in JSON.parse(fs.readFileSync(path.join(HOME_URL, 'config.json'), 'utf8'))), 'the address is still saved')
+    const bad = await mantis(t, ['-set-url', 'ftp://nope'], plain)
+    expectExit(t, bad, 2)
+    expectOut(t, bad, 'Not an http(s) address')
   })
 
   // ================================================================== 3. sign-in
@@ -306,7 +374,7 @@ try {
     t.check(c.exists, `${c.file} was not written`)
     t.capture('json', 'credentials.json (token values masked)', c.shape)
     const tokens = mantisTokens(HOME_A)
-    t.check(tokens?.access_token && tokens?.refresh_token, 'no access/refresh token saved under mantis-oauth')
+    t.check(tokens?.access_token && tokens?.refresh_token, `no access/refresh token saved under ${TOKEN_KEY}`)
     t.check(typeof tokens.expires_at === 'number' && tokens.expires_at * 1000 > Date.now(), 'expires_at missing or in the past')
     t.check(!c.text.includes(PASSWORD), 'the account password is in the credentials file')
     t.check(!/password/i.test(c.text), 'a password field is in the credentials file')
@@ -575,7 +643,7 @@ try {
     expectNoOut(t, p, "didn't confirm", 'the app did not confirm the revocation')
     const c = readCredentials(HOME_A)
     t.capture('json', 'credentials.json after -logout (token values masked)', c.shape)
-    t.check(!c.data['mantis-oauth'], 'the Mantis tokens are still saved')
+    t.check(!c.data[TOKEN_KEY], 'the Mantis tokens are still saved')
   })
   await suite.step(webA.page, 'Account → Connected devices shows no device', async (t) => {
     const devices = await webA.get('/api/me/devices')
@@ -587,25 +655,25 @@ try {
   await suite.step(null, '`mantis -runs` after sign-out asks to run mantis -auth', async (t) => {
     const p = await mantis(t, ['-runs'])
     expectExit(t, p, 1)
-    expectOut(t, p, 'Not signed in to Mantis. Run `mantis -auth` first.')
+    expectOut(t, p, `Not signed in to Mantis at ${API_BASE}. Run \`mantis -auth\` first.`)
   })
   await suite.step(null, '`mantis -logout` again: not signed in (exit 0)', async (t) => {
     const p = await mantis(t, ['-logout'])
     expectExit(t, p, 0)
-    expectOut(t, p, 'Not signed in to Mantis.')
+    expectOut(t, p, `Not signed in to Mantis at ${API_BASE}.`)
   })
   await suite.step(null, 'A copy of the old sign-in, put back in MANTIS_HOME, is refused by the app (grant revoked)', async (t) => {
-    t.check(savedSignIn.includes('mantis-oauth'), 'no saved sign-in to restore')
+    t.check(savedSignIn.includes(TOKEN_KEY), 'no saved sign-in to restore')
     fs.writeFileSync(path.join(HOME_A, 'credentials.json'), savedSignIn)
     try {
       const p = await mantis(t, ['-runs'])
       expectExit(t, p, 1)
-      expectOut(t, p, 'Not signed in to Mantis. Run `mantis -auth` first.')
+      expectOut(t, p, `Not signed in to Mantis at ${API_BASE}. Run \`mantis -auth\` first.`)
       expectNoOut(t, p, RUN_NAME, 'the revoked tokens still read the runs')
       t.check(!mantisTokens(HOME_A), 'the refused tokens were not deleted from MANTIS_HOME')
     } finally {
       const c = readCredentials(HOME_A)
-      if (c.data['mantis-oauth']) { delete c.data['mantis-oauth']; fs.writeFileSync(c.file, JSON.stringify(c.data, null, 2)) }
+      if (c.data[TOKEN_KEY]) { delete c.data[TOKEN_KEY]; fs.writeFileSync(c.file, JSON.stringify(c.data, null, 2)) }
     }
   })
 
@@ -670,7 +738,7 @@ try {
     const c = readCredentials(HOME_B)
     t.capture('json', 'credentials.json of account B (token values masked)', c.shape)
     t.check(JSON.parse(c.data.github ?? '{}').token === token, 'the GitHub token was not saved')
-    t.check(!!c.data['mantis-oauth'], "account B's Mantis sign-in is missing")
+    t.check(!!c.data[TOKEN_KEY], "account B's Mantis sign-in is missing")
     seeded = true
   })
   await suite.step(null, '`mantis -simple -r -d <pdf> -gr <csv> -o out-simple --no-check` runs with Copilot on this machine (app unreachable)', async (t) => {
@@ -694,7 +762,7 @@ try {
     const c = readCredentials(HOME_B)
     t.capture('json', 'credentials.json of account B after -simple -logout (token values masked)', c.shape)
     t.check(!c.data.github, 'the GitHub credential is still saved')
-    t.check(!!c.data['mantis-oauth'], 'the Mantis sign-in was deleted too')
+    t.check(!!c.data[TOKEN_KEY], 'the Mantis sign-in was deleted too')
     const runs = await mantis(t, ['-runs'], { home: HOME_B })
     expectExit(t, runs, 0)
     expectOut(t, runs, `No runs in ${ACCOUNT_B.email}'s account yet.`)

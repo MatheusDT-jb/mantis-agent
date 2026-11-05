@@ -75,24 +75,24 @@ class MantisAuth(httpx.Auth):
         self.transport = transport
 
     def refresh_now(self) -> bool:
-        tokens = credentials.load_mantis()
+        tokens = credentials.load_mantis(self.app_url)
         if not tokens or not tokens.get("refresh_token"):
             return False
         with httpx.Client(timeout=30.0, transport=self.transport) as http:
             new = refresh(self.app_url, tokens["refresh_token"], http)
         if new is None:
-            credentials.save_mantis(None)  # the grant is gone: the next command signs in again
+            credentials.save_mantis(self.app_url, None)  # the grant is gone: the next command signs in again
             return False
-        credentials.save_mantis(new)
+        credentials.save_mantis(self.app_url, new)
         return True
 
     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
-        tokens = credentials.load_mantis()
+        tokens = credentials.load_mantis(self.app_url)
         if tokens and tokens.get("expires_at", 0) < time.time() + REFRESH_MARGIN and self.refresh_now():
-            tokens = credentials.load_mantis()
+            tokens = credentials.load_mantis(self.app_url)
         if tokens:
             request.headers["Authorization"] = "Bearer " + tokens["access_token"]
         response = yield request
         if response.status_code == 401 and tokens and self.refresh_now():
-            request.headers["Authorization"] = "Bearer " + credentials.load_mantis()["access_token"]
+            request.headers["Authorization"] = "Bearer " + credentials.load_mantis(self.app_url)["access_token"]
             yield request

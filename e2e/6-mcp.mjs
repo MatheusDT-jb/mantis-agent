@@ -965,6 +965,39 @@ await suite.step(null, 'B: list-golden-sets does not show A\'s sets; get-golden-
   t.check(!tel.executions.some((e) => e.run_id === state.runId), 'B\'s telemetry lists A\'s executions')
 })
 
+// ================================================================== 8b. files by path
+suite.startSection('Files by path', 'add-documents-from-paths: the server reads files and folders from this machine\'s disk (no base64): a folder gives its supported files, the same files again are reused, and paths outside the rules are refused (outside the user folder, inside a hidden folder such as e2e/.stack with the stack\'s master key, relative). upload-golden-records takes csv_path. Account A, on its OAuth token.')
+await suite.step(null, `add-documents-from-paths with the documents folder → its ${fs.readdirSync(DOCS).filter((f) => f.endsWith('.pdf')).length} PDFs, bytes equal to the files`, async (t) => {
+  const run = ok(t, await call(t, cliA, 'create-run', { name: `MCP paths ${STAMP}` }), 'create-run')
+  state.pathsRun = run.run_id
+  const r = ok(t, await call(t, cliA, 'add-documents-from-paths', { run_id: run.run_id, paths: [DOCS] }), 'add-documents-from-paths')
+  const pdfs = fs.readdirSync(DOCS).filter((f) => f.endsWith('.pdf')).sort()
+  t.check(JSON.stringify(r.documents.map((d) => d.file_name).sort()) === JSON.stringify(pdfs), `stored: ${r.documents.map((d) => d.file_name).join(', ')}`)
+  const wrong = r.documents.filter((d) => d.sha256 !== sha(bytesOf(d.file_name)))
+  t.check(wrong.length === 0, `SHA-256 differs from the file: ${wrong.map((d) => d.file_name).join(', ')}`)
+  t.check(r.documents.every((d) => path.dirname(d.path) === DOCS), 'the returned paths are not the files read')
+  state.pathDocs = Object.fromEntries(r.documents.map((d) => [d.file_name, d.document_id]))
+  t.note(`${r.documents.length} documents read from ${path.relative(REPO, DOCS)}; skipped (unsupported): ${(r.skipped_unsupported ?? []).join(', ') || 'none'}`)
+})
+await suite.step(null, 'The same file again (by path) is reused: same document id', async (t) => {
+  const r = ok(t, await call(t, cliA, 'add-documents-from-paths', { run_id: state.pathsRun, paths: [path.join(DOCS, D1)] }), 'add-documents-from-paths again')
+  t.check(r.documents[0]?.document_id === state.pathDocs[D1], `new id ${r.documents[0]?.document_id}`)
+})
+await suite.step(null, 'Refused: a file outside the user folder, the stack\'s master key in the hidden e2e/.stack folder, a relative path', async (t) => {
+  const outside = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'win.ini') : '/etc/hostname'
+  const masterKey = path.join(ROOT, '.stack', 'master-key.txt')
+  for (const [p, code] of [[outside, 'PATH_NOT_ALLOWED'], [masterKey, 'PATH_NOT_ALLOWED'], [path.join('documents', D1), 'INVALID_PATH']]) {
+    const r = await call(t, cliA, 'add-documents-from-paths', { run_id: state.pathsRun, paths: [p] })
+    err(t, r, 'no_documents', `add-documents-from-paths ${p}`)
+    t.check(r.sc.details?.rejected?.[0]?.error === code, `${p}: ${JSON.stringify(r.sc.details?.rejected)}`)
+  }
+})
+await suite.step(null, 'upload-golden-records with csv_path (the golden records file read from disk)', async (t) => {
+  const r = ok(t, await call(t, cliA, 'upload-golden-records', { csv_path: path.join(REPO, 'golden_records', 'golden records.csv'), run_id: state.pathsRun }), 'upload-golden-records csv_path')
+  t.check(r.rows > 0 && r.run_id === state.pathsRun, `rows ${r.rows}`)
+  t.note(`golden set ${r.name} v${r.version}: ${r.rows} rows`)
+})
+
 // ================================================================== 9. sign VS Code out
 suite.startSection('Revoke the MCP sign-in', 'Your account → Connected devices → Revoke on Visual Studio Code: its OAuth tokens stop working on the next call, and /mcp points to the sign-in again.')
 await suite.step(page, 'Revoke Visual Studio Code in Connected devices → the OAuth token gets 401 on /mcp', async (t) => {

@@ -23,7 +23,9 @@ public static class McpSetup
 
     public const string Instructions = """
         Mantis reads Brazilian corporate-action notices (avisos aos acionistas) and produces one auditable JSON record per
-        document plus an exceptions report. Start with execute-workflow (documents as base64 or text + golden records CSV).
+        document plus an exceptions report. Start with execute-workflow (documents as base64 or text + golden records CSV),
+        or create-run + add-documents. Files on this machine: add-documents-from-paths and upload-golden-records csv_path
+        read them by path, without base64 (when Mantis runs on this machine).
         Steps that need an AI provider are handed to you as tasks: read each packet's instructions, check the document with
         the investigation tools (search-document, get-page-text, get-page-image, ...), and answer with submit-task-result
         using a JSON object that matches the packet's result_schema. When the run is completed, call get-run-outputs and

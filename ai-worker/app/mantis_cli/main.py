@@ -35,6 +35,11 @@ With your Mantis account (the app must be running)
   mantis -logout
       Sign out: ends this device's session in the app and deletes the local sign-in.
 
+  mantis -set-url [<address> | auto]
+      Where the app is. With an address (a production URL such as https://mantis.example.com, or a local one such as
+      http://localhost:8765), saves it for every command; with auto, goes back to finding it automatically; without
+      a value, shows the address in use and where it comes from. Each address keeps its own sign-in (mantis -auth).
+
 Standalone, without the app (only this machine and Copilot through your GitHub account)
   mantis -simple -auth
       Sign in to GitHub for the models of -simple. Shows a code and a URL; enter the code there.
@@ -59,11 +64,13 @@ Options
   -in, --in RUN              With -r: add the documents to this run (number, name or id) instead of a new one.
   --new                      With -r -in: execute only the run's documents that weren't executed yet.
   --execution N              With -tel: show execution #N of the run (default: the latest).
-  -url, --url URL            Mantis app address. Otherwise $MANTIS_URL, then the address the app writes to
-                             ~/.mantis/app.json when started in Development, then http://localhost:8088.
-Every option also works with two dashes (--auth, --run, --runs, --simple, --tel, --logout, --help).
+  -url, --url URL            Mantis app address for this command only. Otherwise $MANTIS_URL, then the address
+                             saved with -set-url, then the one the app writes to ~/.mantis/app.json when started in
+                             Development, then http://localhost:8088.
+Every option also works with two dashes (--auth, --run, --runs, --set-url, --simple, --tel, --logout, --help).
 
 Examples
+  mantis -set-url http://localhost:8765
   mantis -auth
   mantis -r -d ./notices -gr "./golden records.csv"
   mantis -runs
@@ -87,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-simple", "--simple", action="store_true")
     p.add_argument("-auth", "--auth", action="store_true")
     p.add_argument("-logout", "--logout", action="store_true")
+    p.add_argument("-set-url", "--set-url", nargs="?", const="", default=None, dest="set_url", metavar="URL")
     p.add_argument("-tel", "--tel", "--telemetry", nargs="?", const="", default=None, metavar="RUN")
     p.add_argument("-help", "--help", "-h", "-?", action="store_true", dest="help")
     p.add_argument("-d", "--documents", nargs="+", action="extend", default=[], metavar="PATH")
@@ -114,15 +122,17 @@ def run_cli(argv: list[str]) -> int:
     if args.help or not argv:
         print(HELP)
         return 0
-    if args.simple and not (args.auth or args.logout or args.tel is not None or args.runs):
+    if args.simple and not (args.auth or args.logout or args.tel is not None or args.runs or args.set_url is not None):
         args.run = True  # `mantis -simple -d ...` is accepted as `mantis -simple -r -d ...`
     commands = [name for name, on in (("-r", args.run), ("-runs", args.runs), ("-auth", args.auth), ("-tel", args.tel is not None),
-                                      ("-logout", args.logout)) if on]
+                                      ("-logout", args.logout), ("-set-url", args.set_url is not None)) if on]
     if len(commands) != 1:
         given = f"{' '.join(commands)} given" if commands else "none given"
-        return _fail(f"choose one command: -r, -runs, -auth, -tel or -logout, with -simple for the standalone ones ({given}).")
+        return _fail(f"choose one command: -r, -runs, -auth, -tel, -logout or -set-url, with -simple for the standalone ones ({given}).")
     if args.simple and (args.tel is not None or args.runs):
         return _fail("-tel and -runs show your runs in the app; -simple runs never reach the app.")
+    if args.set_url is not None and (args.simple or args.url):
+        return _fail("-set-url saves the app's address: give it as its value (mantis -set-url <address>).")
     if not args.run and (args.documents or args.golden_records or args.out):
         return _fail("-d, -gr and -o go with -r.")
     if args.run and not args.documents:
@@ -148,6 +158,8 @@ def run_cli(argv: list[str]) -> int:
                                     policy=args.policy or "case", investigate=not args.no_check)
         if args.auth:
             return c.cmd_auth(args.url)
+        if args.set_url is not None:
+            return c.cmd_set_url(args.set_url)
         if args.logout:
             return c.cmd_logout(args.url)
         if args.runs:
