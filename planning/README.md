@@ -14,6 +14,7 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 | 6 | [Telemetry page](./06-telemetry.md) | Metrics page (documents, data quality, Copilot token/AI-credit cost, cost per document, time to done): definitions + implementation phases. **Implemented** (§5) |
 | 7 | [Laya as the classifier](./07-laya-pipeline.md) | Laya becomes the classifier (Llama keeps extraction); probe results that ruled out Laya for field extraction |
 | 8 | [Pipeline modes and model selection](./08-pipeline-modes.md) | Hybrid (Laya + Ollama + Copilot) vs Copilot-only mode, a model chooser per LLM step, diagrams and evaluation |
+| 9 | [Code guide](./09-code-guide.md) | The codebase at a macro level, per service (frontend, backend, AI worker): folder-structure diagrams with design decisions, every file and key symbol as a clickable link, flowcharts of the main workflows, and "where do I change…?" |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
 
