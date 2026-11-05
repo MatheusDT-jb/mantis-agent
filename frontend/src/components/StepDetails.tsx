@@ -14,6 +14,7 @@ const STATUS_KEY: Record<string, string> = {
   warning: 'step.statusWarning',
   failed: 'step.statusFailed',
   needs_human: 'step.statusNeedsHuman',
+  awaiting_client: 'step.statusAwaitingClient',
   running: 'step.statusRunning',
   queued: 'step.statusQueued',
   skipped: 'step.statusSkipped',

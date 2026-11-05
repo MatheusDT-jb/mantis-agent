@@ -81,9 +81,9 @@ addStrings('pt', {
   'scope.copilot': 'Usar seu login do Copilot no servidor',
 })
 
-const MCP_SNIPPET = (origin: string) => JSON.stringify({
+const MCP_SNIPPET = (url: string) => JSON.stringify({
   servers: {
-    mantis: { type: 'http', url: `${origin}/mcp`, headers: { Authorization: 'Bearer ${input:mantis-token}' } },
+    mantis: { type: 'http', url, headers: { Authorization: 'Bearer ${input:mantis-token}' } },
   },
   inputs: [{ id: 'mantis-token', type: 'promptString', password: true, description: 'Mantis access token' }],
 }, null, 2)
@@ -125,7 +125,9 @@ export default function AccessTokensModal({ onClose }: { onClose: () => void }) 
     setTimeout(() => setCopied(''), 1500)
   }
   const toggle = (s: string) => setScopes(chosen.includes(s) ? chosen.filter((x) => x !== s) : [...chosen, s])
-  const snippet = MCP_SNIPPET(window.location.origin)
+  const status = useQuery({ queryKey: ['status'], queryFn: api.status })
+  // The server tells where MCP lives (a fixed port in Dev); this origin + /mcp also works (proxied).
+  const snippet = MCP_SNIPPET(status.data?.mcp?.url ?? `${window.location.origin}/mcp`)
 
   return (
     <Modal wide icon="key" title={t('tokens.title')} onClose={onClose}

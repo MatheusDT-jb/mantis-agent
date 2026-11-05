@@ -2,3 +2,4 @@ node_modules/
 .profile/
 results/
 fixtures/
+mcp-output/

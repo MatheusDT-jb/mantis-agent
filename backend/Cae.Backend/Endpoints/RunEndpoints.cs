@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Mcp;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.EntityFrameworkCore;
@@ -25,12 +26,12 @@ public static class RunEndpoints
     {
         var g = app.MapGroup("/api/runs").WithTags("Runs");
 
-        g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Runs.OrderByDescending(r => r.CreatedAt).Take(50)
-                .Select(r => new { r.Id, r.ShortId, r.Status, r.CreatedAt, r.FinishedAt, r.StartedBy, r.UseCopilot, documents = r.Documents.Count })
+        g.MapGet("/", async (string? source, CaeDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Runs.Where(r => source == null || r.Source == source).OrderByDescending(r => r.CreatedAt).Take(50)
+                .Select(r => new { r.Id, r.ShortId, r.Status, r.CreatedAt, r.FinishedAt, r.StartedBy, r.UseCopilot, r.Source, documents = r.Documents.Count })
                 .ToListAsync(ct))).RequireScope(Scopes.RunsRead);
 
-        g.MapPost("/", async (CreateRunRequest req, CaeDbContext db, CurrentUser cu, WorkerClient worker, Audit audit,
+        g.MapPost("/", async (CreateRunRequest req, CaeDbContext db, CurrentUser cu, RunService runs, Audit audit,
             IOptions<CaeOptions> opts, HttpContext http, CancellationToken ct) =>
         {
             if (req.DocumentIds is not { Count: > 0 }) return Results.BadRequest(new { error = "Select at least one document" });
@@ -53,50 +54,14 @@ public static class RunEndpoints
             string[] allowedModelKeys = ["classify", "extract", "investigate", "local_extract"];
             var models = (req.Models ?? []).Where(kv => allowedModelKeys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
                 .ToDictionary(kv => kv.Key, kv => kv.Value!.Trim());
-            var run = new Run
-            {
-                ShortId = Guid.NewGuid().ToString("N")[..10], GoldenSetId = golden.Id, StartedBy = cu.Login, UseCopilot = useCopilot,
-                PolicyProfile = req.PolicyProfile ?? opts.Value.DefaultPolicyProfile,
-                PipelineMode = mode, ModelsJson = models.Count > 0 ? JsonSerializer.Serialize(models) : null,
-            };
-            foreach (var d in docs)
-            {
-                run.Documents.Add(new RunDocument { DocumentId = d.Id, FileName = d.FileName });
-                for (var i = 0; i < RunService.Stages.Length; i++)
-                    run.Steps.Add(new RunStep { DocumentName = d.FileName, Stage = RunService.Stages[i], Order = i });
-            }
-            db.Runs.Add(run);
-            audit.Add(cu.Login, "run.create", "Run", run.Id.ToString(), new { documents = docs.Count, golden = golden.Name, useCopilot, mode, models });
-            await db.SaveChangesAsync(ct);
-
             var callback = opts.Value.InternalBaseUrl ?? $"{http.Request.Scheme}://{http.Request.Host}";
-            try
-            {
-                await worker.StartRunAsync(new
-                {
-                    run_id = run.Id.ToString(),
-                    documents = docs.Select(d => new { id = d.Id.ToString(), file_name = d.FileName, url = $"/internal/documents/{d.Id}/content" }),
-                    golden_csv = golden.CsvContent,
-                    golden_name = golden.Name,
-                    policy_profile = run.PolicyProfile,
-                    callback_url = callback,
-                    use_copilot = useCopilot,
-                    pipeline_mode = mode,
-                    models,
-                }, useCopilot || mode == "copilot" ? token : null, ct);
-                run.Status = RunStatus.Running;
-                run.StartedAt = DateTime.UtcNow;
-            }
-            catch (Exception e)
-            {
-                run.Status = RunStatus.Failed;
-                run.Message = $"AI worker unavailable: {e.Message}";
-            }
-            await db.SaveChangesAsync(ct);
+            var source = http.Request.Headers["X-CAE-Client"].ToString() == "cli" ? "cli" : "ui";
+            var run = await runs.StartAsync(new RunService.RunSpec(docs, golden, req.PolicyProfile ?? opts.Value.DefaultPolicyProfile,
+                mode, useCopilot, models, cu.Login, source), token, callback, audit, ct);
             return Results.Ok(new { run.Id, run.ShortId, run.Status, run.Message, run.UseCopilot });
         }).RequireScope(Scopes.RunsWrite);
 
-        g.MapGet("/{id:guid}", async (Guid id, CaeDbContext db, RunService runs, CancellationToken ct) =>
+        g.MapGet("/{id:guid}", async (Guid id, CaeDbContext db, RunService runs, DelegationService delegations, CancellationToken ct) =>
         {
             var run = await db.Runs.Include(r => r.Documents).Include(r => r.Steps).Include(r => r.GoldenSet)
                 .AsSplitQuery().FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -104,11 +69,14 @@ public static class RunEndpoints
             var records = await db.Records.Where(r => r.RunId == id).OrderBy(r => r.DocumentName)
                 .Select(r => new { r.Id, r.RecordId, r.DocumentName, r.EventType, r.Decision, r.Priority, r.DocumentConfidence, r.ReviewState, r.Version })
                 .ToListAsync(ct);
+            var pending = await delegations.PendingAsync(id, ct);
             return Results.Ok(new
             {
                 run.Id, run.ShortId, run.Status, run.Message, run.PolicyProfile, run.UseCopilot, run.StartedBy, run.CreatedAt,
                 run.StartedAt, run.FinishedAt, golden = new { run.GoldenSet!.Id, run.GoldenSet.Name, run.GoldenSet.Version },
                 run.PipelineMode, models = run.ModelsJson is null ? null : JsonNode.Parse(run.ModelsJson),
+                run.Source, run.Investigator, client = run.ClientInfoJson is null ? null : JsonNode.Parse(run.ClientInfoJson),
+                pendingTasks = pending.Select(t => delegations.Packet(t, full: false)),
                 summary = run.SummaryJson is null ? null : JsonNode.Parse(run.SummaryJson),
                 stages = RunService.Stages,
                 documents = run.Documents.OrderBy(d => d.FileName).Select(d => new { d.DocumentId, d.FileName, d.Status, d.Decision }),
@@ -125,13 +93,16 @@ public static class RunEndpoints
             return s is null ? Results.NotFound() : Results.Text(s.Log);
         }).RequireScope(Scopes.RunsRead);
 
-        g.MapPost("/{id:guid}/cancel", async (Guid id, CaeDbContext db, WorkerClient worker, CurrentUser cu, Audit audit, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/cancel", async (Guid id, CaeDbContext db, WorkerClient worker, DelegationService delegations,
+            CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
             var run = await db.Runs.FindAsync([id], ct);
             if (run is null) return Results.NotFound();
             await worker.CancelRunAsync(id.ToString(), ct);
             audit.Add(cu.Login, "run.cancel", "Run", id.ToString());
             await db.SaveChangesAsync(ct);
+            // A run waiting for the MCP client has nothing running in the worker: cancel its tasks and close it here.
+            if (await delegations.CancelAsync(run, cu.Login, ct)) return Results.Ok(new { id, status = run.Status });
             return Results.Ok(new { id, status = "cancelling" });
         }).RequireScope(Scopes.RunsWrite);
 
@@ -186,70 +157,9 @@ public static class RunEndpoints
             }));
         }).RequireScope(Scopes.RunsRead);
 
-        rv.MapPost("/{id:guid}/resolve", async (Guid id, ResolveRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
-            CurrentUser cu, Audit audit, CancellationToken ct) =>
-        {
-            var task = await db.ReviewTasks.FindAsync([id], ct);
-            if (task is null) return Results.NotFound();
-            var rec = await db.Records.FindAsync([task.RecordRowId], ct);
-            var run = await db.Runs.FindAsync([task.RunId], ct);
-            if (rec is null || run is null) return Results.NotFound();
-            if (string.IsNullOrWhiteSpace(req.Justification)) return Results.BadRequest(new { error = "A justification is required" });
-            var payload = JsonNode.Parse(rec.PayloadJson)!.AsObject();
-            switch (req.Action)
-            {
-                case "approve":
-                case "reject":
-                    task.Status = ReviewStatus.Resolved;
-                    task.Resolution = req.Action == "approve" ? "approved" : "rejected";
-                    rec.ReviewState = req.Action == "approve" ? "approved_by_human" : "rejected_by_human";
-                    break;
-                case "correct":
-                    if (req.Corrections is not { Count: > 0 }) return Results.BadRequest(new { error = "Corrections required" });
-                    var golden = await db.GoldenSets.FindAsync([run.GoldenSetId], ct);
-                    var (updated, error) = await worker.RevalidateAsync(new
-                    {
-                        record = payload,
-                        corrections = req.Corrections.Select(c => new { field = c.Field, value = c.Value, justification = c.Justification ?? req.Justification, by = cu.Login }),
-                        golden_csv = golden!.CsvContent,
-                        policy_profile = run.PolicyProfile,
-                    }, ct);
-                    if (updated is null) return Results.UnprocessableEntity(new { error });
-                    foreach (var c in req.Corrections)
-                        db.Corrections.Add(new Correction
-                        {
-                            ReviewTaskId = task.Id, Field = c.Field, OldValue = payload["fields"]?[c.Field]?["value"]?.ToJsonString(),
-                            NewValue = c.Value, Justification = c.Justification ?? req.Justification!, By = cu.Login,
-                        });
-                    payload = updated;
-                    var stillNeedsReview = payload["routing"]?["decision"]?.GetValue<string>() == "HUMAN_REVIEW";
-                    task.ReasonsJson = payload["routing"]?["reasons"]?.ToJsonString() ?? "[]";
-                    if (!stillNeedsReview)
-                    {
-                        task.Status = ReviewStatus.Resolved;
-                        task.Resolution = "corrected";
-                        rec.ReviewState = "approved_by_human";
-                    }
-                    break;
-                default:
-                    return Results.BadRequest(new { error = "action must be approve | correct | reject" });
-            }
-            task.ResolvedBy = cu.Login;
-            task.Justification = req.Justification;
-            if (task.Status == ReviewStatus.Resolved) task.ResolvedAt = DateTime.UtcNow;
-            payload["human_review"] = new JsonObject
-            {
-                ["state"] = rec.ReviewState, ["by"] = cu.Login, ["at"] = DateTime.UtcNow.ToString("O"),
-                ["action"] = req.Action, ["justification"] = req.Justification,
-            };
-            RunService.FillSummary(rec, payload);
-            rec.Version++;
-            audit.Add(cu.Login, $"review.{req.Action}", "Record", rec.RecordId, new { task = task.Id, req.Corrections, req.Justification });
-            await db.SaveChangesAsync(ct);
-            await runs.RegenerateOutputsAsync(run, rec, ct);
-            await runs.Broadcast(run.Id, "recordUpdated", new { rec.RecordId, rec.Decision, rec.Priority, rec.DocumentConfidence, rec.ReviewState });
-            return Results.Ok(new { task.Id, task.Status, task.Resolution, rec.ReviewState, decision = rec.Decision, reasons = JsonNode.Parse(task.ReasonsJson) });
-        }).RequireScope(Scopes.ReviewsWrite);
+        rv.MapPost("/{id:guid}/resolve", (Guid id, ResolveRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
+            CurrentUser cu, Audit audit, CancellationToken ct) => ResolveReviewAsync(id, req, db, worker, runs, cu.Login, audit, ct))
+            .RequireScope(Scopes.ReviewsWrite);
 
         // Review assistant: the analyst describes the fix in plain language; Copilot returns a proposal that the
         // analyst then applies through /resolve (nothing is changed here).
@@ -363,6 +273,72 @@ public static class RunEndpoints
         }).RequireScope(Scopes.Chat);
     }
 
+    /// <summary>Approve / correct / reject a HUMAN_REVIEW record (web UI, REST and the MCP resolve-review tool).</summary>
+    public static async Task<IResult> ResolveReviewAsync(Guid id, ResolveRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
+        string actor, Audit audit, CancellationToken ct)
+    {
+        var task = await db.ReviewTasks.FindAsync([id], ct);
+        if (task is null) return Results.NotFound();
+        var rec = await db.Records.FindAsync([task.RecordRowId], ct);
+        var run = await db.Runs.FindAsync([task.RunId], ct);
+        if (rec is null || run is null) return Results.NotFound();
+        if (string.IsNullOrWhiteSpace(req.Justification)) return Results.BadRequest(new { error = "A justification is required" });
+        var payload = JsonNode.Parse(rec.PayloadJson)!.AsObject();
+        switch (req.Action)
+        {
+            case "approve":
+            case "reject":
+                task.Status = ReviewStatus.Resolved;
+                task.Resolution = req.Action == "approve" ? "approved" : "rejected";
+                rec.ReviewState = req.Action == "approve" ? "approved_by_human" : "rejected_by_human";
+                break;
+            case "correct":
+                if (req.Corrections is not { Count: > 0 }) return Results.BadRequest(new { error = "Corrections required" });
+                var golden = await db.GoldenSets.FindAsync([run.GoldenSetId], ct);
+                var (updated, error) = await worker.RevalidateAsync(new
+                {
+                    record = payload,
+                    corrections = req.Corrections.Select(c => new { field = c.Field, value = c.Value, justification = c.Justification ?? req.Justification, by = actor }),
+                    golden_csv = golden!.CsvContent,
+                    policy_profile = run.PolicyProfile,
+                }, ct);
+                if (updated is null) return Results.UnprocessableEntity(new { error });
+                foreach (var c in req.Corrections)
+                    db.Corrections.Add(new Correction
+                    {
+                        ReviewTaskId = task.Id, Field = c.Field, OldValue = payload["fields"]?[c.Field]?["value"]?.ToJsonString(),
+                        NewValue = c.Value, Justification = c.Justification ?? req.Justification!, By = actor,
+                    });
+                payload = updated;
+                var stillNeedsReview = payload["routing"]?["decision"]?.GetValue<string>() == "HUMAN_REVIEW";
+                task.ReasonsJson = payload["routing"]?["reasons"]?.ToJsonString() ?? "[]";
+                if (!stillNeedsReview)
+                {
+                    task.Status = ReviewStatus.Resolved;
+                    task.Resolution = "corrected";
+                    rec.ReviewState = "approved_by_human";
+                }
+                break;
+            default:
+                return Results.BadRequest(new { error = "action must be approve | correct | reject" });
+        }
+        task.ResolvedBy = actor;
+        task.Justification = req.Justification;
+        if (task.Status == ReviewStatus.Resolved) task.ResolvedAt = DateTime.UtcNow;
+        payload["human_review"] = new JsonObject
+        {
+            ["state"] = rec.ReviewState, ["by"] = actor, ["at"] = DateTime.UtcNow.ToString("O"),
+            ["action"] = req.Action, ["justification"] = req.Justification,
+        };
+        RunService.FillSummary(rec, payload);
+        rec.Version++;
+        audit.Add(actor, $"review.{req.Action}", "Record", rec.RecordId, new { task = task.Id, req.Corrections, req.Justification });
+        await db.SaveChangesAsync(ct);
+        await runs.RegenerateOutputsAsync(run, rec, ct);
+        await runs.Broadcast(run.Id, "recordUpdated", new { rec.RecordId, rec.Decision, rec.Priority, rec.DocumentConfidence, rec.ReviewState });
+        return Results.Ok(new { task.Id, task.Status, task.Resolution, rec.ReviewState, decision = rec.Decision, reasons = JsonNode.Parse(task.ReasonsJson) });
+    }
+
     public static IResult InsufficientScope(string scope) =>
         Results.Json(new { error = "insufficient_scope", required = scope,
             message = scope == Scopes.Copilot ? "This token can't use Copilot: create one with the 'copilot' scope" : null },
@@ -425,5 +401,20 @@ public static class RunEndpoints
             }
             return Results.Ok();
         }).DisableAntiforgery();
+
+        // Documents paused on a step delegated to the MCP client (planning/11 §3).
+        g.MapPost("/runs/{id:guid}/delegations", async (Guid id, JsonObject body, CaeDbContext db, DelegationService delegations, CancellationToken ct) =>
+        {
+            var gate = RunService.LockFor(id);
+            await gate.WaitAsync(ct);
+            try
+            {
+                var run = await db.Runs.FindAsync([id], ct);
+                if (run is null) return Results.NotFound();
+                await delegations.RegisterAsync(run, body, ct);
+                return Results.Ok();
+            }
+            finally { gate.Release(); }
+        });
     }
 }

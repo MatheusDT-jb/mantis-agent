@@ -812,8 +812,10 @@ cd "$ROOT" || exit 1
 if [ "$MODE" = Dev ]; then
   if [ "$MODELS" = Local ]; then DESC="local models + Copilot"; else DESC="Copilot only"; fi
   heading "Starting Aspire AppHost (Dev, $DESC, $DATA data). The dashboard URL (with login token) is printed below."
+  printf 'MCP endpoint: http://localhost:%s/mcp (create an access token in the app: key icon > Access tokens)\n' "${CAE_MCP_PORT:-8765}"
   exec dotnet run --project aspire/AppHost/Cae.AppHost.csproj --launch-profile http -- --mode Dev --data "$DATA" --models "$MODELS"
 fi
 heading "Starting Aspire AppHost (Prod). The dashboard URL (with login token) is printed below."
+printf 'MCP endpoint: http://localhost:8088/mcp (create an access token in the app: key icon > Access tokens)\n'
 printf '%sFirst run builds 4 images and pulls the Llama model into the Ollama container: this takes a while.%s\n' "$C_WARN" "$C_OFF"
 exec dotnet run --project aspire/AppHost/Cae.AppHost.csproj --launch-profile http -- --mode Prod

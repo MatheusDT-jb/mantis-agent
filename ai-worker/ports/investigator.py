@@ -57,4 +57,16 @@ class NullInvestigator:
         return Investigation(triggered=True, trigger_reasons=ctx.triggers, agent=self.name, error=self.reason)
 
 
+class DelegationRequired(Exception):
+    """Raised by a client-delegated port (agents/client.py) when a step must be answered by the MCP client.
+    The pipeline attaches the stage and the document state, and pauses the document (planning/11 §3)."""
+
+    def __init__(self, kind: str, packet: dict[str, Any]):
+        super().__init__(f"{kind} delegated to the MCP client")
+        self.kind = kind
+        self.packet = packet
+        self.stage: str | None = None
+        self.state: dict[str, Any] | None = None
+
+
 EventCallback = Callable[[dict[str, Any]], None]

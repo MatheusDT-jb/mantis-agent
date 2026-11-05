@@ -120,33 +120,51 @@ class CopilotPipelineModels:
         return (_parse_json(content) if content else {}), use_model, collector.entries
 
     async def classify(self, doc: ParsedDocument) -> tuple[ModelVote | None, list[UsageEntry]]:
-        prompt = f"<document>\n{doc.full_text[:12000]}\n</document>\nClassify this notice."
-        data, model, usage = await self._ask(CLASSIFY_SYSTEM, prompt, CLASSIFY_SCHEMA, self.classify_model, "classify",
-                                             _attachments(doc) if doc.is_ocr else None)
-        label = data.get("event_type")
-        if label not in EVENT_TYPES:
-            return None, usage
-        return ModelVote(label=label, probability=_float01(data.get("confidence")), model=model or "copilot",
-                         reason=str(data.get("reason") or "")), usage
+        data, model, usage = await self._ask(CLASSIFY_SYSTEM, classify_prompt(doc), CLASSIFY_SCHEMA,
+                                             self.classify_model, "classify", _attachments(doc) if doc.is_ocr else None)
+        return vote_from_answer(data, model or "copilot"), usage
 
     async def extract(self, doc: ParsedDocument, event_type: str) -> tuple[LLMResult, list[UsageEntry]]:
-        keys_doc = "\n".join(f"- {k}: {v}" for k, v in LLM_KEYS.items())
-        prompt = (f"Event type (already classified): {event_type}\nKeys to return:\n{keys_doc}\n\n"
-                  f"<document>\n{doc.full_text[:12000]}\n</document>"
-                  + ("\nPage images of the scanned document are attached: use them to read values the OCR text got "
-                     "wrong, but copy values as they appear in the document." if doc.is_ocr else ""))
-        data, model, usage = await self._ask(f"{EXTRACT_SYSTEM}\n{EXTRACT_EXTRA}", prompt, EXTRACT_SCHEMA,
+        data, model, usage = await self._ask(EXTRACT_FULL_SYSTEM, extract_prompt(doc, event_type), EXTRACT_SCHEMA,
                                              self.extract_model, "extract", _attachments(doc) if doc.is_ocr else None)
-        values: dict[str, Any] = {}
-        confs: dict[str, ValueConfidence] = {}
-        for k in LLM_KEYS:
-            item = data.get(k)
-            if not isinstance(item, dict):
-                values[k] = None
-                continue
-            v = item.get("value")
-            values[k] = v.strip() if isinstance(v, str) and v.strip() else None
-            p = min(_float01(item.get("confidence")), COPILOT_SELF_CAP)
-            confs[k] = ValueConfidence(p_geo=p, p_min=p, n_tokens=1)
-        return LLMResult(data=values, raw="", confidences=confs, model=model or "copilot",
-                         logprobs_available=False), usage
+        return extraction_from_answer(data, model or "copilot"), usage
+
+
+# Prompt builders and answer parsers shared with the MCP-client delegation (agents/client.py).
+EXTRACT_FULL_SYSTEM = f"{EXTRACT_SYSTEM}\n{EXTRACT_EXTRA}"
+
+
+def classify_prompt(doc: ParsedDocument) -> str:
+    return f"<document>\n{doc.full_text[:12000]}\n</document>\nClassify this notice."
+
+
+def extract_prompt(doc: ParsedDocument, event_type: str) -> str:
+    keys_doc = "\n".join(f"- {k}: {v}" for k, v in LLM_KEYS.items())
+    return (f"Event type (already classified): {event_type}\nKeys to return:\n{keys_doc}\n\n"
+            f"<document>\n{doc.full_text[:12000]}\n</document>"
+            + ("\nPage images of the scanned document are attached: use them to read values the OCR text got "
+               "wrong, but copy values as they appear in the document." if doc.is_ocr else ""))
+
+
+def vote_from_answer(data: dict[str, Any], model: str) -> ModelVote | None:
+    label = data.get("event_type")
+    if label not in EVENT_TYPES:
+        return None
+    return ModelVote(label=label, probability=_float01(data.get("confidence")), model=model,
+                     reason=str(data.get("reason") or ""))
+
+
+def extraction_from_answer(data: dict[str, Any], model: str) -> LLMResult:
+    """Self-reported confidences are capped at COPILOT_SELF_CAP; grounding and rules decide the rest."""
+    values: dict[str, Any] = {}
+    confs: dict[str, ValueConfidence] = {}
+    for k in LLM_KEYS:
+        item = data.get(k)
+        if not isinstance(item, dict):
+            values[k] = None
+            continue
+        v = item.get("value")
+        values[k] = v.strip() if isinstance(v, str) and v.strip() else None
+        p = min(_float01(item.get("confidence")), COPILOT_SELF_CAP)
+        confs[k] = ValueConfidence(p_geo=p, p_min=p, n_tokens=1)
+    return LLMResult(data=values, raw="", confidences=confs, model=model, logprobs_available=False)

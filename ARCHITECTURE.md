@@ -24,7 +24,7 @@ Diagram: [local-architecture.drawio](./planning/diagrams/local-architecture.draw
 ```
 scripts/start ─► Aspire AppHost (--mode Dev|Prod  --data Clean|Initial  --models Local|Copilot)
 Browser ──► Frontend (React) ──REST/SignalR/SSE──► Backend (.NET) ──HTTP──► AI Worker (Python) ──► Ollama (Llama, Hybrid)
-                                                      │    ▲ callbacks          ├──► Laya (in-process, Hybrid)
+MCP client ──access token──► /mcp ──────────────────┘ │    ▲ callbacks          ├──► Laya (in-process, Hybrid)
                                                       ▼    │                    └──► GitHub Copilot (Copilot SDK)
                                                SQLite / PostgreSQL + blob store
 ```
@@ -36,6 +36,7 @@ Browser ──► Frontend (React) ──REST/SignalR/SSE──► Backend (.NET
 | **Aspire ServiceDefaults** | `aspire/ServiceDefaults` | OpenTelemetry, health endpoints, and resilience defaults for .NET services |
 | **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format; the eye button previews a document in place of the list, including the text the agent extracts), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat; clicking a job cell shows a plain-language summary). **Run settings** (pipeline Hybrid \| Copilot only, model per step, Copilot double-check, rules profile), completion pop-up with downloads, **human review modal** (*Resolve*: plain language + review assistant; *Details*: field by field), and a **Telemetry** page (documents, data quality, AI credits/tokens/est. USD, cost per document, time to done) |
 | **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads + preview text, golden-record sets, runs (mode checks, cancel), review tasks + assistant, artifacts, chat proxy (SSE), telemetry, SignalR live events, `/api/status` (mode, data, models). **EF Core** with tracked migrations for SQLite and PostgreSQL |
+| **MCP server** | `backend/Cae.Backend/Mcp` | `/mcp` (official C# MCP SDK, Streamable HTTP, access tokens only; fixed port 8765 in Development, `:8088/mcp` in Production-style). `execute-workflow` runs the same pipeline and storage as the UI; AI steps are handed to the client's own provider as **delegated tasks** (`DelegationService`), answered with `submit-task-result` and applied by the worker with the same checks as a Copilot answer; investigation tools, outputs, records, reviews, telemetry ([planning/11](./planning/11-mcp-interface.md)) |
 | **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Laya and Ollama clients, rules engine, Copilot agents (Copilot-only classifier/extractor, investigator, chat, review assistant), report writers, AI usage capture, preview. Also the **`mantis` command** (`ai-worker/app/mantis_cli`): runs the workflow through the app (`-r`) or entirely on the machine with Copilot (`-simple -r`), signs in (`-auth`) and shows telemetry (`-tel`); and developer tools (`python -m app.devtools run / eval`) |
 | **Ollama** | host (Development) / container (Production-style) | Runs the open-source **Llama** model locally for Hybrid extraction. JSON-schema-constrained output with token logprobs. Not used with *Copilot only* |
 | **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The Hybrid event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents. Not loaded with *Copilot only* |
@@ -56,7 +57,8 @@ Browser ──► Frontend (React) ──REST/SignalR/SSE──► Backend (.NET
 | `core/confidence`, `core/routing` | Combine confidence components; apply `config/policy.yaml` thresholds (0.90, rules profile *case* \| *production*) and produce justified decisions |
 | `core/pipeline`, `core/runner` | LangGraph graph per document (cancel check before every stage), documents of a run one at a time, events / records / artifacts posted to the backend |
 | `core/usage` | Captures every AI call (Copilot `assistant.usage`, Ollama, Laya) for the Telemetry page and `audit.llm_usage` |
-| `agents/` | Copilot-only classifier/extractor, investigator, chat agent, review assistant, plus shared tool definitions |
+| `agents/` | Copilot-only classifier/extractor, investigator, chat agent, review assistant, plus shared tool definitions; `agents/client.py` hands the same steps to an MCP client (task packets, answers parsed like Copilot's) |
+| `core/snapshot` | JSON snapshot of a document paused on a delegated step, so the stateless worker resumes it from that stage |
 | `core/report` | Writes record JSONs, the exceptions report, and the manifest |
 
 ### Why Laya classifies and Llama extracts

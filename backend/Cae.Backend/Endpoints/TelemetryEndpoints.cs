@@ -14,13 +14,13 @@ public static class TelemetryEndpoints
     {
         var g = app.MapGroup("/api/telemetry").WithTags("Telemetry").RequireScope(Scopes.TelemetryRead);
 
-        g.MapGet("/summary", async (DateTime? from, DateTime? to, Guid? runId, CaeDbContext db,
+        g.MapGet("/summary", async (DateTime? from, DateTime? to, Guid? runId, string? source, CaeDbContext db,
             IOptions<TelemetryOptions> rates, CancellationToken ct) =>
-            Results.Ok(TelemetryCalculator.Summary(await LoadAsync(db, from, to, runId, ct), rates.Value)));
+            Results.Ok(TelemetryCalculator.Summary(await LoadAsync(db, from, to, runId, ct, source), rates.Value)));
 
-        g.MapGet("/documents", async (DateTime? from, DateTime? to, Guid? runId, CaeDbContext db,
+        g.MapGet("/documents", async (DateTime? from, DateTime? to, Guid? runId, string? source, CaeDbContext db,
             IOptions<TelemetryOptions> rates, CancellationToken ct) =>
-            Results.Ok(TelemetryCalculator.Documents(await LoadAsync(db, from, to, runId, ct), rates.Value)
+            Results.Ok(TelemetryCalculator.Documents(await LoadAsync(db, from, to, runId, ct, source), rates.Value)
                 .OrderByDescending(d => d.RunCreatedAt).ThenBy(d => d.DocumentName)));
 
         // mine=true: only the runs started by the signed-in user (the mantis CLI's `-tel`).
@@ -34,19 +34,22 @@ public static class TelemetryEndpoints
                 q = q.Where(r => r.StartedBy == login);
             }
             return Results.Ok(await q.OrderByDescending(r => r.CreatedAt)
-                .Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.Status, documents = r.Documents.Count, r.StartedBy, r.PipelineMode })
+                .Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.Status, documents = r.Documents.Count, r.StartedBy, r.PipelineMode, r.Source })
                 .Take(200).ToListAsync(ct));
         });
     }
 
-    /// <summary>Documents/records/reviews/steps are scoped by run creation time; AI usage by call time.</summary>
-    public static async Task<TelemetryInput> LoadAsync(CaeDbContext db, DateTime? from, DateTime? to, Guid? runId, CancellationToken ct)
+    /// <summary>Documents/records/reviews/steps are scoped by run creation time; AI usage by call time.
+    /// <paramref name="source"/> (ui | mcp | cli) keeps only the runs started from that interface.</summary>
+    public static async Task<TelemetryInput> LoadAsync(CaeDbContext db, DateTime? from, DateTime? to, Guid? runId, CancellationToken ct,
+        string? source = null)
     {
         var fromUtc = from is { } f ? DateTime.SpecifyKind(f, DateTimeKind.Utc) : (DateTime?)null;
         var toUtc = to is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : (DateTime?)null;
 
         var runsQ = db.Runs.AsNoTracking();
         if (runId is { } rid) runsQ = runsQ.Where(r => r.Id == rid);
+        if (!string.IsNullOrEmpty(source)) runsQ = runsQ.Where(r => r.Source == source);
         if (fromUtc is { } a) runsQ = runsQ.Where(r => r.CreatedAt >= a);
         if (toUtc is { } b) runsQ = runsQ.Where(r => r.CreatedAt < b);
         var runs = await runsQ.Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.StartedAt }).ToListAsync(ct);
@@ -70,6 +73,7 @@ public static class TelemetryEndpoints
 
         var usageQ = db.AiUsages.AsNoTracking();
         if (runId is { } ur) usageQ = usageQ.Where(u => u.RunId == ur);
+        if (!string.IsNullOrEmpty(source)) usageQ = usageQ.Where(u => u.RunId != null && ids.Contains(u.RunId.Value));
         if (fromUtc is { } ua) usageQ = usageQ.Where(u => u.At >= ua);
         if (toUtc is { } ub) usageQ = usageQ.Where(u => u.At < ub);
         var usage = await usageQ.Select(u => new TUsage(u.RunId, u.DocumentName, u.Purpose, u.Provider, u.Model, u.InputTokens,

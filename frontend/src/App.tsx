@@ -87,6 +87,19 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     if (run.error instanceof ApiError && run.error.status === 404) setCurrentRunId(undefined)
   }, [run.error, setCurrentRunId])
 
+  // Deep link `/?run=<id>` (e.g. ui_url returned to MCP clients): open that run, then tidy the address bar.
+  const setRightTab = useUi((s) => s.setRightTab)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const linked = params.get('run')
+    if (!linked) return
+    setCurrentRunId(linked)
+    setRightTab('dashboard')
+    params.delete('run')
+    const q = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`)
+  }, [setCurrentRunId, setRightTab])
+
   useRunHub(currentRunId, {
     onEvent: () => qc.invalidateQueries({ queryKey: ['run', currentRunId] }),
     onCompleted: () => {
@@ -188,6 +201,7 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 function runStatusToStep(s: string) {
   if (s === 'completed') return 'success'
   if (s === 'failed' || s === 'cancelled') return 'failed'
+  if (s === 'awaiting_client') return 'awaiting_client'
   if (s === 'running' || s === 'finalizing' || s === 'queued') return 'running'
   return 'queued'
 }

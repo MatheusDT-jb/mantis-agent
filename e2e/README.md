@@ -21,6 +21,9 @@ $env:BASE_URL = (.\find-frontend.ps1); node features.mjs
 
 # 4. Report
 node report.mjs
+
+# 5. MCP: the whole workflow from an MCP client (any Development profile; token from the key icon, preset mcp-workflow)
+npm run mcp -- --token cae_pat_... --expect   # writes ./mcp-output, checks the manifest and the decisions
 ```
 
 The app opens the welcome tour on a first visit and follows the browser language, so `app.mjs`, `env.mjs` and the
@@ -35,6 +38,7 @@ fresh **pt-BR** browser to test exactly that first-visit behaviour.
 | `recheck.mjs`, `recheck-cancel.mjs` | Re-runs of steps whose first attempt failed because of test-script defects, and of the cancel bug after its fix |
 | `lib.mjs`, `report.mjs` | Harness (steps, screenshots, results JSON, `englishNoTour`) and the HTML report builder; `results/findings.json` feeds the report's Findings box |
 | `find-frontend.ps1`, `wait-env.ps1` | Locate the frontend (Aspire assigns ports) and wait for an environment profile to be ready |
+| `mcp-client.mjs` | MCP harness (official TypeScript MCP SDK, planning/11 M6): sends the 8 samples (base64) + the golden CSV with `execute-workflow`, answers the delegated tasks deterministically (confirms a flagged value only if `search-document` finds it verbatim; keyword vote for classify tasks; skips extract tasks), fetches a page image of the scan, writes the outputs to `mcp-output/`, checks them against `run_manifest.json` and, with `--expect`, compares the decisions with the reference |
 
 `features.mjs` leaves two demo runs (`demo-…`) and the "Demo golden records (welcome tour)" set in the environment; they
 are separate from the user's runs and golden records and are not counted in AI usage.

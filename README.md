@@ -184,6 +184,21 @@ as mesmas escolhas. Cada `mantis -auth` aprovado aparece em *Sua conta → Dispo
 revogado; trocar ou redefinir a senha desconecta todos os dispositivos.
 
 <details>
+<summary><b>Usar via MCP</b> (terminal, IDE, harness)</summary>
+
+O mesmo fluxo roda por qualquer cliente MCP, em `http://localhost:8765/mcp` (estilo Produção:
+`http://localhost:8088/mcp`; o script de início mostra a URL). Crie um token no ícone de chave do cabeçalho (predefinição
+*mcp-workflow*) e envie `Authorization: Bearer <token>`. A ferramenta principal é **`execute-workflow`**: documentos em
+base64 ou texto + o CSV dos golden records. Tudo é guardado como uma execução normal (aparece no painel com o selo *MCP*).
+As etapas que precisam de IA (a investigação, e também classificação e extração com `classification: client`) voltam
+para o cliente como **tarefas**: instruções, contexto, texto do documento e o schema da resposta. O cliente usa o próprio
+provedor, consulta o documento com as ferramentas de investigação (`search-document`, `get-page-text`,
+`get-page-image`, …) e responde com `submit-task-result`; o servidor aplica a resposta com as mesmas verificações do
+Copilot. No fim, `get-run-outputs` devolve os JSONs, o relatório de exceções e o manifesto para gravar localmente.
+Exemplo completo: `cd e2e && npm run mcp -- --token <token>`. Detalhes no [planning/11](planning/11-mcp-interface.md).
+</details>
+
+<details>
 <summary><b>Rodar o agente sem o app (ferramentas de desenvolvimento, a entrega do case)</b></summary>
 
 ```powershell
@@ -295,11 +310,18 @@ dados do provedor (retenção, região) e a classificação da informação.
 
 ## Testes e avaliação
 
-- **AI worker:** 76 testes em Python (regras, normalizadores, calibração do Laya, modo só Copilot, saneamento das
-  propostas do assistente, captura de uso, cancelamento, perfil de modelos, o comando `mantis` contra um backend
-  simulado), mais o `python -m app.devtools eval` nos 8 avisos rotulados.
-- **Backend:** cálculos da telemetria, eventos do worker → linhas de uso e validação das *Run settings* por usuário
-  (`dotnet test backend/Cae.Backend.Tests`).
+- **AI worker:** 92 testes em Python (regras, normalizadores, calibração do Laya, modo só Copilot, saneamento das
+  propostas do assistente, captura de uso, cancelamento, perfil de modelos, limites de tamanho, ZIP-bomb, limpeza
+  das pastas temporárias, o comando `mantis` contra um backend simulado, delegação para clientes MCP: pausa,
+  retomada, citação inventada, tarefa pulada), mais o `python -m app.devtools eval` nos 8 avisos rotulados.
+- **Backend:** 44 testes (`dotnet test backend/Cae.Backend.Tests`): telemetria; eventos do worker → linhas de uso;
+  validação das *Run settings* por usuário; criptografia (ida e volta nos limites de bloco, adulteração, blocos
+  trocados ou truncados, leitura por faixa, rotação e chave errada); API com autenticação, escopos, tokens revogados
+  ou expirados, uploads acima do limite (413) e verificação de que nada legível fica em disco; migração dos dados
+  antigos para criptografados; servidor MCP (tokens, escopos, Origin, ida e volta de uma tarefa delegada, erros de
+  schema, cancelamento).
+- **MCP de ponta a ponta:** `e2e/mcp-client.mjs` envia os 8 avisos por MCP, responde às tarefas citando o documento e
+  grava as saídas localmente, conferidas contra o manifesto; as decisões batem com a referência.
 - **Ponta a ponta:** o Playwright no Edge percorre o app inteiro em 3 suítes (aplicação, troca de ambientes e as
   funcionalidades novas: tour, idioma, status da revisão, linhas dos jobs). Resultado: **114 passos, 0 falhas em
   aberto**, com uma captura de tela por passo no [relatório HTML](e2e/report/e2e-report.html). Veja [e2e/](e2e/README.md).
@@ -327,7 +349,7 @@ backend/     API .NET 10 (minimal APIs, SignalR, EF Core) + migrações (SQLite,
 frontend/    React + TypeScript (Vite): área de trabalho em 3 colunas, painel, revisão, telemetria, tour, EN/PT
 aspire/      Aspire AppHost (Desenvolvimento / estilo Produção) + ServiceDefaults
 scripts/     start.ps1 · start.sh · start.cmd (opções + preparo) · destroy.* (derrubar) · add-migration.ps1
-e2e/         suítes do Playwright + relatório HTML + render-diagrams.mjs (diagramas do README)
+e2e/         suítes do Playwright + relatório HTML + mcp-client.mjs (harness MCP) + render-diagrams.mjs (diagramas do README)
 assets/      logo + diagramas (fontes Mermaid .mmd → .png)
 planning/    plano, especificação do domínio, arquitetura local + AWS, fluxos BPMN, telemetria, modos de pipeline, guia do código
 output/      a entrega do case: JSONs dos registros, relatório de exceções, manifesto da execução
@@ -347,5 +369,6 @@ documents/ golden_records/ enunciado/   entradas fornecidas pelo case
 | Entender as métricas e os custos | [Telemetria](planning/06-telemetry.md) |
 | Saber por que o Laya classifica e o Llama extrai | [Laya como classificador](planning/07-laya-pipeline.md) |
 | Comparar o Híbrido com o só Copilot | [Modos de pipeline](planning/08-pipeline-modes.md) |
+| Rodar o fluxo por um cliente MCP | [Interface MCP](planning/11-mcp-interface.md) |
 | Ver as evidências dos testes de ponta a ponta | [e2e/](e2e/README.md) · [relatório](e2e/report/e2e-report.html) |
 | Atualizar um diagrama do README | edite `assets/diagrams/*.mmd` e rode `cd e2e && node render-diagrams.mjs` |

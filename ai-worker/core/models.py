@@ -195,9 +195,10 @@ class RunInfo(BaseModel):
     processed_at: str
     pipeline_version: str
     policy_profile: str
-    pipeline_mode: Literal["hybrid", "copilot"] = Field(
+    pipeline_mode: Literal["hybrid", "copilot", "client"] = Field(
         default="hybrid", description="hybrid: Laya classifies, Ollama extracts, Copilot investigates; "
-        "copilot: Copilot classifies, extracts and investigates (no local models besides OCR)")
+        "copilot: Copilot classifies, extracts and investigates (no local models besides OCR); "
+        "client: an MCP client's own AI provider classifies and extracts (planning/11 M4)")
     models: dict[str, str | None] = Field(default_factory=dict)
     golden_records: dict[str, Any] = Field(default_factory=dict)
 

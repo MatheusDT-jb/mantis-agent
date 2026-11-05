@@ -9,7 +9,7 @@ import StepDetails from './StepDetails'
 import { locale, t } from '../i18n'
 import { enumLabel, stageLabel } from '../reviewText'
 
-const SEVERITY: Record<string, number> = { failed: 6, needs_human: 5, running: 4, warning: 3, queued: 2, success: 1, skipped: 0 }
+const SEVERITY: Record<string, number> = { failed: 6, needs_human: 5, awaiting_client: 4.5, running: 4, warning: 3, queued: 2, success: 1, skipped: 0 }
 
 function aggregate(steps: RunStep[]): { status: string; done: number } {
   const done = steps.filter((s) => !['queued', 'running'].includes(s.status)).length
@@ -56,7 +56,7 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
             <option value="">{t('dash.selectRun')}</option>
             {(runs.data ?? []).map((r) => (
               <option key={r.id} value={r.id}>
-                {t('dash.runOption', { id: r.shortId, status: enumLabel('runStatus', r.status), docs: r.documents, date: parseUtc(r.createdAt)?.toLocaleString(locale()) })}
+                {r.source === 'mcp' ? 'MCP · ' : ''}{t('dash.runOption', { id: r.shortId, status: enumLabel('runStatus', r.status), docs: r.documents, date: parseUtc(r.createdAt)?.toLocaleString(locale()) })}
               </option>
             ))}
           </select>
@@ -69,24 +69,36 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
         ) : (
           <>
             <h2>
-              <StatusIcon status={run.status === 'completed' ? 'success' : run.status === 'failed' || run.status === 'cancelled' ? 'failed' : 'running'} />
+              <StatusIcon status={run.status === 'completed' ? 'success' : run.status === 'failed' || run.status === 'cancelled' ? 'failed' : run.status === 'awaiting_client' ? 'awaiting_client' : 'running'} />
               {t('dash.runTitle', { id: run.shortId })}
-              <span className={`badge ${run.status === 'completed' ? 'success' : run.status === 'failed' ? 'failed' : 'running'}`}>{enumLabel('runStatus', run.status)}</span>
+              <span className={`badge ${run.status === 'completed' ? 'success' : run.status === 'failed' ? 'failed' : run.status === 'awaiting_client' ? 'awaiting_client' : 'running'}`}>{enumLabel('runStatus', run.status)}</span>
+              {run.source === 'mcp' && (
+                <span className="badge mcp" title={t('dash.mcpTitle', { client: [run.client?.label, run.client?.model].filter(Boolean).join(' · ') || '—' })}>
+                  <i className="codicon codicon-plug" /> MCP
+                </span>
+              )}
             </h2>
             <div className="small muted row" style={{ flexWrap: 'wrap', gap: 12 }}>
               <span><i className="codicon codicon-person" /> {run.startedBy}</span>
               <span><i className="codicon codicon-watch" /> {formatDuration(elapsed)}</span>
               <span><i className="codicon codicon-database" /> {run.golden.name} v{run.golden.version}</span>
-              <span><i className="codicon codicon-copilot" /> {run.useCopilot ? t('dash.copilotOn') : t('dash.copilotOff')}</span>
+              <span><i className="codicon codicon-copilot" /> {run.investigator === 'client' ? t('dash.investigatorClient') : run.useCopilot ? t('dash.copilotOn') : t('dash.copilotOff')}</span>
               <span><i className="codicon codicon-law" /> {t('dash.policy', { profile: run.policyProfile })}</span>
               <span title={run.models ? Object.entries(run.models).map(([k, v]) => `${k}: ${v}`).join('\n') : t('dash.defaultModels')}>
-                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? t('status.copilotOnly') : t('dash.hybrid')}
+                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? t('status.copilotOnly') : run.pipelineMode === 'client' ? t('dash.clientModels') : t('dash.hybrid')}
                 {run.models && Object.keys(run.models).length > 0 ? ` · ${Object.values(run.models).join(', ')}` : ''}
               </span>
             </div>
             {run.message && <div className="error-text">{run.message}</div>}
+            {(run.pendingTasks?.length ?? 0) > 0 && (
+              <div className="small awaiting-note" data-testid="pending-tasks">
+                <i className="codicon codicon-debug-pause" /> {t('dash.pendingTasks', { n: run.pendingTasks!.length })}
+                {' '}{run.pendingTasks!.map((p) => `${p.document} (${t(`dash.taskKind.${p.kind}`)})`).join(', ')}
+                {' · '}{t('dash.tasksExpire', { when: parseUtc(run.pendingTasks![0].expires_at)?.toLocaleString(locale()) ?? '' })}
+              </div>
+            )}
             <div className="row">
-              {['running', 'queued'].includes(run.status) && (
+              {['running', 'queued', 'awaiting_client'].includes(run.status) && (
                 <button className="btn small danger" onClick={() => cancel.mutate()}><i className="codicon codicon-debug-stop" /> {t('common.cancel')}</button>
               )}
               {run.artifacts.length > 0 && (

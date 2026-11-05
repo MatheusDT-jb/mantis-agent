@@ -21,6 +21,64 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     public Task Broadcast(Guid runId, string method, object payload) =>
         hub.Clients.Group($"run:{runId}").SendAsync(method, payload);
 
+    /// <summary>What a run is started with, whatever the interface (web UI, REST, MCP).</summary>
+    public sealed record RunSpec(
+        IReadOnlyList<Document> Documents, GoldenSet Golden, string PolicyProfile, string Mode, bool UseCopilot,
+        Dictionary<string, string> Models, string? StartedBy, string Source = "ui", string? Investigator = null,
+        string? ClientInfoJson = null, string? ClientModel = null);
+
+    /// <summary>Creates the run (documents, step grid) and dispatches it to the worker. Shared by REST and MCP.</summary>
+    public async Task<Run> StartAsync(RunSpec spec, string? githubToken, string callbackUrl, Audit audit, CancellationToken ct)
+    {
+        var run = new Run
+        {
+            ShortId = Guid.NewGuid().ToString("N")[..10], GoldenSetId = spec.Golden.Id, StartedBy = spec.StartedBy,
+            UseCopilot = spec.UseCopilot, PolicyProfile = spec.PolicyProfile, PipelineMode = spec.Mode,
+            ModelsJson = spec.Models.Count > 0 ? JsonSerializer.Serialize(spec.Models) : null,
+            Source = spec.Source, Investigator = spec.Investigator, ClientInfoJson = spec.ClientInfoJson,
+        };
+        foreach (var d in spec.Documents)
+        {
+            run.Documents.Add(new RunDocument { DocumentId = d.Id, FileName = d.FileName });
+            for (var i = 0; i < Stages.Length; i++)
+                run.Steps.Add(new RunStep { DocumentName = d.FileName, Stage = Stages[i], Order = i });
+        }
+        db.Runs.Add(run);
+        audit.Add(spec.StartedBy ?? "anonymous", "run.create", "Run", run.Id.ToString(), new
+        {
+            documents = spec.Documents.Count, golden = spec.Golden.Name, useCopilot = spec.UseCopilot, mode = spec.Mode,
+            models = spec.Models, source = spec.Source, investigator = spec.Investigator,
+        });
+        await db.SaveChangesAsync(ct);
+        var needsToken = spec.UseCopilot || spec.Mode == "copilot" || spec.Investigator == "copilot";
+        try
+        {
+            await worker.StartRunAsync(new
+            {
+                run_id = run.Id.ToString(),
+                documents = spec.Documents.Select(d => new { id = d.Id.ToString(), file_name = d.FileName, url = $"/internal/documents/{d.Id}/content" }),
+                golden_csv = spec.Golden.CsvContent,
+                golden_name = spec.Golden.Name,
+                policy_profile = run.PolicyProfile,
+                callback_url = callbackUrl,
+                use_copilot = spec.UseCopilot,
+                pipeline_mode = spec.Mode,
+                models = spec.Models,
+                investigator = spec.Investigator,
+                client_model = spec.ClientModel,
+            }, needsToken ? githubToken : null, ct);
+            run.Status = RunStatus.Running;
+            run.StartedAt = DateTime.UtcNow;
+        }
+        catch (Exception e)
+        {
+            run.Status = RunStatus.Failed;
+            run.Message = $"AI worker unavailable: {e.Message}";
+        }
+        await db.SaveChangesAsync(ct);
+        return run;
+    }
+
     public async Task ApplyEventsAsync(Run run, JsonArray events, CancellationToken ct)
     {
         foreach (var node in events)
@@ -265,7 +323,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     }
 
     /// <summary>Deterministic end-of-run chat message: what is missing/uncertain and where to download everything.</summary>
-    private async Task PostCompletionMessageAsync(Run run, CancellationToken ct)
+    public async Task PostCompletionMessageAsync(Run run, CancellationToken ct)
     {
         var records = await db.Records.Where(r => r.RunId == run.Id).OrderBy(r => r.DocumentName).ToListAsync(ct);
         var sb = new StringBuilder();
