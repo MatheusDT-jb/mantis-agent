@@ -33,7 +33,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   const text = await res.text()
   const data = text ? safeJson(text) : undefined
   if (!res.ok) {
+    // The session ended (e.g. it expired or the server keys changed): let the app refresh who is signed in.
+    if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('mantis:unauthorized'))
     const msg =
+      (res.status === 413 ? (data as { message?: string })?.message : undefined) ??
       (data as { error?: string; detail?: string; title?: string })?.error ??
       (data as { detail?: string })?.detail ??
       (data as { title?: string })?.title ??
@@ -51,8 +54,20 @@ function safeJson(text: string): unknown {
   }
 }
 
+export interface Limits { maxDocumentBytes: number; maxDocumentsPerUpload: number; maxGoldenBytes: number; maxGoldenRows: number }
+
+export interface AccessTokenItem {
+  id: string; name: string; prefix: string; scopes: string[]; createdAt: string; expiresAt: string
+  lastUsedAt?: string | null; revokedAt?: string | null; status: 'active' | 'expired' | 'revoked'
+}
+
 export const api = {
-  status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; worker?: WorkerHealth | null }>('GET', '/api/status'),
+  status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; encryption?: boolean; limits?: Limits; worker?: WorkerHealth | null }>('GET', '/api/status'),
+  // access tokens (scripts / MCP clients)
+  tokens: () => request<{ scopes: string[]; presets: Record<string, string[]>; defaultDays: number; maxDays: number; tokens: AccessTokenItem[] }>('GET', '/api/me/tokens'),
+  createToken: (name: string, scopes: string[], expiresInDays: number) =>
+    request<{ id: string; name: string; prefix: string; scopes: string[]; expiresAt: string; token: string }>('POST', '/api/me/tokens', { name, scopes, expiresInDays }),
+  revokeToken: (id: string) => request('DELETE', `/api/me/tokens/${id}`),
   // auth
   authConfig: () => request<{ deviceFlowEnabled: boolean; patEnabled: boolean }>('GET', '/api/auth/config'),
   me: () => request<Me>('GET', '/api/auth/me'),
@@ -71,7 +86,7 @@ export const api = {
   upload: (files: File[]) => {
     const fd = new FormData()
     files.forEach((f) => fd.append('files', f, f.name))
-    return request<{ id?: string; fileName: string; error?: string; duplicate?: boolean }[]>('POST', '/api/documents', fd)
+    return request<{ id?: string; fileName: string; error?: string; code?: string; duplicate?: boolean }[]>('POST', '/api/documents', fd)
   },
   deleteDocument: (id: string) => request('DELETE', `/api/documents/${id}`),
   documentText: (id: string) => request<DocumentText>('GET', `/api/documents/${id}/text`),

@@ -22,6 +22,13 @@ if (mode == "Dev")
     Console.WriteLine($"[cae] Models: {(modelsProfile == "Copilot" ? "Copilot only (no local models)" : "local models (Ollama + Laya) + Copilot")}");
 
 var internalKey = builder.AddParameter("internal-key", () => Guid.NewGuid().ToString("N"), secret: true);
+// Encryption at rest (planning/10 §1.2, D2): generated once and kept in this AppHost's user secrets, never in data/.
+// Losing it means losing the encrypted data; scripts/destroy.* removes it on purpose (crypto-shredding).
+var masterKey = builder.AddParameter("cae-master-key",
+    new GenerateParameterDefault { MinLength = 64, Special = false }, secret: true, persist: true);
+// Largest accepted document in MB (planning/10 §3, D1), passed to the backend and the worker so they can't disagree.
+var maxDocumentBytes = (long.TryParse(builder.Configuration["max-document-mb"] ?? builder.Configuration["MAX_DOCUMENT_MB"], out var mb) && mb > 0
+    ? mb : 20) * 1024 * 1024;
 // GitHub OAuth App client id (Device Flow enabled). Empty → the UI offers PAT sign-in only.
 var githubClientId = builder.AddParameter("github-client-id", () => builder.Configuration["GitHub:ClientId"] ?? "");
 var llmModel = builder.Configuration["LlmModel"] ?? "llama3.1:8b";
@@ -42,6 +49,7 @@ void BuildDevelopment()
         .WithEnvironment("CAE_INTERNAL_KEY", internalKey)
         .WithEnvironment("OLLAMA_HOST", ollamaUrl)
         .WithEnvironment("CAE_LLM_MODEL", llmModel)
+        .WithEnvironment("CAE_MAX_DOCUMENT_BYTES", maxDocumentBytes.ToString())
         .WithEnvironment("PYTHONIOENCODING", "utf-8")
         .WithHttpHealthCheck("/alive");
     if (modelsProfile == "Copilot")
@@ -53,6 +61,8 @@ void BuildDevelopment()
         .WithEnvironment("Cae__DataProfile", dataProfile)
         .WithEnvironment("Cae__ModelsProfile", modelsProfile)
         .WithEnvironment("Cae__InternalKey", internalKey)
+        .WithEnvironment("Cae__Encryption__MasterKey", masterKey)
+        .WithEnvironment("Cae__MaxDocumentBytes", maxDocumentBytes.ToString())
         .WithEnvironment("Blob__Provider", "FileSystem")
         .WithEnvironment("GitHub__ClientId", githubClientId)
         .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
@@ -104,6 +114,7 @@ void BuildProduction()
     var migrator = builder.AddDockerfile("migrator", "../..", "backend/Cae.Backend/Dockerfile")
         .WithArgs("--migrate-only")
         .WithEnvironment("Cae__DbProvider", "Postgres")
+        .WithEnvironment("Cae__Encryption__MasterKey", masterKey)
         .WithReference(appdb)
         .WaitFor(appdb);
 
@@ -112,7 +123,10 @@ void BuildProduction()
         .WithEnvironment("CAE_INTERNAL_KEY", internalKey)
         .WithEnvironment("OLLAMA_HOST", ollama.GetEndpoint("http"))
         .WithEnvironment("CAE_LLM_MODEL", llmModel)
+        .WithEnvironment("CAE_MAX_DOCUMENT_BYTES", maxDocumentBytes.ToString())
         .WithVolume("cae-copilot-home", "/home/cae/.cae")
+        // Plaintext working copies (downloaded documents, OCR images) only ever live in memory (planning/10 §1.5).
+        .WithContainerRuntimeArgs("--tmpfs", "/tmp:rw,noexec,nosuid,size=1g")
         .WaitFor(model)
         .WithHttpHealthCheck("/alive");
 
@@ -122,6 +136,8 @@ void BuildProduction()
         .WithEnvironment("Cae__DbProvider", "Postgres")
         .WithEnvironment("Cae__MigrateOnStartup", "false")
         .WithEnvironment("Cae__InternalKey", internalKey)
+        .WithEnvironment("Cae__Encryption__MasterKey", masterKey)
+        .WithEnvironment("Cae__MaxDocumentBytes", maxDocumentBytes.ToString())
         .WithEnvironment("Blob__Provider", "S3")
         .WithEnvironment("Blob__ServiceUrl", s3.GetEndpoint("http"))
         .WithEnvironment("Blob__AccessKey", "cae")

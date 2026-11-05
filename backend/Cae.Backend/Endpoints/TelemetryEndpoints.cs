@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -11,7 +12,7 @@ public static class TelemetryEndpoints
 {
     public static void MapTelemetry(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/telemetry").WithTags("Telemetry");
+        var g = app.MapGroup("/api/telemetry").WithTags("Telemetry").RequireScope(Scopes.TelemetryRead);
 
         g.MapGet("/summary", async (DateTime? from, DateTime? to, Guid? runId, CaeDbContext db,
             IOptions<TelemetryOptions> rates, CancellationToken ct) =>

@@ -8,6 +8,7 @@ import email.policy
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import zipfile
@@ -17,9 +18,12 @@ import filetype
 
 from .document import Box, DocumentBuilder, ParsedDocument
 
-MAX_BYTES = 50 * 1024 * 1024
+MAX_BYTES = int(os.environ.get("CAE_MAX_DOCUMENT_BYTES", str(20 * 1024 * 1024)))
 MAX_ZIP_ENTRIES = 200
-MAX_ZIP_TOTAL = 200 * 1024 * 1024
+MAX_ZIP_TOTAL = 4 * MAX_BYTES          # all entries together, uncompressed
+MAX_ZIP_DEPTH = 2                      # a zip inside a zip inside a zip is refused
+MAX_ZIP_RATIO = 100                    # uncompressed / compressed, per entry (zip-bomb guard)
+MAX_PDF_PAGES = int(os.environ.get("CAE_MAX_PDF_PAGES", "300"))
 MIN_TEXT_CHARS_PER_PAGE = 40
 OCR_SCALE = 3.0
 
@@ -89,10 +93,16 @@ def sniff(path: Path) -> tuple[str, str]:
         return "application/octet-stream", "unknown"
 
 
-def expand(path: Path, work_dir: Path) -> list[Path]:
+def _mb(n: int) -> str:
+    return f"{n / (1024 * 1024):.0f} MB"
+
+
+def expand(path: Path, work_dir: Path, depth: int = 0) -> list[Path]:
     """Expand containers (zip, e-mail attachments). Returns the list of files to process (may include `path`)."""
     _, kind = sniff(path)
     if kind == "zip":
+        if depth >= MAX_ZIP_DEPTH:
+            raise UnsupportedDocument("ARCHIVE_TOO_DEEP", f"Archives nested more than {MAX_ZIP_DEPTH} levels are refused")
         out_dir = work_dir / f"{path.stem}_unzipped"
         out_dir.mkdir(parents=True, exist_ok=True)
         children: list[Path] = []
@@ -101,9 +111,14 @@ def expand(path: Path, work_dir: Path) -> list[Path]:
             if len(infos) > MAX_ZIP_ENTRIES or sum(i.file_size for i in infos) > MAX_ZIP_TOTAL:
                 raise UnsupportedDocument("ARCHIVE_TOO_LARGE", "Archive exceeds entry/size limits (zip-bomb guard)")
             for info in infos:
+                if info.file_size > MAX_BYTES:
+                    raise UnsupportedDocument("ARCHIVE_TOO_LARGE",
+                                              f"{info.filename} is larger than the {_mb(MAX_BYTES)} document limit")
+                if info.compress_size and info.file_size / info.compress_size > MAX_ZIP_RATIO:
+                    raise UnsupportedDocument("ARCHIVE_TOO_LARGE", "Suspicious compression ratio (zip-bomb guard)")
                 target = (out_dir / Path(info.filename).name)
                 target.write_bytes(z.read(info))
-                children.extend(expand(target, work_dir))
+                children.extend(expand(target, work_dir, depth + 1))
         return children
     if kind == "eml":
         msg = email.message_from_bytes(path.read_bytes(), policy=email.policy.default)
@@ -112,10 +127,14 @@ def expand(path: Path, work_dir: Path) -> list[Path]:
         for part in msg.iter_attachments():
             name = part.get_filename()
             if name:
+                payload = part.get_payload(decode=True) or b""
+                if len(payload) > MAX_BYTES:
+                    raise UnsupportedDocument("ATTACHMENT_TOO_LARGE",
+                                              f"Attachment {name} is larger than the {_mb(MAX_BYTES)} document limit")
                 att_dir.mkdir(parents=True, exist_ok=True)
                 target = att_dir / Path(name).name
-                target.write_bytes(part.get_payload(decode=True) or b"")
-                out.extend(expand(target, work_dir))
+                target.write_bytes(payload)
+                out.extend(expand(target, work_dir, depth + 1))
         return out
     return [path]
 
@@ -126,7 +145,7 @@ def parse_file(path: Path, work_dir: Path) -> ParsedDocument:
     if size == 0:
         raise UnsupportedDocument("EMPTY_FILE", "File is empty")
     if size > MAX_BYTES:
-        raise UnsupportedDocument("FILE_TOO_LARGE", f"File exceeds {MAX_BYTES // (1024 * 1024)} MB")
+        raise UnsupportedDocument("FILE_TOO_LARGE", f"File exceeds the {_mb(MAX_BYTES)} document limit")
     mime, kind = sniff(path)
     meta = dict(path=path, file_name=path.name, sha256=sha256_of(path), mime_type=mime, size_bytes=size)
     if kind == "pdf":
@@ -171,6 +190,8 @@ def _parse_pdf(path: Path, work_dir: Path, meta: dict) -> ParsedDocument:
         if "password" in msg:
             raise UnsupportedDocument("ENCRYPTED_PDF", "PDF is password-protected") from e
         raise UnsupportedDocument("CORRUPT_FILE", f"PDF could not be opened: {e}") from e
+    if len(pdf) > MAX_PDF_PAGES:
+        raise UnsupportedDocument("TOO_MANY_PAGES", f"PDF has {len(pdf)} pages; the limit is {MAX_PDF_PAGES}")
     b = DocumentBuilder()
     ocr_pages = 0
     native_pages = 0

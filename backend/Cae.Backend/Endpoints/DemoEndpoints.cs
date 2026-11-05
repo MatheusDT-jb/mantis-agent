@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +28,7 @@ public static class DemoEndpoints
 
         g.MapGet("/", () => Results.Ok(new { available = Available() }));
 
-        g.MapPost("/run", async (CaeDbContext db, IBlobStore blobs, RunService runs, CurrentUser cu, Audit audit, CancellationToken ct) =>
+        g.MapPost("/run", async (CaeDbContext db, DocumentService docStore, RunService runs, CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
             if (!Available()) return Results.NotFound(new { error = "Demo fixtures are not installed (Demo/ folder)" });
             var user = cu.Login ?? "demo";
@@ -35,36 +36,14 @@ public static class DemoEndpoints
             // golden records: a dedicated, inactive set, so the user's active set is not replaced
             var parsed = GoldenCsv.Parse(await File.ReadAllBytesAsync(Path.Combine(Dir, "golden_records.csv"), ct));
             if (parsed.Errors.Count > 0) return Results.Problem($"Demo golden records invalid: {string.Join("; ", parsed.Errors)}");
-            var golden = await db.GoldenSets.FirstOrDefaultAsync(s => s.Name == GoldenSetName && s.Sha256 == parsed.Sha256, ct);
-            if (golden is null)
-            {
-                golden = new GoldenSet
-                {
-                    Name = GoldenSetName, Version = await db.GoldenSets.CountAsync(s => s.Name == GoldenSetName, ct) + 1,
-                    Sha256 = parsed.Sha256, CsvContent = parsed.Csv, IsActive = false, UploadedBy = "demo", Records = parsed.Records,
-                };
-                db.GoldenSets.Add(golden);
-            }
+            var golden = await GoldenService.AddAsync(db, audit, parsed, GoldenSetName, "demo", activate: false, ct);
 
             // documents: reuse by content hash (shown in the Documents panel during the tour)
             var docs = new List<Document>();
             foreach (var path in Directory.GetFiles(Path.Combine(Dir, "documents"), "*.pdf").Order())
             {
-                var bytes = await File.ReadAllBytesAsync(path, ct);
-                var sha = Hashing.Sha256Hex(bytes);
-                var doc = await db.Documents.FirstOrDefaultAsync(d => d.Sha256 == sha && !d.Deleted, ct);
-                if (doc is null)
-                {
-                    doc = new Document
-                    {
-                        FileName = Path.GetFileName(path), Sha256 = sha, SizeBytes = bytes.Length, UploadedBy = "demo",
-                        ContentType = "application/pdf",
-                    };
-                    doc.BlobKey = $"documents/{doc.Id:N}/{sha}.pdf";
-                    await blobs.PutAsync(doc.BlobKey, new MemoryStream(bytes), doc.ContentType, ct);
-                    db.Documents.Add(doc);
-                }
-                docs.Add(doc);
+                await using var fs = File.OpenRead(path);
+                docs.Add((await docStore.StoreAsync(fs, Path.GetFileName(path), "application/pdf", "demo", ct)).Document);
             }
 
             var run = new Run
@@ -118,6 +97,6 @@ public static class DemoEndpoints
 
             await runs.ApplyEventsAsync(run, [new JsonObject { ["type"] = "run", ["run_id"] = run.Id.ToString(), ["status"] = "artifacts_ready" }], ct);
             return Results.Ok(new { run.Id, run.ShortId, goldenSetId = golden.Id, documentIds = docs.Select(d => d.Id) });
-        });
+        }).RequireScope(Scopes.RunsWrite);
     }
 }

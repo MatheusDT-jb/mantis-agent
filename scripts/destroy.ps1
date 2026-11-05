@@ -10,7 +10,9 @@
     3. Docker volumes declared in the AppHost: PostgreSQL, S3 store, Ollama models, backend data, Copilot home (-KeepVolumes).
     4. Docker images built from this repo's Dockerfiles (-KeepImages). Pulled images (postgres, seaweedfs, ollama) are kept.
     5. Local data: the data/ folder - SQLite database, blobs, clean profiles, keys (-KeepData).
-    6. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj,
+    6. The encryption master key in the AppHost user secrets, when both the data and the volumes go (crypto-shredding:
+       leftover copies of the data, such as backups or OneDrive history, can't be read without it).
+    7. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj,
        Python caches (-KeepDeps).
   Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models on the host) and installed tools are
   not touched. The plan is shown first and nothing changes until you type "destroy" (or pass -Yes).
@@ -157,6 +159,13 @@ if ($dockerUp) {
 $dataDirs = @()
 if (-not $KeepData -and (Test-Path -LiteralPath (Join-Path $root 'data'))) { $dataDirs = @(Join-Path $root 'data') }
 
+# Encryption master key (planning/10 §1.6): only shredded when nothing encrypted with it is kept.
+$secretsId = ([xml](Get-Content -LiteralPath (Join-Path $root 'aspire\AppHost\Cae.AppHost.csproj') -Raw)).Project.PropertyGroup.UserSecretsId | Where-Object { $_ } | Select-Object -First 1
+$secretsFile = if ($secretsId) { Join-Path $env:APPDATA "Microsoft\UserSecrets\$secretsId\secrets.json" }
+$masterKeyName = 'Parameters:cae-master-key'
+$hasMasterKey = $secretsFile -and (Test-Path -LiteralPath $secretsFile) -and ((Get-Content -LiteralPath $secretsFile -Raw | ConvertFrom-Json).PSObject.Properties.Name -contains $masterKeyName)
+$shredKey = $hasMasterKey -and -not $KeepData -and -not $KeepVolumes
+
 $depDirs = @()
 if (-not $KeepDeps) {
     $candidates = @('ai-worker\.venv', 'ai-worker\.pytest_cache', 'ai-worker\.ruff_cache', 'ai-worker\.mypy_cache', 'ai-worker\.eval',
@@ -202,12 +211,14 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 if ($KeepData) { Write-Status '[--]' 'Data: kept (-KeepData)' DarkGray }
 elseif ($dataDirs.Count) { Write-Status '[x]' 'Data: data\ (SQLite database, blobs, clean profiles, keys)' Yellow }
 else { Write-Status '[--]' 'Data: no data\ folder' DarkGray }
+if ($shredKey) { Write-Status '[x]' 'Master key: removed from the AppHost user secrets (encrypted copies left anywhere become unreadable)' Yellow }
+elseif ($hasMasterKey) { Write-Status '[--]' 'Master key: kept (data or volumes encrypted with it are kept)' DarkGray }
 if ($KeepDeps) { Write-Status '[--]' 'Dependencies: kept (-KeepDeps)' DarkGray }
 elseif ($depDirs.Count) {
     Write-Status '[x]' "Dependencies and build outputs ($($depDirs.Count) folders)" Yellow
     Write-Host "          $(($depDirs | ForEach-Object { Get-Relative $_ }) -join ', ')" -ForegroundColor DarkGray
 } else { Write-Status '[--]' 'Dependencies: none installed' DarkGray }
-$total += $dataDirs.Count + $depDirs.Count
+$total += $dataDirs.Count + $depDirs.Count + [int]$shredKey
 
 if ($total -eq 0) { Write-Host "`nNothing to destroy." -ForegroundColor Green; exit 0 }
 if ($DryRun) { Write-Host "`nDry run: nothing was changed." -ForegroundColor Green; exit 0 }
@@ -282,6 +293,15 @@ if ($dataDirs.Count -or $depDirs.Count) { Write-Host "`nDeleting files..." -Fore
 foreach ($d in $dataDirs + $depDirs) {
     if (Remove-Tree $d) { Write-Status '[ok]' "$(Get-Relative $d) deleted" Green }
     else { Write-Status '[!]' "$(Get-Relative $d) could not be fully deleted (a program may still have it open)" Yellow; $failed++ }
+}
+
+if ($shredKey) {
+    try {
+        $json = Get-Content -LiteralPath $secretsFile -Raw | ConvertFrom-Json
+        $json.PSObject.Properties.Remove($masterKeyName)
+        $json | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $secretsFile -Encoding UTF8
+        Write-Status '[ok]' 'Master key removed (a new one is generated at the next start)' Green
+    } catch { Write-Status '[!]' "Master key could not be removed from $secretsFile" Yellow; $failed++ }
 }
 
 if ($failed) { Write-Host "`nDone with $failed problem(s) - see above. Run the script again after closing what holds the files." -ForegroundColor Yellow; exit 1 }

@@ -1,6 +1,6 @@
 # 10 — Security hardening plan
 
-**Status: plan (not implemented).** Three workstreams were requested:
+**Status: implemented (phases S0–S3; S4, the MCP server, is built with [11](./11-mcp-interface.md)).** See §7 for what was built and where it differs from this plan. Three workstreams were requested:
 
 - **A. Encryption at rest** for the crucial data: the **documents**, the **golden records** and the **output JSONs**.
 - **B. Per-user application tokens**: each user gets their own token to use the application through **MCP**, which means the whole pipeline and the telemetry. The MCP workflow itself is planned in [11](./11-mcp-interface.md); this plan provides the tokens, the authentication and the MCP hosting and controls it builds on.
@@ -300,3 +300,27 @@ S0 and S1 are small and independent; S2 and S3 can run in parallel after them.
 | D9 | Roles / data ownership | shared workspace (today) · roles · per-user data | **Keep shared** for now; design roles separately |
 | D10 | Page limit per PDF | none · 300 · other | **300 pages** (caps OCR cost) |
 | D11 | Server-side Copilot through a token (Copilot-only runs, chat, review assistant, MCP `investigation: copilot`) | allowed with the `chat` / `runs:write` scopes · never | **Allowed, but off by default for MCP** (`investigation: client`); a leaked token could otherwise spend the owner's Copilot quota, so consider a separate `copilot` scope |
+
+---
+
+## 7. Implementation notes
+
+Decisions D1–D11 were taken as recommended (20 MB, master key in the AppHost user secrets, every derived value encrypted, HMAC duplicate detection, sign-in everywhere, tokens 30/365 days, per-resource scopes, MCP inside the backend, shared workspace, 300 pages, server-side Copilot only with an explicit `copilot` scope).
+
+| Area | Where | Notes |
+|---|---|---|
+| Key provider | [Security/Crypto.cs](../backend/Cae.Backend/Infrastructure/Security/Crypto.cs) | `MasterKeyring`: HKDF-derived keys per purpose, a 10-character key id in every envelope, previous keys accepted during a rotation (`Cae:Encryption:PreviousMasterKeys`) |
+| Blobs | [Security/EncryptingBlobStore.cs](../backend/Cae.Backend/Infrastructure/Security/EncryptingBlobStore.cs) | Exactly the §1.3 format; random data key per blob, wrapped by the master key; seekable decrypting stream (HTTP range requests verified in the tests). New document blobs live at `documents/{id}/content.ext` (no content hash in the path) |
+| Columns | [Cae.Data/FieldEncryption.cs](../backend/Cae.Data/FieldEncryption.cs), [CaeDbContext.cs](../backend/Cae.Data/CaeDbContext.cs) | EF value converters on the §1.1 columns plus `ReviewTask.Justification`, `ChatMessage.MetaJson`, `AuditEvent.DataJson` and `Document.Sha256` (corrections and chat proposals carry the same values). **Column keys are derived per data class** instead of being stored wrapped; a rotation re-encrypts the columns (small) and re-wraps nothing |
+| Duplicates | `Document.ContentHmac` | HMAC-SHA256 of the content SHA-256; the plain hash is an encrypted column |
+| Migration job | [Security/EncryptionMigration.cs](../backend/Cae.Backend/Infrastructure/Security/EncryptionMigration.cs) | Runs **at startup, before serving** (simpler than a background job, no race with requests; the data is small). Key check table `EncryptionKeyChecks`: a wrong or missing master key stops the startup with a clear message. Idempotent (tested) |
+| Data Protection keys (F5) | [Security/DataProtectionEncryption.cs](../backend/Cae.Backend/Infrastructure/Security/DataProtectionEncryption.cs) | An `IXmlEncryptor` keyed by the master key on every OS (no DPAPI). Plaintext key files are replaced once: the stored GitHub tokens are re-protected, existing sessions end (users sign in again once) |
+| Size limit | [DocumentService.cs](../backend/Cae.Backend/Infrastructure/DocumentService.cs), [DocumentEndpoints.cs](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs), [registry.py](../ai-worker/core/parsing/registry.py) | AppHost `max-document-mb` (default 20) → `Cae__MaxDocumentBytes` + `CAE_MAX_DOCUMENT_BYTES`. The upload is a streaming multipart reader: count, hash and encrypt on the way to the blob store; 413 from `Content-Length` before reading. Default Kestrel body limit is now 30 MB; only the upload endpoint gets `limit × files + 1 MB` |
+| Authentication (F1) | [Security/AccessTokens.cs](../backend/Cae.Backend/Infrastructure/Security/AccessTokens.cs) | Fallback policy "authenticated user"; anonymous: `/api/status`, `/api/auth/*` sign-in endpoints, health checks, `/internal` (own key), `/scalar` and `/openapi` (Development only). A policy scheme sends `Bearer` to the `CaePat` handler, everything else to the cookie |
+| Tokens | [TokenEndpoints.cs](../backend/Cae.Backend/Endpoints/TokenEndpoints.cs), [AccessTokensModal.tsx](../frontend/src/components/AccessTokensModal.tsx) | The UI is an **Access tokens** modal opened from the key icon in the header (signed-in users), not a tab of Run settings: the token is an account setting, not a run setting. Scopes add `copilot` (D11): a token reaches the owner's Copilot credential only with it |
+| UI | [App.tsx](../frontend/src/App.tsx), [DocumentsPanel.tsx](../frontend/src/components/DocumentsPanel.tsx), [GoldenPanel.tsx](../frontend/src/components/GoldenPanel.tsx) | Signed out, the Documents and Golden-records columns ask for sign-in; the welcome tour starts after sign-in (its demo run needs a user). Oversized files are refused before upload, in EN and PT |
+| Worker (F6, F7) | [main.py](../ai-worker/app/main.py) | Run, preview and report temp folders are always removed; the worker never falls back to `dev-internal-key` (constant-time comparison); `/v1/preview` checks the size before decoding. Production-style mounts the worker's `/tmp` as tmpfs |
+| Smaller items (§4) | [Program.cs](../backend/Cae.Backend/Program.cs) | Security headers (`nosniff`, `X-Frame-Options: DENY`, `CSP default-src 'none'; frame-ancestors 'none'; sandbox`, `Referrer-Policy`), HSTS outside Development, `/scalar` only in Development. `Cae:SecureCookies` marks the cookie `Secure` behind TLS (AWS); the local environments are plain HTTP, so it stays off there |
+| Crypto-shredding | [destroy.ps1](../scripts/destroy.ps1), [destroy.sh](../scripts/destroy.sh) | The master key is removed from the user secrets when both the data and the volumes are destroyed (kept with `-KeepData` / `-KeepVolumes`) |
+
+Not done yet: dependency vulnerability checks in `-CheckUpdates` (§4, last bullet) and the AWS KMS key provider (planned with [05](./05-aws-architecture.md)).

@@ -1,8 +1,10 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -26,7 +28,7 @@ public static class RunEndpoints
         g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
             Results.Ok(await db.Runs.OrderByDescending(r => r.CreatedAt).Take(50)
                 .Select(r => new { r.Id, r.ShortId, r.Status, r.CreatedAt, r.FinishedAt, r.StartedBy, r.UseCopilot, documents = r.Documents.Count })
-                .ToListAsync(ct)));
+                .ToListAsync(ct))).RequireScope(Scopes.RunsRead);
 
         g.MapPost("/", async (CreateRunRequest req, CaeDbContext db, CurrentUser cu, WorkerClient worker, Audit audit,
             IOptions<CaeOptions> opts, HttpContext http, CancellationToken ct) =>
@@ -37,11 +39,15 @@ public static class RunEndpoints
             var golden = req.GoldenSetId is { } gid ? await db.GoldenSets.FindAsync([gid], ct)
                 : await db.GoldenSets.FirstOrDefaultAsync(s => s.IsActive, ct);
             if (golden is null) return Results.BadRequest(new { error = "No golden records set available" });
-            var token = await cu.GetTokenAsync(ct);
+            // A token uses the owner's Copilot credential only with the "copilot" scope (planning/10 D11).
+            var copilotAllowed = Scopes.Has(http.User, Scopes.Copilot);
+            var token = copilotAllowed ? await cu.GetTokenAsync(ct) : null;
             var useCopilot = (req.UseCopilot ?? true) && token is not null;
             var mode = req.PipelineMode is "copilot" ? "copilot" : "hybrid";
             if (mode == "hybrid" && opts.Value.ModelsProfile.Equals("Copilot", StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "This environment runs without local models (started with -Models Copilot): choose the Copilot-only pipeline in Run settings" });
+            if (mode == "copilot" && !copilotAllowed)
+                return InsufficientScope(Scopes.Copilot);
             if (mode == "copilot" && token is null)
                 return Results.BadRequest(new { error = "Copilot-only mode needs a Copilot sign-in" });
             string[] allowedModelKeys = ["classify", "extract", "investigate", "local_extract"];
@@ -88,7 +94,7 @@ public static class RunEndpoints
             }
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { run.Id, run.ShortId, run.Status, run.Message, run.UseCopilot });
-        });
+        }).RequireScope(Scopes.RunsWrite);
 
         g.MapGet("/{id:guid}", async (Guid id, CaeDbContext db, RunService runs, CancellationToken ct) =>
         {
@@ -111,13 +117,13 @@ public static class RunEndpoints
                 records,
                 artifacts = (await runs.LatestArtifactsAsync(id, ct)).Select(a => new { a.Name, a.Kind, a.Version, a.SizeBytes }),
             });
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         g.MapGet("/{id:guid}/steps/log", async (Guid id, string document, string stage, CaeDbContext db, CancellationToken ct) =>
         {
             var s = await db.RunSteps.FirstOrDefaultAsync(x => x.RunId == id && x.DocumentName == document && x.Stage == stage, ct);
             return s is null ? Results.NotFound() : Results.Text(s.Log);
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         g.MapPost("/{id:guid}/cancel", async (Guid id, CaeDbContext db, WorkerClient worker, CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
@@ -127,13 +133,13 @@ public static class RunEndpoints
             audit.Add(cu.Login, "run.cancel", "Run", id.ToString());
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { id, status = "cancelling" });
-        });
+        }).RequireScope(Scopes.RunsWrite);
 
         g.MapGet("/{id:guid}/records/{recordId}", async (Guid id, string recordId, CaeDbContext db, CancellationToken ct) =>
         {
             var rec = await db.Records.FirstOrDefaultAsync(r => r.RunId == id && r.RecordId == recordId, ct);
             return rec is null ? Results.NotFound() : Results.Content(rec.PayloadJson, "application/json");
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         g.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, RunService runs, IBlobStore blobs, CancellationToken ct) =>
         {
@@ -141,7 +147,7 @@ public static class RunEndpoints
             if (art is null) return Results.NotFound();
             var type = name.EndsWith(".json") ? "application/json" : name.EndsWith(".csv") ? "text/csv" : "text/markdown";
             return Results.File(await blobs.OpenReadAsync(art.BlobKey, ct), type, name);
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         g.MapGet("/{id:guid}/artifacts.zip", async (Guid id, CaeDbContext db, RunService runs, IBlobStore blobs, CancellationToken ct) =>
         {
@@ -160,7 +166,7 @@ public static class RunEndpoints
             }
             ms.Position = 0;
             return Results.File(ms, "application/zip", $"run_{run.ShortId}_outputs.zip");
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         // ------------------------------------------------------------------ reviews
         var rv = app.MapGroup("/api/reviews").WithTags("Reviews");
@@ -178,7 +184,7 @@ public static class RunEndpoints
                 t.CreatedAt, t.ResolvedAt, reasons = JsonNode.Parse(t.ReasonsJson),
                 corrections = t.Corrections.Select(c => new { c.Field, c.OldValue, c.NewValue, c.Justification, c.By, c.At }),
             }));
-        });
+        }).RequireScope(Scopes.RunsRead);
 
         rv.MapPost("/{id:guid}/resolve", async (Guid id, ResolveRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
             CurrentUser cu, Audit audit, CancellationToken ct) =>
@@ -243,14 +249,15 @@ public static class RunEndpoints
             await runs.RegenerateOutputsAsync(run, rec, ct);
             await runs.Broadcast(run.Id, "recordUpdated", new { rec.RecordId, rec.Decision, rec.Priority, rec.DocumentConfidence, rec.ReviewState });
             return Results.Ok(new { task.Id, task.Status, task.Resolution, rec.ReviewState, decision = rec.Decision, reasons = JsonNode.Parse(task.ReasonsJson) });
-        });
+        }).RequireScope(Scopes.ReviewsWrite);
 
         // Review assistant: the analyst describes the fix in plain language; Copilot returns a proposal that the
         // analyst then applies through /resolve (nothing is changed here).
         rv.MapPost("/{id:guid}/assist", async (Guid id, AssistRequest req, CaeDbContext db, WorkerClient worker, RunService runs,
-            CurrentUser cu, Audit audit, CancellationToken ct) =>
+            CurrentUser cu, Audit audit, HttpContext http, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.Message)) return Results.BadRequest(new { error = "Message is required" });
+            if (!Scopes.Has(http.User, Scopes.Copilot)) return InsufficientScope(Scopes.Copilot);
             var token = await cu.GetTokenAsync(ct);
             if (token is null) return Results.Json(new { error = "Sign in to Copilot to use the review assistant" }, statusCode: 401);
             var task = await db.ReviewTasks.FindAsync([id], ct);
@@ -279,12 +286,12 @@ public static class RunEndpoints
             });
             await db.SaveChangesAsync(ct);
             return Results.Ok(proposal);
-        });
+        }).RequireScope(Scopes.ReviewsWrite);
 
         // ------------------------------------------------------------------ chat
         g.MapGet("/{id:guid}/chat", async (Guid id, CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.ChatMessages.Where(m => m.RunId == id).OrderBy(m => m.At)
-                .Select(m => new { m.Id, m.Role, m.Content, m.Author, m.At, meta = m.MetaJson }).ToListAsync(ct)));
+            Results.Ok((await db.ChatMessages.Where(m => m.RunId == id).OrderBy(m => m.At).ToListAsync(ct))
+                .Select(m => new { m.Id, m.Role, m.Content, m.Author, m.At, meta = m.MetaJson }))).RequireScope(Scopes.RunsRead);
 
         g.MapPost("/{id:guid}/chat", async (Guid id, ChatRequest req, HttpContext http, CaeDbContext db, CurrentUser cu,
             WorkerClient worker, RunService runs, CancellationToken ct) =>
@@ -353,17 +360,24 @@ public static class RunEndpoints
                 });
             }
             await db.SaveChangesAsync(CancellationToken.None);
-        });
+        }).RequireScope(Scopes.Chat);
     }
+
+    public static IResult InsufficientScope(string scope) =>
+        Results.Json(new { error = "insufficient_scope", required = scope,
+            message = scope == Scopes.Copilot ? "This token can't use Copilot: create one with the 'copilot' scope" : null },
+            statusCode: StatusCodes.Status403Forbidden);
 
     // ------------------------------------------------------------------ internal (worker → backend)
     public static void MapInternal(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/internal").WithTags("Internal").ExcludeFromDescription()
+        var g = app.MapGroup("/internal").WithTags("Internal").ExcludeFromDescription().AllowAnonymous()
             .AddEndpointFilter(async (ctx, next) =>
             {
                 var key = ctx.HttpContext.RequestServices.GetRequiredService<IOptions<CaeOptions>>().Value.InternalKey;
-                return ctx.HttpContext.Request.Headers["X-Internal-Key"] == key ? await next(ctx) : Results.Unauthorized();
+                var given = ctx.HttpContext.Request.Headers["X-Internal-Key"].ToString();
+                return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(key))
+                    ? await next(ctx) : Results.Unauthorized();
             });
 
         g.MapGet("/documents/{id:guid}/content", async (Guid id, CaeDbContext db, IBlobStore blobs, CancellationToken ct) =>

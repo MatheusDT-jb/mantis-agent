@@ -11,7 +11,8 @@
 #   3. Docker volumes declared in the AppHost: PostgreSQL, S3 store, Ollama models, backend data, Copilot home.
 #   4. Docker images built from this repo's Dockerfiles. Pulled images (postgres, seaweedfs, ollama) are kept.
 #   5. Local data: the data/ folder (SQLite database, blobs, clean profiles, keys).
-#   6. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj, caches.
+#   6. The encryption master key in the AppHost user secrets, when both the data and the volumes go (crypto-shredding).
+#   7. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj, caches.
 #   Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models) and installed tools are not touched.
 #   The plan is shown first and nothing changes until you type "destroy" (or pass --yes).
 # Options:
@@ -145,6 +146,12 @@ if [ "$KEEP_DEPS" = 0 ]; then
   )
   DEP_DIRS=$(printf '%s\n' "$DEP_LIST" | while IFS= read -r d; do [ -n "$d" ] && [ -e "$d" ] && echo "$d"; done | sort -u)
 fi
+# Encryption master key (planning/10, section 1.6): only shredded when nothing encrypted with it is kept.
+SECRETS_ID=$(sed -n 's:.*<UserSecretsId>\(.*\)</UserSecretsId>.*:\1:p' "$ROOT/aspire/AppHost/Cae.AppHost.csproj" | head -n1)
+SECRETS_FILE="${HOME}/.microsoft/usersecrets/${SECRETS_ID}/secrets.json"
+HAS_MASTER_KEY=0 SHRED_KEY=0
+[ -n "$SECRETS_ID" ] && [ -f "$SECRETS_FILE" ] && grep -q '"Parameters:cae-master-key"' "$SECRETS_FILE" && HAS_MASTER_KEY=1
+[ "$HAS_MASTER_KEY" = 1 ] && [ "$KEEP_DATA" = 0 ] && [ "$KEEP_VOLUMES" = 0 ] && SHRED_KEY=1
 HAS_BINOBJ=0
 printf '%s\n' "$DEP_DIRS" | grep -qE '/(bin|obj)$' && HAS_BINOBJ=1
 
@@ -184,6 +191,8 @@ fi
 if [ "$KEEP_DATA" = 1 ]; then status "[--]" "Data: kept (--keep-data)" "$C_DIM"
 elif [ -n "$DATA_DIRS" ]; then status "[x]" "Data: data/ (SQLite database, blobs, clean profiles, keys)" "$C_WARN"; TOTAL=$((TOTAL + 1))
 else status "[--]" "Data: no data/ folder" "$C_DIM"; fi
+if [ "$SHRED_KEY" = 1 ]; then status "[x]" "Master key: removed from the AppHost user secrets (encrypted copies left anywhere become unreadable)" "$C_WARN"; TOTAL=$((TOTAL + 1))
+elif [ "$HAS_MASTER_KEY" = 1 ]; then status "[--]" "Master key: kept (data or volumes encrypted with it are kept)" "$C_DIM"; fi
 if [ "$KEEP_DEPS" = 1 ]; then status "[--]" "Dependencies: kept (--keep-deps)" "$C_DIM"
 elif [ -n "$DEP_DIRS" ]; then
   status "[x]" "Dependencies and build outputs ($(count "$DEP_DIRS") folders)" "$C_WARN"
@@ -262,6 +271,18 @@ if [ -n "$DATA_DIRS$DEP_DIRS" ]; then
 $DATA_DIRS
 $DEP_DIRS
 EOF
+fi
+
+if [ "$SHRED_KEY" = 1 ]; then
+  if python3 - "$SECRETS_FILE" <<'PY' 2>/dev/null || sed -i '/"Parameters:cae-master-key"/d' "$SECRETS_FILE"
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p, encoding='utf-8-sig'))
+d.pop('Parameters:cae-master-key', None)
+json.dump(d, open(p, 'w', encoding='utf-8'), indent=2)
+PY
+  then status "[ok]" "Master key removed (a new one is generated at the next start)" "$C_OK"
+  else status "[!]" "Master key could not be removed from $SECRETS_FILE" "$C_WARN"; FAILED=$((FAILED + 1)); fi
 fi
 
 if [ "$FAILED" -gt 0 ]; then printf '\n%sDone with %s problem(s) - see above.%s\n' "$C_WARN" "$FAILED" "$C_OFF"; exit 1; fi

@@ -22,7 +22,7 @@ public static class AuthEndpoints
     {
         var g = app.MapGroup("/api/auth").WithTags("Auth");
 
-        g.MapGet("/config", (GitHubClient gh) => Results.Ok(new { deviceFlowEnabled = gh.DeviceFlowEnabled, patEnabled = true }));
+        g.MapGet("/config", (GitHubClient gh) => Results.Ok(new { deviceFlowEnabled = gh.DeviceFlowEnabled, patEnabled = true })).AllowAnonymous();
 
         g.MapPost("/device/start", async (GitHubClient gh, CancellationToken ct) =>
         {
@@ -32,7 +32,7 @@ public static class AuthEndpoints
             var flowId = Guid.NewGuid().ToString("N");
             Flows[flowId] = new DeviceFlowState(r.DeviceCode, DateTime.UtcNow.AddSeconds(r.ExpiresIn), r.Interval);
             return Results.Ok(new { flowId, userCode = r.UserCode, verificationUri = r.VerificationUri, expiresIn = r.ExpiresIn, interval = r.Interval });
-        });
+        }).AllowAnonymous();
 
         g.MapPost("/device/poll", async (PollRequest req, GitHubClient gh, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
         {
@@ -43,7 +43,7 @@ public static class AuthEndpoints
             if (res.Status != "authorized") return Results.Ok(new { status = res.Status, interval = res.Interval, error = res.Error });
             Flows.TryRemove(req.FlowId, out _);
             return await CompleteLoginAsync(res.AccessToken!, "DEVICE", http, sp, ct);
-        });
+        }).AllowAnonymous();
 
         g.MapPost("/pat", async (PatRequest req, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
         {
@@ -51,7 +51,7 @@ public static class AuthEndpoints
             if (req.Token.Trim().StartsWith("ghp_", StringComparison.Ordinal))
                 return Results.BadRequest(new { error = "Classic personal access tokens (ghp_…) are rejected by the Copilot API. Create a fine-grained PAT (github_pat_…) with the 'Copilot Requests' permission, or use Sign in with GitHub." });
             return await CompleteLoginAsync(req.Token.Trim(), "PAT", http, sp, ct);
-        });
+        }).AllowAnonymous();
 
         g.MapGet("/me", async (CurrentUser cu, CaeDbContext db, IMemoryCache cache, CancellationToken ct) =>
         {
@@ -61,7 +61,7 @@ public static class AuthEndpoints
             var hasToken = await cu.GetTokenAsync(ct) is not null;
             var copilot = cache.Get<CopilotStatus>($"copilot:{id}");
             return Results.Ok(new { authenticated = hasToken, login = user.GitHubLogin, name = user.Name, avatarUrl = user.AvatarUrl, copilot });
-        });
+        }).AllowAnonymous();
 
         g.MapPost("/copilot/recheck", async (CurrentUser cu, WorkerClient worker, IMemoryCache cache, CancellationToken ct) =>
         {
@@ -84,7 +84,7 @@ public static class AuthEndpoints
             }
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok(new { ok = true });
-        });
+        }).AllowAnonymous();
     }
 
     private static async Task<IResult> CompleteLoginAsync(string token, string kind, HttpContext http, IServiceProvider sp, CancellationToken ct)

@@ -1,8 +1,9 @@
 using Cae.Backend.Endpoints;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
@@ -15,8 +16,16 @@ builder.Services.Configure<BlobOptions>(builder.Configuration.GetSection("Blob")
 builder.Services.Configure<GitHubOptions>(builder.Configuration.GetSection("GitHub"));
 builder.Services.Configure<TelemetryOptions>(builder.Configuration.GetSection("Telemetry"));
 var cae = builder.Configuration.GetSection("Cae").Get<CaeOptions>() ?? new CaeOptions();
+var isDev = cae.Mode.Equals("Dev", StringComparison.OrdinalIgnoreCase);
 var dataDir = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, cae.DataDirectory));
 Directory.CreateDirectory(dataDir);
+
+// Backend ↔ worker key (F7): the AppHost always sets a random one. A missing key is only tolerated in Development.
+if (string.IsNullOrWhiteSpace(cae.InternalKey))
+{
+    if (!isDev) throw new InvalidOperationException("Cae:InternalKey is not set (the AppHost provides it); refusing to start");
+    builder.Services.PostConfigure<CaeOptions>(o => o.InternalKey = "dev-internal-key");
+}
 
 // Database: SQLite (Dev) or PostgreSQL (Production-style, connection string injected by Aspire as "appdb").
 var connectionString = cae.DbProvider.Equals(DbProvider.Postgres, StringComparison.OrdinalIgnoreCase)
@@ -24,35 +33,55 @@ var connectionString = cae.DbProvider.Equals(DbProvider.Postgres, StringComparis
     : builder.Configuration.GetConnectionString("sqlite") ?? $"Data Source={Path.Combine(dataDir, "app.db")}";
 builder.Services.AddDbContext<CaeDbContext>(o => DbProvider.Configure(o, cae.DbProvider, connectionString));
 
-builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys"))).SetApplicationName("cae");
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+// Encryption at rest (planning/10 §1): documents, golden records, outputs and every derived copy, keyed by the master key.
+var keysDir = Path.Combine(dataDir, "keys");
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keysDir)).SetApplicationName("cae");
+MasterKeyring? ring = null;
+if (cae.Encryption.Enabled)
 {
-    o.Cookie.Name = "cae.session";
-    o.Cookie.HttpOnly = true;
-    o.Cookie.SameSite = SameSiteMode.Strict;
-    o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-    o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
-});
-builder.Services.AddAuthorization();
+    ring = MasterKeyring.FromOptions(cae.Encryption);
+    FieldEncryption.Cipher = new FieldCipher(ring);
+    builder.Services.AddSingleton(ring);
+    builder.Services.Configure<KeyManagementOptions>(o => o.XmlEncryptor = new MasterKeyXmlEncryptor(ring));
+}
+else
+{
+    FieldEncryption.Cipher = null;
+}
+builder.Services.AddSingleton(new ContentHasher(ring));
+
+builder.Services.AddMantisAuthentication();
+builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(
+    Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
+    o => o.Cookie.SecurePolicy = cae.SecureCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 builder.Services.AddSignalR();
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 {
     doc.Info.Title = "Mantis API";
-    doc.Info.Description = "Mantis: auditable reading of corporate-action notices (documents, golden records, runs, reviews, chat, telemetry).";
+    doc.Info.Description = "Mantis: auditable reading of corporate-action notices (documents, golden records, runs, reviews, chat, telemetry). "
+        + "Authenticate with the browser session or Authorization: Bearer <access token>.";
     return Task.CompletedTask;
 }));
 builder.Services.AddProblemDetails();
-builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 210 * 1024 * 1024);
-builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 210 * 1024 * 1024);
+// Request size limits (planning/10 §3): small by default; the upload endpoint raises it to its own limit.
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = cae.MaxUploadRequestBytes);
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 30 * 1024 * 1024);
 
 builder.Services.AddSingleton<TokenProtector>();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<RunService>();
-if (builder.Configuration["Blob:Provider"] == "S3") builder.Services.AddSingleton<IBlobStore, S3BlobStore>();
-else builder.Services.AddSingleton<IBlobStore, FileSystemBlobStore>();
+builder.Services.AddScoped<DocumentService>();
+if (ring is not null) builder.Services.AddScoped<EncryptionMigration>();
+if (builder.Configuration["Blob:Provider"] == "S3") builder.Services.AddSingleton<S3BlobStore>();
+else builder.Services.AddSingleton<FileSystemBlobStore>();
+builder.Services.AddSingleton<IBlobStore>(sp =>
+{
+    IBlobStore inner = builder.Configuration["Blob:Provider"] == "S3" ? sp.GetRequiredService<S3BlobStore>() : sp.GetRequiredService<FileSystemBlobStore>();
+    return ring is null ? inner : new EncryptingBlobStore(inner, ring);
+});
 builder.Services.AddHttpClient<GitHubClient>();
 // The worker client streams chat (SSE) and waits for long calls: no standard resilience timeouts on it.
 #pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is marked experimental
@@ -75,19 +104,39 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogInformation("Database migrated ({Provider})", cae.DbProvider);
     }
     if (args.Contains("--migrate-only")) return;
+    if (ring is not null) await scope.ServiceProvider.GetRequiredService<EncryptionMigration>().RunAsync(keysDir);
+    else app.Logger.LogWarning("Encryption at rest is OFF (Cae:Encryption:Enabled=false): documents and outputs are stored in plaintext");
 }
 await Seeder.SeedAsync(app.Services);
 await TelemetryBackfill.RunAsync(app.Services);
 
 app.UseExceptionHandler();
+if (!isDev) app.UseHsts();
+
+// Security headers (planning/10 §4). The API returns JSON and files only; the UI is served by Vite / nginx.
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h.XContentTypeOptions = "nosniff";
+    h["Referrer-Policy"] = "no-referrer";
+    if (!ctx.Request.Path.StartsWithSegments("/scalar"))
+    {
+        h.XFrameOptions = "DENY";
+        h.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
+    }
+    await next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
 
-// CSRF guard: state-changing /api calls must carry a custom header (cannot be sent cross-site without CORS preflight).
-// "web" is the browser UI, "cli" the mantis command line.
+// CSRF guard: cookie-authenticated, state-changing /api calls must carry a custom header (it can't be sent cross-site
+// without a CORS preflight). Bearer requests are exempt: they carry no automatic credentials. "web" is the browser UI,
+// "cli" the mantis command line.
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
+        && !ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
         && ctx.Request.Headers["X-CAE-Client"].ToString() is not ("web" or "cli"))
     {
         ctx.Response.StatusCode = 400;
@@ -97,12 +146,27 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-app.MapOpenApi();
-app.MapScalarApiReference("/scalar", o => o.WithTitle("Mantis API"));
+if (isDev)
+{
+    // API reference: Development only (planning/10 §4).
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference("/scalar", o => o.WithTitle("Mantis API")).AllowAnonymous();
+}
 app.MapDefaultEndpoints();
 app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, CancellationToken ct) =>
-    Results.Ok(new { mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider, blob = app.Configuration["Blob:Provider"] ?? "FileSystem", worker = await worker.HealthAsync(ct) }));
+    Results.Ok(new
+    {
+        mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider,
+        blob = app.Configuration["Blob:Provider"] ?? "FileSystem", encryption = ring is not null,
+        limits = new
+        {
+            maxDocumentBytes = o.Value.MaxDocumentBytes, maxDocumentsPerUpload = o.Value.MaxDocumentsPerUpload,
+            maxGoldenBytes = o.Value.MaxGoldenBytes, maxGoldenRows = o.Value.MaxGoldenRows,
+        },
+        worker = await worker.HealthAsync(ct),
+    })).AllowAnonymous();
 app.MapAuth();
+app.MapTokens();
 app.MapMe();
 app.MapDocuments();
 app.MapGolden();
@@ -110,7 +174,9 @@ app.MapRuns();
 app.MapTelemetry();
 app.MapDemo();
 app.MapInternal();
-app.MapHub<RunHub>("/hubs/runs");
-CliDiscovery.Register(app);
+app.MapHub<RunHub>("/hubs/runs").RequireScope(Scopes.RunsRead);
 
 app.Run();
+
+/// <summary>Entry point marker for integration tests (WebApplicationFactory).</summary>
+public partial class Program;
