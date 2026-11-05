@@ -5,7 +5,12 @@ import { useUi } from '../store'
 import type { CorporateActionRecord, Me, ReviewAssistProposal, ReviewTask } from '../types'
 import { describeReason, displayValue, enumLabel, fieldDisplay, fieldLabel, suggestions } from '../reviewText'
 import { ConfidenceBar, DecisionBadge, Modal } from './common'
-import { t } from '../i18n'
+import { addStrings, t } from '../i18n'
+
+// `t` is shadowed by the task in the list's map callback
+const tr = t
+addStrings('en', { 'review.superseded': 'Superseded: a newer execution processed this document again' })
+addStrings('pt', { 'review.superseded': 'Substituída: uma execução mais recente processou este documento de novo' })
 
 type Tab = 'resolve' | 'details'
 
@@ -17,7 +22,7 @@ export default function ReviewModal() {
 }
 
 function ReviewModalBody({ focus }: { focus?: string }) {
-  const { setReviewOpen, currentRunId, setRecordView } = useUi()
+  const { setReviewOpen, viewedExecutionId: currentRunId, setRecordView } = useUi()
   const tasks = useQuery({ queryKey: ['reviews', currentRunId], queryFn: () => api.reviews(currentRunId!), enabled: !!currentRunId })
   const [selected, setSelected] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
@@ -37,6 +42,7 @@ function ReviewModalBody({ focus }: { focus?: string }) {
               <span className={`badge ${t.priority}`}>{t.priority}</span>
               <span className="grow">{t.documentName.replace(/\.[^.]+$/, '').replace(/_/g, ' ')}</span>
               {t.status === 'resolved' && <i className="codicon codicon-pass-filled" style={{ color: 'var(--success)' }} title={t.resolution} />}
+              {t.status === 'superseded' && <i className="codicon codicon-history" title={tr('review.superseded')} />}
             </button>
           ))}
           {list.length === 0 && <div className="empty"><i className="codicon codicon-pass" />{t('review.nothingWaiting')}</div>}
@@ -280,7 +286,7 @@ function TaskView({ task, runId, onOpenRecord }: { task: ReviewTask; runId: stri
       <div className="row">
         <span className="grow small muted">{t('review.detailsIntro')}</span>
         <button className="btn small" onClick={onOpenRecord}><i className="codicon codicon-go-to-file" /> {t('review.fullRecord')}</button>
-        <a className="btn small" href={`/api/runs/${runId}/records/${encodeURIComponent(task.recordId)}`} target="_blank" rel="noreferrer">
+        <a className="btn small" href={`/api/executions/${runId}/records/${encodeURIComponent(task.recordId)}`} target="_blank" rel="noreferrer">
           <i className="codicon codicon-json" /> JSON
         </a>
       </div>

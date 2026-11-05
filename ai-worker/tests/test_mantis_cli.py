@@ -41,6 +41,11 @@ def _terminal(monkeypatch, interactive: bool) -> None:
     (["-simple", "-tel"], 2),                 # -simple never reaches the app
     (["-r", "-d", "x", "--model", "m"], 2),   # --model only with -simple -r
     (["-auth", "--no-check"], 2),
+    (["-r", "-d", "x", "--new"], 2),          # --new needs -in
+    (["-runs", "-in", "x"], 2),               # -in goes with -r
+    (["-simple", "-r", "-d", "x", "-in", "y"], 2),
+    (["-simple", "-runs"], 2),
+    (["-auth", "--execution", "2"], 2),       # --execution goes with -tel
 ])
 def test_arguments(argv, code, capsys):
     assert run_cli(argv) == code
@@ -57,8 +62,8 @@ def test_unknown_option():
 def test_help_lists_every_command(capsys):
     run_cli(["-help"])
     text = capsys.readouterr().out
-    for cmd in ("mantis -auth", "mantis -r -d", "mantis -tel", "mantis -logout", "mantis -simple -auth",
-                "mantis -simple -r", "mantis -simple -logout", "mantis -help", "--model", "--no-check"):
+    for cmd in ("mantis -auth", "mantis -r -d", "mantis -runs", "mantis -tel", "mantis -logout", "mantis -simple -auth",
+                "mantis -simple -r", "mantis -simple -logout", "mantis -help", "--model", "--no-check", "-in", "--new", "--execution"):
         assert cmd in text
 
 
@@ -70,7 +75,7 @@ def test_simple_options_reach_the_command(monkeypatch):
 
 
 @pytest.mark.parametrize("argv, target", [(["-simple", "-auth"], "cmd_simple_auth"), (["-simple", "-logout"], "cmd_simple_logout"),
-                                          (["-logout"], "cmd_logout"), (["-auth"], "cmd_auth")])
+                                          (["-logout"], "cmd_logout"), (["-auth"], "cmd_auth"), (["-runs"], "cmd_runs")])
 def test_commands_are_routed(monkeypatch, argv, target):
     seen = []
     monkeypatch.setattr(commands, target, lambda *a, **k: seen.append(target) or 0)
@@ -204,6 +209,9 @@ class FakeApp:
         self.revoked: list[str] = []
         self.polls = 0
         self.started: dict | None = None
+        self.created: dict | None = None
+        self.golden_form: dict | None = None
+        self.telemetry_for: str | None = None
         self.cancelled = False
         self.posts_without_header = 0
         self.device_requests: list[dict] = []
@@ -273,34 +281,47 @@ class FakeApp:
             return httpx.Response(200, json={"saved": True, "settings": self.settings})
         if p == "/api/github/recheck":
             return httpx.Response(200, json={"ok": self.copilot_ok, "detail": "x", "models": []})
-        if p == "/api/documents":
+        if p == "/api/runs/run-1/documents" and req.method == "POST":
             return httpx.Response(200, json=[{"id": "doc-1", "fileName": "a.pdf", "duplicate": False},
                                              {"fileName": "b.txt", "error": "File too large"}])
         if p == "/api/golden-sets":
+            self.golden_form = {k: v[0] for k, v in parse_qs(_form_fields(req)).items()}
             return httpx.Response(200, json={"id": "gs-1", "name": "golden", "version": 2, "rows": 3, "valid": True})
         if p == "/api/runs" and req.method == "POST":
+            self.created = json.loads(req.content)
+            return httpx.Response(200, json={"id": "run-1", "shortId": "r1", "name": self.created["name"], "documents": []})
+        if p == "/api/runs" and req.method == "GET":
+            return httpx.Response(200, json=[
+                {"id": "run-1", "shortId": "r1", "name": "Q4 notices", "documents": 2, "updatedAt": "2026-11-05T12:00:00Z",
+                 "lastExecution": {"id": "exec-1", "number": 2, "status": "completed", "source": "cli"}},
+                {"id": "run-2", "shortId": "r2", "name": "Other", "documents": 0, "updatedAt": "2026-11-04T12:00:00Z",
+                 "lastExecution": None}])
+        if p == "/api/runs/run-1" and req.method == "GET":
+            return httpx.Response(200, json={"id": "run-1", "name": "Q4 notices", "documents": [], "executions": [
+                {"id": "exec-1", "shortId": "abc123", "number": 2, "status": "completed", "createdAt": "2026-11-05T12:00:00Z",
+                 "documents": 1, "pipelineMode": "hybrid", "source": "cli"},
+                {"id": "exec-0", "shortId": "old999", "number": 1, "status": "completed", "createdAt": "2026-11-04T12:00:00Z",
+                 "documents": 1, "pipelineMode": "hybrid", "source": "ui"}]})
+        if p == "/api/runs/run-1/executions" and req.method == "POST":
             self.started = json.loads(req.content)
-            return httpx.Response(200, json={"id": "run-1", "shortId": "abc123", "status": "running"})
-        if p == "/api/runs/run-1":
+            return httpx.Response(202, json={"id": "exec-1", "shortId": "abc123", "number": 2, "documents": 1, "status": "running"})
+        if p == "/api/executions/exec-1":
             self.polls += 1
             done = self.polls >= 2
             return httpx.Response(200, json={
-                "id": "run-1", "shortId": "abc123", "status": "completed" if done else "running",
+                "id": "exec-1", "shortId": "abc123", "number": 2, "status": "completed" if done else "running",
                 "steps": [{"documentName": "a.pdf", "stage": "parse", "status": "success", "durationMs": 12, "message": "ok"}],
                 "documents": [{"fileName": "a.pdf", "decision": "AUTO_APPROVED" if done else None}],
                 "records": [{"documentName": "a.pdf", "eventType": "JCP", "decision": "AUTO_APPROVED", "priority": None,
                              "documentConfidence": 0.97}] if done else [],
                 "artifacts": [{"name": "exceptions_report.md"}, {"name": "record_a.json"}] if done else []})
-        if p.startswith("/api/runs/run-1/artifacts/"):
+        if p.startswith("/api/executions/exec-1/artifacts/"):
             return httpx.Response(200, content=f"content of {p.rsplit('/', 1)[1]}".encode())
-        if p == "/api/runs/run-1/cancel":
+        if p == "/api/executions/exec-1/cancel":
             self.cancelled = True
             return httpx.Response(200, json={})
-        if p == "/api/telemetry/runs":
-            assert req.url.params.get("mine") == "true"
-            return httpx.Response(200, json=[{"id": "run-1", "shortId": "abc123", "createdAt": "2026-11-05T12:00:00Z",
-                                              "status": "completed", "documents": 1, "pipelineMode": "hybrid"}])
         if p == "/api/telemetry/summary":
+            self.telemetry_for = req.url.params.get("executionId")
             return httpx.Response(200, json={
                 "documents": {"total": 1, "processed": 1, "done": 1, "inReview": 0, "byDecision": {"AUTO_APPROVED": 1},
                               "byEventType": {"JCP": 1}, "investigated": 0},
@@ -316,6 +337,20 @@ class FakeApp:
                                               "reviewState": "none", "fieldsConfident": 9, "fieldsTotal": 10,
                                               "aiCredits": 0.5, "processingMs": 1500}])
         return httpx.Response(404, json={"error": f"no route {req.method} {p}"})
+
+
+def _form_fields(req: httpx.Request) -> str:
+    """The plain (non-file) fields of a multipart request, as a query string."""
+    boundary = req.headers["content-type"].split("boundary=")[1].encode()
+    fields = []
+    for part in req.content.split(b"--" + boundary):
+        head, _, body = part.partition(b"\r\n\r\n")
+        if b"filename=" in head or b'name="' not in head:
+            continue
+        name = head.split(b'name="')[1].split(b'"')[0].decode()
+        value = body.rstrip(b"\r\n").decode()
+        fields.append(f"{name}={value}")
+    return "&".join(fields)
 
 
 def _use_fake(monkeypatch, fake: FakeApp):
@@ -421,7 +456,7 @@ def test_missing_sign_in_starts_the_device_flow_at_a_terminal(monkeypatch, capsy
     _terminal(monkeypatch, True)
     assert commands.cmd_telemetry("1", None) == 0
     out = capsys.readouterr().out
-    assert "You need to sign in to Mantis" in out and "WDJB-MJHT" in out and "Run abc123" in out
+    assert "You need to sign in to Mantis" in out and "WDJB-MJHT" in out and "execution #2" in out
 
 
 # ------------------------------------------------------------------------------------------------ -r through the app
@@ -436,21 +471,35 @@ def test_run_through_the_app(tmp_path, monkeypatch, capsys):
 
     assert commands.cmd_run_app([str(_docs(tmp_path))], str(golden), str(out), None) == 0
     assert fake.posts_without_header == 0
-    assert fake.started == {"documentIds": ["doc-1"], "goldenSetId": "gs-1", "policyProfile": "strict", "useCopilot": True,
+    assert fake.created["name"].startswith("docs ")  # a new run named after the folder and the date
+    assert fake.golden_form == {"name": "golden", "makeDefault": "false", "runId": "run-1"}  # used by the run, not the default
+    assert fake.started == {"documents": "all", "policyProfile": "strict", "useCopilot": True,
                             "pipelineMode": "copilot", "models": {"classify": "gpt-6-sol", "investigate": "claude-sonnet-5.5"}}
     assert (out / "exceptions_report.md").read_text() == "content of exceptions_report.md"
     assert (out / "record_a.json").exists()
     text = capsys.readouterr().out
-    assert "Signed in as ana@example.com" in text and "b.txt: File too large" in text and "abc123 completed" in text
+    assert "Signed in as ana@example.com" in text and "b.txt: File too large" in text and "Execution #2 (abc123) completed" in text
 
 
-def test_run_without_golden_uses_the_active_set(tmp_path, monkeypatch):
+def test_run_without_golden_uses_the_runs_set(tmp_path, monkeypatch):
     fake = FakeApp()
     _use_fake(monkeypatch, fake)
     fake.seed()
     (tmp_path / "a.pdf").write_bytes(b"%PDF")
     assert commands.cmd_run_app([str(tmp_path / "a.pdf")], None, str(tmp_path / "o"), None) == 0
-    assert fake.started["goldenSetId"] is None
+    assert fake.golden_form is None and fake.started["documents"] == "all"
+
+
+def test_run_adds_documents_to_an_existing_run_and_executes_the_new_ones(tmp_path, monkeypatch, capsys):
+    fake = FakeApp()
+    _use_fake(monkeypatch, fake)
+    fake.seed()
+    (tmp_path / "a.pdf").write_bytes(b"%PDF")
+    assert commands.cmd_run_app([str(tmp_path / "a.pdf")], None, str(tmp_path / "o"), None, "q4", True) == 0
+    assert fake.created is None and fake.started["documents"] == "new"
+    assert "Run Q4 notices · 2 document(s) already in it" in capsys.readouterr().out
+    with pytest.raises(AppError, match="No run of yours matches 'nope'"):
+        commands.cmd_run_app([str(tmp_path / "a.pdf")], None, None, None, "nope")
 
 
 @pytest.mark.parametrize("fake, needle", [
@@ -496,7 +545,22 @@ def test_telemetry_of_my_run(monkeypatch, capsys):
     fake.seed()
     assert commands.cmd_telemetry("1", None) == 0
     text = capsys.readouterr().out
-    for needle in ("Run abc123", "AUTO_APPROVED 1", "confident 9 (90.0%)", "avg 1.5 s", "est. $0.0200", "gpt-6-sol"):
+    assert fake.telemetry_for == "exec-1"  # the run's latest execution
+    for needle in ("Q4 notices · execution #2", "#2 completed · #1 completed", "AUTO_APPROVED 1", "confident 9 (90.0%)",
+                   "avg 1.5 s", "est. $0.0200", "gpt-6-sol"):
+        assert needle in text
+    assert commands.cmd_telemetry("Q4 notices", None, 1) == 0 and fake.telemetry_for == "exec-0"
+    with pytest.raises(commands.CliError, match="no execution #7"):
+        commands.cmd_telemetry("1", None, 7)
+
+
+def test_runs_lists_the_accounts_runs(monkeypatch, capsys):
+    fake = FakeApp()
+    _use_fake(monkeypatch, fake)
+    fake.seed()
+    assert commands.cmd_runs(None) == 0
+    text = capsys.readouterr().out
+    for needle in ("Q4 notices", "#2 completed · cli", "Other", "not executed yet", "-in <# or name>"):
         assert needle in text
 
 
@@ -507,7 +571,7 @@ def test_telemetry_needs_a_choice_without_a_terminal(monkeypatch):
     _terminal(monkeypatch, False)
     with pytest.raises(commands.CliError) as e:
         commands.cmd_telemetry(None, None)
-    assert "mantis -tel <number or run id>" in str(e.value)
+    assert "mantis -tel <number, name or run id>" in str(e.value)
 
 
 # ------------------------------------------------------------------------------------------------ -simple (standalone)

@@ -24,6 +24,8 @@ public class CaeOptions
     public long MaxDocumentBytes { get; set; } = 20 * 1024 * 1024;
     /// <summary>Files per upload request; with <see cref="MaxDocumentBytes"/> it sets the request size limit.</summary>
     public int MaxDocumentsPerUpload { get; set; } = 10;
+    /// <summary>Documents a run holds at most (planning/13 §11).</summary>
+    public int MaxDocumentsPerRun { get; set; } = 500;
     public long MaxGoldenBytes { get; set; } = 5 * 1024 * 1024;
     public int MaxGoldenRows { get; set; } = 50_000;
     public string DefaultPolicyProfile { get; set; } = "case";

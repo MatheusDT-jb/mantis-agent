@@ -41,9 +41,10 @@ public class EncryptionMigrationTests
             string docId;
             using (var plain = new ApiHost(new() { ["Cae__Encryption__Enabled"] = "false" }, dir))
             {
-                var (token, _) = await plain.CreateTokenAsync("documents:write documents:read golden:write golden:read");
+                var (token, userId) = await plain.CreateTokenAsync("documents:write documents:read golden:write golden:read");
+                var runId = await plain.CreateRunAsync(userId);
                 using var c = plain.Client(token);
-                var up = await c.PostAsync("/api/documents", new MultipartFormDataContent { { new ByteArrayContent(Notice), "files", "aviso.txt" } });
+                var up = await c.PostAsync($"/api/runs/{runId}/documents", new MultipartFormDataContent { { new ByteArrayContent(Notice), "files", "aviso.txt" } });
                 docId = (await up.Content.ReadFromJsonAsync<JsonArray>())![0]!["id"]!.GetValue<string>();
                 await c.PostAsync("/api/golden-sets", new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(Csv)), "file", "g.csv" } });
 

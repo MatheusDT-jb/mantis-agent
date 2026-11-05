@@ -83,30 +83,81 @@ public sealed class WorkflowTools
     private static readonly string[] Final = [RunStatus.Completed, RunStatus.Cancelled, RunStatus.Failed];
 
     [McpServerTool(Name = "execute-workflow", Title = "Run the corporate-actions workflow", Destructive = false, OpenWorld = false)]
-    [Description("Upload documents + golden records, start a run (stored like a web-UI run), wait (bounded) and return its status, " +
+    [Description("One-call shortcut: creates a run, adds the documents and golden records, executes it (stored like a web-UI run), waits (bounded) and return its status, " +
                  "per-document results and the tasks your AI provider must answer. Steps that need an AI are handed to you as " +
                  "task packets: answer them with submit-task-result. When completed, call get-run-outputs.")]
     public static async Task<CallToolResult> ExecuteWorkflow(
         McpCall call, CaeDbContext db, DocumentService docService, RunService runs, DelegationService delegations, Audit audit,
         IProgress<ProgressNotificationValue> progress,
         [Description("1..50 documents")] List<DocumentInput> documents,
-        [Description("Golden records: { csv } | { golden_set_id } | omit for the active set")] GoldenInput? golden_records = null,
+        [Description("Golden records: { csv } | { golden_set_id } | omit for your default set")] GoldenInput? golden_records = null,
         WorkflowOptions? options = null, ClientInfo? client = null, CancellationToken ct = default)
     {
         var o = call.Options;
         options ??= new WorkflowOptions();
+        var extra = new List<string> { Scopes.DocumentsWrite };
+        if (golden_records?.Csv is not null) extra.Add(Scopes.GoldenWrite);
+        var (plan, planError) = await PlanAsync(call, options, extra, ct);
+        if (planError is not null) return planError;
+
+        // ---- documents (size checked before decoding, planning/10 §3.5)
+        var (total, sizeError) = CheckSizes(call, documents);
+        if (sizeError is not null) return sizeError;
+
+        // ---- golden records first: an invalid CSV starts nothing
+        var (golden, goldenError) = await ResolveGoldenAsync(call, db, audit, golden_records, ct);
+        if (goldenError is not null) return goldenError;
+
+        // ---- the run this call creates (planning/13 §8.1: execute-workflow = create-run + add-documents + execute-run)
+        var runName = client?.Label is { Length: > 0 } label ? $"{label} {DateTime.UtcNow:yyyy-MM-dd HH:mm}" : null;
+        Run container;
+        try { container = await RunCatalog.CreateAsync(db, audit, call.Login, runName ?? $"MCP {DateTime.UtcNow:yyyy-MM-dd HH:mm}", golden!.Id, ct); }
+        catch (RunCatalog.RunRuleException e) { return McpCall.Error(e); }
+
+        var (stored, rejected) = await StoreDocumentsAsync(call, db, docService, container, documents, ct);
+        if (stored.Count == 0)
+        {
+            db.Runs.Remove(container);
+            await db.SaveChangesAsync(ct);
+            return McpCall.Error("no_documents", "No document could be stored; nothing was started", new { rejected });
+        }
+
+        // ---- start (same path as the web UI)
+        var (mode, investigator, token) = plan!;
+        var clientInfo = client is null ? null : JsonSerializer.Serialize(new { model = client.Model, label = client.Label }, McpCall.Json);
+        var callback = o.InternalBaseUrl ?? "http://localhost";
+        var run = await runs.StartAsync(new RunService.RunSpec(container, stored, golden!, options.PolicyProfile ?? o.DefaultPolicyProfile, mode,
+            UseCopilot: investigator == "copilot", Models: [], StartedBy: call.Login, Source: "mcp", Investigator: investigator,
+            ClientInfoJson: clientInfo, ClientModel: client?.Model), token, callback, audit, ct);
+        await call.AuditAsync("execute-workflow", new
+        {
+            run = container.Id, execution = run.Id, documents = stored.Count, rejected = rejected.Count, bytes = total, golden = golden!.Id, mode,
+            investigator, client = client?.Label,
+        }, ct);
+
+        var view = await WaitAndViewAsync(db, runs, delegations, call, progress, run.Id, stored.Count, options, ct);
+        if (rejected.Count > 0) view["rejected_documents"] = JsonSerializer.SerializeToNode(rejected, McpCall.Json);
+        return McpCall.Ok(view, RunView.Summary(view));
+    }
+
+    /// <summary>How an execution runs for an MCP client: pipeline mode, who investigates, and the Copilot token when needed.</summary>
+    internal sealed record ExecPlan(string Mode, string Investigator, string? Token);
+
+    internal static async Task<(ExecPlan?, CallToolResult?)> PlanAsync(McpCall call, WorkflowOptions options, IEnumerable<string> extraScopes,
+        CancellationToken ct)
+    {
         var investigation = (options.Investigation ?? "client").ToLowerInvariant();
         var classification = (options.Classification ?? "auto").ToLowerInvariant();
         if (investigation is not ("client" or "copilot" or "none"))
-            return McpCall.Error("invalid_argument", "options.investigation must be client | copilot | none");
+            return (null, McpCall.Error("invalid_argument", "options.investigation must be client | copilot | none"));
         if (classification is not ("auto" or "local" or "client" or "copilot"))
-            return McpCall.Error("invalid_argument", "options.classification must be auto | local | client | copilot");
-        var scopes = new List<string> { Scopes.DocumentsWrite, Scopes.RunsWrite, Scopes.RunsRead };
-        if (golden_records?.Csv is not null) scopes.Add(Scopes.GoldenWrite);
+            return (null, McpCall.Error("invalid_argument", "options.classification must be auto | local | client | copilot"));
+        var scopes = new List<string> { Scopes.RunsWrite, Scopes.RunsRead };
+        scopes.AddRange(extraScopes);
         if (investigation == "copilot" || classification == "copilot") scopes.Add(Scopes.Copilot);
-        if (call.Require([.. scopes]) is { } denied) return denied;
+        if (call.Require([.. scopes]) is { } denied) return (null, denied);
 
-        var noLocalModels = o.ModelsProfile.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
+        var noLocalModels = call.Options.ModelsProfile.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
         var mode = classification switch
         {
             "client" => "client",
@@ -115,29 +166,43 @@ public sealed class WorkflowTools
             _ => noLocalModels ? "client" : "hybrid",
         };
         if (mode == "hybrid" && noLocalModels)
-            return McpCall.Error("invalid_argument", "This environment runs without local models: use classification auto, client or copilot");
+            return (null, McpCall.Error("invalid_argument", "This environment runs without local models: use classification auto, client or copilot"));
         string? token = null;
         if (investigation == "copilot" || mode == "copilot")
         {
             token = await call.Current.GetTokenAsync(ct);
-            if (token is null) return McpCall.Error("copilot_unavailable", "The token owner has no Copilot sign-in: sign in to Copilot in the web UI, or use investigation 'client'");
+            if (token is null) return (null, McpCall.Error("copilot_unavailable", "The token owner has no Copilot sign-in: sign in to Copilot in the web UI, or use investigation 'client'"));
         }
+        return (new ExecPlan(mode, investigation, token), null);
+    }
 
-        // ---- documents (size checked before decoding, planning/10 §3.5)
-        if (documents is not { Count: > 0 }) return McpCall.Error("invalid_argument", "documents must contain at least one document");
+    /// <summary>Document count and sizes of one call, checked before anything is decoded (planning/10 §3.5).</summary>
+    internal static (long, CallToolResult?) CheckSizes(McpCall call, List<DocumentInput>? documents)
+    {
+        var o = call.Options;
+        if (documents is not { Count: > 0 }) return (0, McpCall.Error("invalid_argument", "documents must contain at least one document"));
         if (documents.Count > o.Mcp.MaxDocumentsPerCall)
-            return McpCall.Error("too_many_documents", $"At most {o.Mcp.MaxDocumentsPerCall} documents per call");
+            return (0, McpCall.Error("too_many_documents", $"At most {o.Mcp.MaxDocumentsPerCall} documents per call"));
         long total = 0;
         foreach (var d in documents)
         {
             var size = d.ContentBase64 is { } b ? DocumentService.DecodedLength(b) : d.Text is { } t ? Encoding.UTF8.GetByteCount(t) : 0;
             if (size > o.MaxDocumentBytes)
-                return McpCall.Error("document_too_large", $"{d.Name} is larger than the {FileTooLargeException.SizeText(o.MaxDocumentBytes)} limit: upload it with POST /api/documents and pass document_id");
+                return (0, McpCall.Error("document_too_large", $"{d.Name} is larger than the {FileTooLargeException.SizeText(o.MaxDocumentBytes)} limit per document"));
             total += size;
         }
         if (total > o.Mcp.MaxCallBytes)
-            return McpCall.Error("call_too_large", $"The documents add up to more than {FileTooLargeException.SizeText(o.Mcp.MaxCallBytes)}: split them across calls or upload with POST /api/documents and pass document_id");
+            return (0, McpCall.Error("call_too_large", $"The documents add up to more than {FileTooLargeException.SizeText(o.Mcp.MaxCallBytes)}: split them across several add-documents calls"));
+        return (total, null);
+    }
 
+    /// <summary>
+    /// Stores documents in a run: content (base64 or text), or <c>document_id</c> of a document of another run of the
+    /// caller, copied into this one (same blob, planning/13 E8). Duplicates within the run are reused.
+    /// </summary>
+    internal static async Task<(List<Document> Stored, List<object> Rejected)> StoreDocumentsAsync(McpCall call, CaeDbContext db,
+        DocumentService docService, Run run, List<DocumentInput> documents, CancellationToken ct)
+    {
         var stored = new List<Document>();
         var rejected = new List<object>();
         foreach (var d in documents)
@@ -148,7 +213,19 @@ public sealed class WorkflowTools
                 {
                     var existing = Guid.TryParse(did, out var gid) ? await db.Documents.FirstOrDefaultAsync(x => x.Id == gid && !x.Deleted, ct) : null;
                     if (existing is null) { rejected.Add(new { name = d.Name, error = "DOCUMENT_NOT_FOUND", message = $"document_id {did} not found" }); continue; }
-                    stored.Add(existing);
+                    var inRun = existing.RunId == run.Id ? existing
+                        : await db.Documents.FirstOrDefaultAsync(x => x.RunId == run.Id && x.ContentHmac == existing.ContentHmac && !x.Deleted, ct);
+                    if (inRun is null)
+                    {
+                        if (await db.Documents.CountAsync(x => x.RunId == run.Id && !x.Deleted, ct) >= call.Options.MaxDocumentsPerRun)
+                            throw new DocumentRejectedException("RUN_FULL", $"A run holds at most {call.Options.MaxDocumentsPerRun} documents");
+                        if (await db.Documents.AnyAsync(x => x.RunId == run.Id && !x.Deleted && x.FileName == existing.FileName, ct))
+                            throw new DocumentRejectedException("NAME_EXISTS", $"Another document named {existing.FileName} is already in this run");
+                        inRun = RunsMigration.CopyInto(existing, run);
+                        db.Documents.Add(inRun);
+                        await db.SaveChangesAsync(ct);
+                    }
+                    if (stored.All(x => x.Id != inRun.Id)) stored.Add(inRun);
                     continue;
                 }
                 byte[] bytes;
@@ -159,81 +236,77 @@ public sealed class WorkflowTools
                 }
                 else if (d.Text is { } text) bytes = Encoding.UTF8.GetBytes(text);
                 else { rejected.Add(new { name = d.Name, error = "NO_CONTENT", message = "Give content_base64, text or document_id" }); continue; }
-                var res = await docService.StoreAsync(new MemoryStream(bytes), d.Name, null, call.Login, ct);
+                var res = await docService.StoreAsync(new MemoryStream(bytes), d.Name, null, call.Login, run, ct);
                 await db.SaveChangesAsync(ct);
                 if (stored.All(x => x.Id != res.Document.Id)) stored.Add(res.Document);
             }
             catch (DocumentRejectedException e) { rejected.Add(new { name = d.Name, error = e.Code, message = e.Message }); }
             catch (FileTooLargeException e) { rejected.Add(new { name = d.Name, error = "TOO_LARGE", message = e.Message }); }
         }
-        if (stored.Count == 0)
-            return McpCall.Error("no_documents", "No document could be stored; nothing was started", new { rejected });
+        if (stored.Count > 0)
+        {
+            run.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        return (stored, rejected);
+    }
 
-        // ---- golden records: CSV (validated, stored as a new version, not activated), a set id, or the active set
-        GoldenSet? golden;
-        if (golden_records?.Csv is { } csv)
+    /// <summary>Golden records of a workflow call: a CSV (validated, stored as a new version, not the default), a set id, or the default.</summary>
+    internal static async Task<(GoldenSet?, CallToolResult?)> ResolveGoldenAsync(McpCall call, CaeDbContext db, Audit audit, GoldenInput? input,
+        CancellationToken ct)
+    {
+        var o = call.Options;
+        if (input?.Csv is { } csv)
         {
             var bytes = Encoding.UTF8.GetBytes(csv);
             if (bytes.Length > o.MaxGoldenBytes)
-                return McpCall.Error("golden_too_large", $"Golden records CSV larger than the {FileTooLargeException.SizeText(o.MaxGoldenBytes)} limit");
+                return (null, McpCall.Error("golden_too_large", $"Golden records CSV larger than the {FileTooLargeException.SizeText(o.MaxGoldenBytes)} limit"));
             var parsed = GoldenEndpoints.Parse(bytes, o);
             if (parsed.Errors.Count > 0)
-                return McpCall.Error("golden_invalid", "The golden records CSV is invalid; no run was started", new { errors = parsed.Errors.Take(50) });
-            golden = await GoldenService.AddAsync(db, audit, parsed, golden_records.Name is { Length: > 0 } n ? n : "mcp_golden_records",
-                call.Login, activate: false, ct);
+                return (null, McpCall.Error("golden_invalid", "The golden records CSV is invalid; nothing was started", new { errors = parsed.Errors.Take(50) }));
+            return (await GoldenService.AddAsync(db, audit, parsed, input.Name is { Length: > 0 } n ? n : "mcp_golden_records", call.Login, activate: false, ct), null);
         }
-        else if (golden_records?.GoldenSetId is { Length: > 0 } gsid)
+        if (input?.GoldenSetId is { Length: > 0 } gsid)
         {
-            golden = Guid.TryParse(gsid, out var g) ? await db.GoldenSets.FindAsync([g], ct) : null;
-            if (golden is null) return McpCall.Error("golden_not_found", $"golden_set_id {gsid} not found (see list-golden-sets)");
+            var set = Guid.TryParse(gsid, out var g) ? await db.GoldenSets.FirstOrDefaultAsync(s => s.Id == g, ct) : null;
+            return set is null ? (null, McpCall.Error("golden_not_found", $"golden_set_id {gsid} not found (see list-golden-sets)")) : (set, null);
         }
-        else golden = await db.GoldenSets.FirstOrDefaultAsync(s => s.IsActive, ct);
-        if (golden is null) return McpCall.Error("golden_missing", "No active golden set: send golden_records.csv");
+        var def = await RunCatalog.DefaultGoldenAsync(db, ct);
+        return def is null ? (null, McpCall.Error("golden_missing", "No default golden set in your library: send golden_records.csv")) : (def, null);
+    }
 
-        // ---- start (same path as the web UI)
-        var investigator = investigation;
-        var clientInfo = client is null ? null : JsonSerializer.Serialize(new { model = client.Model, label = client.Label }, McpCall.Json);
-        var callback = o.InternalBaseUrl ?? "http://localhost";
-        var run = await runs.StartAsync(new RunService.RunSpec(stored, golden, options.PolicyProfile ?? o.DefaultPolicyProfile, mode,
-            UseCopilot: investigator == "copilot", Models: [], StartedBy: call.Login, Source: "mcp", Investigator: investigator,
-            ClientInfoJson: clientInfo, ClientModel: client?.Model), token, callback, audit, ct);
-        await call.AuditAsync("execute-workflow", new
-        {
-            run = run.Id, documents = stored.Count, rejected = rejected.Count, bytes = total, golden = golden.Id, mode, investigator,
-            client = client?.Label,
-        }, ct);
-
-        // ---- wait (bounded), streaming progress from the same events that feed the dashboard
+    /// <summary>Waits (bounded) for an execution to finish or pause, streaming progress from the events that feed the dashboard.</summary>
+    internal static async Task<JsonObject> WaitAndViewAsync(CaeDbContext db, RunService runs, DelegationService delegations, McpCall call,
+        IProgress<ProgressNotificationValue> progress, Guid executionId, int documents, WorkflowOptions options, CancellationToken ct)
+    {
         var wait = TimeSpan.FromSeconds(Math.Clamp(options.WaitSeconds ?? 120, 0, 600));
         var until = DateTime.UtcNow + wait;
         var lastProgress = -1;
         while (DateTime.UtcNow < until && !ct.IsCancellationRequested)
         {
-            var now = await db.Runs.AsNoTracking().Where(r => r.Id == run.Id)
+            var now = await db.Executions.AsNoTracking().Where(r => r.Id == executionId)
                 .Select(r => new { r.Status, done = r.Documents.Count(d => d.Status == "done") }).FirstAsync(ct);
             if (now.done != lastProgress)
             {
                 lastProgress = now.done;
-                progress.Report(new ProgressNotificationValue { Progress = now.done, Total = stored.Count, Message = $"{now.done}/{stored.Count} documents finished ({now.Status})" });
+                progress.Report(new ProgressNotificationValue { Progress = now.done, Total = documents, Message = $"{now.done}/{documents} documents finished ({now.Status})" });
             }
             if (now.Status == RunStatus.AwaitingClient || Final.Contains(now.Status)) break;
             await Task.Delay(1000, ct);
         }
-        var view = await RunView.BuildAsync(db, runs, delegations, call, run.Id, fullPackets: true,
-            includeOutputs: options.IncludeOutputs ?? true, ct);
-        if (rejected.Count > 0) view["rejected_documents"] = JsonSerializer.SerializeToNode(rejected, McpCall.Json);
-        return McpCall.Ok(view, RunView.Summary(view));
+        return await RunView.BuildAsync(db, runs, delegations, call, executionId, fullPackets: true, includeOutputs: options.IncludeOutputs ?? true, ct);
     }
 
     [McpServerTool(Name = "get-run-status", Title = "Run status", ReadOnly = true, OpenWorld = false)]
-    [Description("Run status, per-document stage/decision, pending task ids and what to do next.")]
+    [Description("Status of a run's execution (latest by default): per-document stage/decision, pending task ids and what to do next.")]
     public static async Task<CallToolResult> GetRunStatus(McpCall call, CaeDbContext db, RunService runs, DelegationService delegations,
-        [Description("Run id returned by execute-workflow")] string run_id, CancellationToken ct = default)
+        [Description("Run id (from create-run, list-runs or execute-workflow)")] string run_id,
+        [Description("A given execution of the run (default: the latest)")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsRead) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
-        if (!await db.Runs.AnyAsync(r => r.Id == id, ct)) return McpCall.Error("not_found", "Run not found");
-        await call.AuditAsync("get-run-status", new { run = id }, ct);
+        var (id, bad) = await call.ExecutionAsync(run_id, execution_id, ct);
+        if (bad is not null) return bad;
+        await call.AuditAsync("get-run-status", new { run = run_id, execution = id }, ct);
         var view = await RunView.BuildAsync(db, runs, delegations, call, id, fullPackets: false, includeOutputs: false, ct);
         return McpCall.Ok(view, RunView.Summary(view));
     }
@@ -241,13 +314,15 @@ public sealed class WorkflowTools
     [McpServerTool(Name = "get-pending-tasks", Title = "Pending tasks", ReadOnly = true, OpenWorld = false)]
     [Description("Full packets (instructions, prompt, context, document text, result_schema) of the tasks waiting for your answer.")]
     public static async Task<CallToolResult> GetPendingTasks(McpCall call, DelegationService delegations,
-        string run_id, [Description("Only this task")] string? task_id = null, CancellationToken ct = default)
+        string run_id, [Description("Only this task")] string? task_id = null,
+        [Description("A given execution of the run (default: the latest)")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsRead) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
+        var (id, bad) = await call.ExecutionAsync(run_id, execution_id, ct);
+        if (bad is not null) return bad;
         var tasks = (await delegations.PendingAsync(id, ct)).Where(t => task_id is null || t.Id.ToString() == task_id).ToList();
-        await call.AuditAsync("get-pending-tasks", new { run = id, tasks = tasks.Count }, ct);
-        return McpCall.Ok(new { run_id = id, pending_tasks = tasks.Select(t => delegations.Packet(t)) },
+        await call.AuditAsync("get-pending-tasks", new { run = run_id, execution = id, tasks = tasks.Count }, ct);
+        return McpCall.Ok(new { run_id, execution_id = id, pending_tasks = tasks.Select(t => delegations.Packet(t)) },
             tasks.Count == 0 ? "No pending tasks." : $"{tasks.Count} pending task(s).");
     }
 
@@ -262,8 +337,9 @@ public sealed class WorkflowTools
         CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsWrite) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
         if (!Guid.TryParse(task_id, out var tid)) return McpCall.Error("invalid_argument", "task_id is not a task id");
+        var (id, bad) = await TaskExecutionAsync(call, db, run_id, tid, ct);
+        if (bad is not null) return bad;
         JsonNode? answer = result.ValueKind == JsonValueKind.String
             ? TryParse(result.GetString())  // some clients send the JSON as a string
             : JsonNode.Parse(result.GetRawText());
@@ -284,12 +360,23 @@ public sealed class WorkflowTools
         string run_id, string task_id, [Description("Why (kept in the audit trail)")] string? reason = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsWrite) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
         if (!Guid.TryParse(task_id, out var tid)) return McpCall.Error("invalid_argument", "task_id is not a task id");
+        var (id, bad) = await TaskExecutionAsync(call, db, run_id, tid, ct);
+        if (bad is not null) return bad;
         var why = $"the MCP client skipped the task{(string.IsNullOrWhiteSpace(reason) ? "" : $": {reason.Trim()[..Math.Min(reason.Trim().Length, 300)]}")}";
         var r = await delegations.SubmitAsync(id, tid, null, null, call.Login, null, why, DelegatedTaskStatus.Skipped, ct);
         await call.AuditAsync("skip-task", new { run = id, task = tid, outcome = r.Outcome.ToString() }, ct);
         return await TaskOutcome(r, db, runs, delegations, call, id, tid, ct);
+    }
+
+    /// <summary>A task belongs to one execution: run_id may be the run or that execution.</summary>
+    private static async Task<(Guid, CallToolResult?)> TaskExecutionAsync(McpCall call, CaeDbContext db, string runId, Guid taskId, CancellationToken ct)
+    {
+        if (!McpCall.TryRunId(runId, out var rid)) return (default, McpCall.BadRunId(runId));
+        var owner = await (from t in db.DelegatedTasks join e in db.Executions on t.ExecutionId equals e.Id
+                           where t.Id == taskId select new { e.Id, e.RunId }).FirstOrDefaultAsync(ct);
+        if (owner is not null && (owner.Id == rid || owner.RunId == rid)) return (owner.Id, null);
+        return await call.ExecutionAsync(runId, null, ct); // unknown task: reported by the delegation service
     }
 
     private static async Task<CallToolResult> TaskOutcome(DelegationService.SubmitResult r, CaeDbContext db, RunService runs,
@@ -317,11 +404,13 @@ public sealed class WorkflowTools
     [Description("The run's files (one JSON per record, exceptions_report.md/.csv, run_manifest.json) with suggested paths and " +
                  "SHA-256, or artifacts.zip as an embedded resource. Write them under ./output/.")]
     public static async Task<CallToolResult> GetRunOutputs(McpCall call, CaeDbContext db, RunService runs, IBlobStore blobs,
-        string run_id, [Description("files (default) | zip")] string format = "files", CancellationToken ct = default)
+        string run_id, [Description("files (default) | zip")] string format = "files",
+        [Description("A given execution of the run (default: the latest)")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsRead) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
-        var run = await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+        var (id, bad) = await call.ExecutionAsync(run_id, execution_id, ct);
+        if (bad is not null) return bad;
+        var run = await db.Executions.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (run is null) return McpCall.Error("not_found", "Run not found");
         var arts = await runs.LatestArtifactsAsync(id, ct);
         if (arts.Count == 0)
@@ -362,24 +451,27 @@ public sealed class WorkflowTools
     [McpServerTool(Name = "get-record", Title = "One record", ReadOnly = true, OpenWorld = false)]
     [Description("One record JSON (fields with evidence and confidence, rules, investigation, routing decision).")]
     public static async Task<CallToolResult> GetRecord(McpCall call, CaeDbContext db, string run_id,
-        [Description("Record id, e.g. 03_siderurgica#1 (see get-run-status)")] string record_id, CancellationToken ct = default)
+        [Description("Record id, e.g. 03_siderurgica#1 (see get-run-status)")] string record_id,
+        [Description("A given execution of the run (default: the latest)")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsRead) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
-        var rec = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.RunId == id && r.RecordId == record_id, ct);
+        var (id, bad) = await call.ExecutionAsync(run_id, execution_id, ct);
+        if (bad is not null) return bad;
+        var rec = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.ExecutionId == id && r.RecordId == record_id, ct);
         if (rec is null) return McpCall.Error("not_found", "Record not found (the document may still be waiting for a task)");
         await call.AuditAsync("get-record", new { run = id, record = record_id }, ct);
         return McpCall.Ok(JsonNode.Parse(rec.PayloadJson)!, $"{rec.RecordId}: {rec.Decision} ({rec.DocumentConfidence:0.00})");
     }
 
     [McpServerTool(Name = "cancel-run", Title = "Cancel a run", Destructive = true, OpenWorld = false)]
-    [Description("Cancel a run (same as the web UI). Pending tasks are cancelled; finished documents keep their outputs.")]
+    [Description("Cancel the run's execution in progress (same as the web UI). Pending tasks are cancelled; finished documents keep their outputs.")]
     public static async Task<CallToolResult> CancelRun(McpCall call, CaeDbContext db, WorkerClient worker, DelegationService delegations,
-        string run_id, CancellationToken ct = default)
+        string run_id, [Description("A given execution of the run (default: the latest)")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsWrite) is { } denied) return denied;
-        if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
-        var run = await db.Runs.FindAsync([id], ct);
+        var (id, bad) = await call.ExecutionAsync(run_id, execution_id, ct);
+        if (bad is not null) return bad;
+        var run = await db.Executions.FindAsync([id], ct);
         if (run is null) return McpCall.Error("not_found", "Run not found");
         if (Final.Contains(run.Status)) return McpCall.Error("already_finished", $"The run is already {run.Status}");
         await worker.CancelRunAsync(id.ToString(), ct);
@@ -388,64 +480,92 @@ public sealed class WorkflowTools
         return McpCall.Ok(new { run_id = id, status = closed ? run.Status : "cancelling" });
     }
 
-    [McpServerTool(Name = "list-runs", Title = "Recent runs", ReadOnly = true, OpenWorld = false)]
-    [Description("Recent runs, newest first. Filter by source (mcp | ui | cli) and status.")]
+    [McpServerTool(Name = "list-runs", Title = "Your runs", ReadOnly = true, OpenWorld = false)]
+    [Description("Your runs, most recently changed first: name, document count and the latest execution (status, source). " +
+                 "Filter by the latest execution's source (mcp | ui | cli) and status; archived runs only with include_archived.")]
     public static async Task<CallToolResult> ListRuns(McpCall call, CaeDbContext db, string? source = null, string? status = null,
-        [Description("1..100 (default 20)")] int limit = 20, CancellationToken ct = default)
+        [Description("1..100 (default 20)")] int limit = 20, [Description("Also list archived runs")] bool include_archived = false,
+        CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsRead) is { } denied) return denied;
         var q = db.Runs.AsNoTracking();
-        if (!string.IsNullOrEmpty(source)) q = q.Where(r => r.Source == source);
-        if (!string.IsNullOrEmpty(status)) q = q.Where(r => r.Status == status);
-        var list = await q.OrderByDescending(r => r.CreatedAt).Take(Math.Clamp(limit, 1, 100))
-            .Select(r => new { run_id = r.Id, r.ShortId, r.Status, r.Source, r.PipelineMode, r.Investigator, r.StartedBy, r.CreatedAt, r.FinishedAt, documents = r.Documents.Count })
-            .ToListAsync(ct);
-        await call.AuditAsync("list-runs", new { source, status, count = list.Count }, ct);
+        if (!include_archived) q = q.Where(r => r.ArchivedAt == null);
+        var list = (await q.OrderByDescending(r => r.UpdatedAt).Take(500)
+            .Select(r => new
+            {
+                run_id = r.Id, r.ShortId, r.Name, r.CreatedAt, r.UpdatedAt, archived = r.ArchivedAt != null, golden_set_id = r.GoldenSetId,
+                documents = db.Documents.Count(d => d.RunId == r.Id && !d.Deleted),
+                latest_execution = db.Executions.Where(e => e.RunId == r.Id).OrderByDescending(e => e.Number)
+                    .Select(e => new
+                    {
+                        execution_id = e.Id, e.Number, e.Status, e.Source, e.PipelineMode, e.Investigator, e.StartedBy, e.CreatedAt, e.FinishedAt,
+                        documents = e.Documents.Count,
+                    }).FirstOrDefault(),
+            }).ToListAsync(ct))
+            .Where(r => string.IsNullOrEmpty(source) || r.latest_execution?.Source == source)
+            .Where(r => string.IsNullOrEmpty(status) || r.latest_execution?.Status == status)
+            .Take(Math.Clamp(limit, 1, 100)).ToList();
+        await call.AuditAsync("list-runs", new { source, status, include_archived, count = list.Count }, ct);
         return McpCall.Ok(new { runs = list });
     }
 
-    [McpServerTool(Name = "list-golden-sets", Title = "Golden record sets", ReadOnly = true, OpenWorld = false)]
-    [Description("Available golden-record sets (id, name, version, active, rows).")]
+    [McpServerTool(Name = "list-golden-sets", Title = "Golden record library", ReadOnly = true, OpenWorld = false)]
+    [Description("Your golden-record library: id, name, version, rows, whether it is the default for new runs, and how many runs use it.")]
     public static async Task<CallToolResult> ListGoldenSets(McpCall call, CaeDbContext db, CancellationToken ct = default)
     {
         if (call.Require(Scopes.GoldenRead) is { } denied) return denied;
         var sets = await db.GoldenSets.AsNoTracking().OrderByDescending(s => s.CreatedAt)
-            .Select(s => new { golden_set_id = s.Id, s.Name, s.Version, s.IsActive, s.IsDefault, s.UploadedBy, s.CreatedAt, rows = s.Records.Count })
+            .Select(s => new
+            {
+                golden_set_id = s.Id, s.Name, s.Version, default_for_new_runs = s.IsActive, s.IsActive, s.IsDefault, s.UploadedBy, s.CreatedAt,
+                rows = s.Records.Count, runs_using_it = db.Runs.Count(r => r.GoldenSetId == s.Id && r.ArchivedAt == null),
+            })
             .ToListAsync(ct);
         await call.AuditAsync("list-golden-sets", new { count = sets.Count }, ct);
         return McpCall.Ok(new { golden_sets = sets });
     }
 
     [McpServerTool(Name = "get-telemetry", Title = "Telemetry", ReadOnly = true, OpenWorld = false)]
-    [Description("Telemetry (same numbers as the web UI's Telemetry page): summary | documents | runs, filtered by date range, run or source.")]
+    [Description("Telemetry (same numbers as the web UI's Telemetry page): summary | documents | runs, filtered by date range, run, execution or source.")]
     public static async Task<CallToolResult> GetTelemetry(McpCall call, CaeDbContext db, IOptions<TelemetryOptions> rates,
         [Description("summary (default) | documents | runs")] string view = "summary",
         [Description("ISO date/time (UTC), inclusive")] DateTime? from = null, [Description("ISO date/time (UTC), exclusive")] DateTime? to = null,
-        string? run_id = null, [Description("ui | mcp | cli")] string? source = null, CancellationToken ct = default)
+        [Description("Only this run's executions")] string? run_id = null, [Description("ui | mcp | cli")] string? source = null,
+        [Description("Only this execution")] string? execution_id = null, CancellationToken ct = default)
     {
         if (call.Require(Scopes.TelemetryRead) is { } denied) return denied;
-        Guid? rid = null;
+        Guid? rid = null, eid = null;
         if (run_id is not null)
         {
             if (!McpCall.TryRunId(run_id, out var g)) return McpCall.BadRunId(run_id);
             rid = g;
         }
-        await call.AuditAsync("get-telemetry", new { view, from, to, run = rid, source }, ct);
+        if (execution_id is not null)
+        {
+            if (!Guid.TryParse(execution_id, out var e)) return McpCall.Error("invalid_argument", $"execution_id '{execution_id}' is not an execution id (GUID)");
+            eid = e;
+        }
+        await call.AuditAsync("get-telemetry", new { view, from, to, run = rid, execution = eid, source }, ct);
         switch (view)
         {
             case "runs":
-                var q = db.Runs.AsNoTracking();
+                var q = db.Executions.AsNoTracking();
                 if (!string.IsNullOrEmpty(source)) q = q.Where(r => r.Source == source);
+                if (rid is { } r0) q = q.Where(r => r.RunId == r0 || r.Id == r0);
                 return McpCall.Ok(new
                 {
-                    runs = await q.OrderByDescending(r => r.CreatedAt)
-                        .Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.Status, r.Source, documents = r.Documents.Count }).Take(200).ToListAsync(ct),
+                    executions = await q.OrderByDescending(r => r.CreatedAt)
+                        .Select(r => new
+                        {
+                            execution_id = r.Id, r.ShortId, run_id = r.RunId, run_name = r.Run == null ? null : r.Run.Name, r.Number, r.CreatedAt,
+                            r.Status, r.Source, documents = r.Documents.Count,
+                        }).Take(200).ToListAsync(ct),
                 });
             case "documents":
-                var input = await TelemetryEndpoints.LoadAsync(db, from, to, rid, ct, source);
+                var input = await TelemetryEndpoints.LoadAsync(db, from, to, rid, ct, source, eid);
                 return McpCall.Ok(new { documents = TelemetryCalculator.Documents(input, rates.Value).OrderByDescending(d => d.RunCreatedAt).ThenBy(d => d.DocumentName) });
             case "summary":
-                return McpCall.Ok(TelemetryCalculator.Summary(await TelemetryEndpoints.LoadAsync(db, from, to, rid, ct, source), rates.Value));
+                return McpCall.Ok(TelemetryCalculator.Summary(await TelemetryEndpoints.LoadAsync(db, from, to, rid, ct, source, eid), rates.Value));
             default:
                 return McpCall.Error("invalid_argument", "view must be summary | documents | runs");
         }
@@ -462,7 +582,8 @@ public sealed class WorkflowTools
     {
         if (call.Require(Scopes.ReviewsWrite) is { } denied) return denied;
         if (!McpCall.TryRunId(run_id, out var id)) return McpCall.BadRunId(run_id);
-        var task = await db.ReviewTasks.Where(t => t.RunId == id && t.RecordId == record_id)
+        var executions = db.Executions.Where(e => e.Id == id || e.RunId == id).Select(e => e.Id);
+        var task = await db.ReviewTasks.Where(t => executions.Contains(t.ExecutionId) && t.RecordId == record_id)
             .OrderBy(t => t.Status == ReviewStatus.Open ? 0 : 1).ThenByDescending(t => t.CreatedAt).FirstOrDefaultAsync(ct);
         if (task is null) return McpCall.Error("not_found", "No review task for this record");
         var req = new RunEndpoints.ResolveRequest(action,
@@ -489,9 +610,9 @@ public static class RunView
     public static async Task<JsonObject> BuildAsync(CaeDbContext db, RunService runs, DelegationService delegations, McpCall call,
         Guid runId, bool fullPackets, bool includeOutputs, CancellationToken ct)
     {
-        var run = await db.Runs.AsNoTracking().Include(r => r.Documents).Include(r => r.Steps).AsSplitQuery().FirstAsync(r => r.Id == runId, ct);
+        var run = await db.Executions.AsNoTracking().Include(r => r.Documents).Include(r => r.Steps).AsSplitQuery().FirstAsync(r => r.Id == runId, ct);
         var pending = await delegations.PendingAsync(runId, ct);
-        var records = await db.Records.AsNoTracking().Where(r => r.RunId == runId).ToListAsync(ct);
+        var records = await db.Records.AsNoTracking().Where(r => r.ExecutionId == runId).ToListAsync(ct);
         var docs = new JsonArray();
         foreach (var d in run.Documents.OrderBy(d => d.FileName))
         {
@@ -508,9 +629,11 @@ public static class RunView
                 ["confidence"] = rec?.DocumentConfidence, ["task_id"] = task?.Id.ToString(), ["task_kind"] = task?.Kind,
             });
         }
+        var container = run.RunId is { } cid ? await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == cid, ct) : null;
         var view = new JsonObject
         {
-            ["run_id"] = run.Id.ToString(), ["short_id"] = run.ShortId, ["status"] = run.Status, ["message"] = run.Message,
+            ["run_id"] = (run.RunId ?? run.Id).ToString(), ["run_name"] = container?.Name, ["execution_id"] = run.Id.ToString(),
+            ["execution_number"] = run.Number, ["short_id"] = run.ShortId, ["status"] = run.Status, ["message"] = run.Message,
             ["source"] = run.Source, ["pipeline_mode"] = run.PipelineMode, ["investigator"] = run.Investigator,
             ["counts"] = JsonSerializer.SerializeToNode(records.GroupBy(r => r.Decision).ToDictionary(g => g.Key, g => g.Count())),
             ["documents"] = docs,
@@ -520,7 +643,7 @@ public static class RunView
                 ["priority"] = r.Priority, ["confidence"] = r.DocumentConfidence, ["review_state"] = r.ReviewState,
             }).ToArray()),
             ["pending_tasks"] = new JsonArray(pending.Select(t => (JsonNode)delegations.Packet(t, fullPackets)).ToArray()),
-            ["ui_url"] = call.UiUrl(run.Id),
+            ["ui_url"] = call.UiUrl(run.RunId ?? run.Id),
         };
         var (instructions, next) = Next(run.Status, pending.Count);
         view["instructions"] = instructions;
@@ -558,6 +681,6 @@ public static class RunView
         var status = view["status"]?.GetValue<string>();
         var pending = (view["pending_tasks"] as JsonArray)?.Count ?? 0;
         var counts = view["counts"]?.ToJsonString() ?? "{}";
-        return $"Run {view["short_id"]} is {status}; decisions {counts}; {pending} pending task(s). {view["instructions"]}";
+        return $"Run {view["run_name"] ?? view["short_id"]} · execution #{view["execution_number"]} is {status}; decisions {counts}; {pending} pending task(s). {view["instructions"]}";
     }
 }

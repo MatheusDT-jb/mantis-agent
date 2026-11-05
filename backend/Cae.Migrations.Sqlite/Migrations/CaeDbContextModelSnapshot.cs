@@ -93,6 +93,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("ExecutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("InputTokens")
                         .HasColumnType("INTEGER");
 
@@ -119,9 +122,6 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("RunId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("User")
                         .HasColumnType("TEXT");
 
@@ -132,7 +132,7 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.HasIndex("EventId")
                         .IsUnique();
 
-                    b.HasIndex("RunId", "DocumentName");
+                    b.HasIndex("ExecutionId", "DocumentName");
 
                     b.ToTable("AiUsages");
                 });
@@ -150,15 +150,15 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("RunId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Sha256")
@@ -173,7 +173,7 @@ namespace Cae.Migrations.Sqlite.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Name");
+                    b.HasIndex("ExecutionId", "Name");
 
                     b.ToTable("Artifacts");
                 });
@@ -227,6 +227,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MetaJson")
                         .HasColumnType("TEXT");
 
@@ -234,12 +237,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("TEXT");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "At");
+                    b.HasIndex("ExecutionId", "At");
 
                     b.ToTable("ChatMessages");
                 });
@@ -333,6 +333,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.Property<string>("Error")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("TEXT");
 
@@ -353,9 +356,6 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ResolvedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("RunId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SnapshotJson")
@@ -380,7 +380,7 @@ namespace Cae.Migrations.Sqlite.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Status");
+                    b.HasIndex("ExecutionId", "Status");
 
                     b.HasIndex("Status", "ExpiresAt");
 
@@ -417,6 +417,12 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -429,7 +435,9 @@ namespace Cae.Migrations.Sqlite.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ContentHmac");
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("RunId", "ContentHmac");
 
                     b.ToTable("Documents");
                 });
@@ -449,6 +457,179 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.HasKey("KeyId");
 
                     b.ToTable("EncryptionKeyChecks");
+                });
+
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClientInfoJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("GoldenSetId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Investigator")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ModelsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PipelineMode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PolicyProfile")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShortId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StartedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SummaryJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("UseCopilot")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("WorkerStateJson")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GoldenSetId");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("ShortId")
+                        .IsUnique();
+
+                    b.HasIndex("RunId", "Number");
+
+                    b.ToTable("Executions");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Decision")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("ExecutionId");
+
+                    b.ToTable("ExecutionDocuments");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Log")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExecutionId", "DocumentName", "Stage")
+                        .IsUnique();
+
+                    b.ToTable("ExecutionSteps");
                 });
 
             modelBuilder.Entity("Cae.Data.GoldenRecord", b =>
@@ -518,6 +699,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -529,6 +713,8 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
 
                     b.ToTable("GoldenSets");
                 });
@@ -551,6 +737,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("EventType")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ExecutionId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("FieldsConfident")
@@ -577,9 +766,6 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -588,7 +774,7 @@ namespace Cae.Migrations.Sqlite.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "RecordId")
+                    b.HasIndex("ExecutionId", "RecordId")
                         .IsUnique();
 
                     b.ToTable("Records");
@@ -605,6 +791,9 @@ namespace Cae.Migrations.Sqlite.Migrations
 
                     b.Property<string>("DocumentName")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ExecutionId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Justification")
@@ -634,16 +823,13 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.Property<string>("ResolvedBy")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Status");
+                    b.HasIndex("ExecutionId", "Status");
 
                     b.ToTable("ReviewTasks");
                 });
@@ -654,158 +840,44 @@ namespace Cae.Migrations.Sqlite.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("ClientInfoJson")
+                    b.Property<DateTime?>("ArchivedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime?>("FinishedAt")
+                    b.Property<Guid?>("GoldenSetId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("GoldenSetId")
+                    b.Property<Guid?>("LastExecutionId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Investigator")
-                        .HasMaxLength(10)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Message")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ModelsJson")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("PipelineMode")
+                    b.Property<string>("Name")
                         .IsRequired()
+                        .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("PolicyProfile")
-                        .IsRequired()
+                    b.Property<Guid?>("OwnerId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShortId")
                         .IsRequired()
+                        .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("StartedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("StartedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("SummaryJson")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("UseCopilot")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("WorkerStateJson")
+                    b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
                     b.HasIndex("GoldenSetId");
 
+                    b.HasIndex("OwnerId");
+
                     b.HasIndex("ShortId")
                         .IsUnique();
 
                     b.ToTable("Runs");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunDocument", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Decision")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("DocumentId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("StartedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DocumentId");
-
-                    b.HasIndex("RunId");
-
-                    b.ToTable("RunDocuments");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunStep", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("DocumentName")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("DurationMs")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Log")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Message")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Order")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Stage")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("StartedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RunId", "DocumentName", "Stage")
-                        .IsUnique();
-
-                    b.ToTable("RunSteps");
                 });
 
             modelBuilder.Entity("Cae.Data.User", b =>
@@ -1181,9 +1253,9 @@ namespace Cae.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Cae.Data.Artifact", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany("Artifacts")
-                        .HasForeignKey("RunId")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1210,9 +1282,61 @@ namespace Cae.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Cae.Data.DelegatedTask", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Cae.Data.Document", b =>
+                {
+                    b.HasOne("Cae.Data.Run", null)
+                        .WithMany("Documents")
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.HasOne("Cae.Data.GoldenSet", "GoldenSet")
+                        .WithMany()
+                        .HasForeignKey("GoldenSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cae.Data.Run", "Run")
+                        .WithMany("Executions")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("GoldenSet");
+
+                    b.Navigation("Run");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionDocument", b =>
+                {
+                    b.HasOne("Cae.Data.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cae.Data.Execution", null)
+                        .WithMany("Documents")
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionStep", b =>
+                {
+                    b.HasOne("Cae.Data.Execution", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1228,9 +1352,9 @@ namespace Cae.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Cae.Data.Record", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany("Records")
-                        .HasForeignKey("RunId")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1240,36 +1364,9 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.HasOne("Cae.Data.GoldenSet", "GoldenSet")
                         .WithMany()
                         .HasForeignKey("GoldenSetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("GoldenSet");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunDocument", b =>
-                {
-                    b.HasOne("Cae.Data.Document", "Document")
-                        .WithMany()
-                        .HasForeignKey("DocumentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Cae.Data.Run", null)
-                        .WithMany("Documents")
-                        .HasForeignKey("RunId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Document");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunStep", b =>
-                {
-                    b.HasOne("Cae.Data.Run", null)
-                        .WithMany("Steps")
-                        .HasForeignKey("RunId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
@@ -1323,6 +1420,17 @@ namespace Cae.Migrations.Sqlite.Migrations
                     b.Navigation("Authorization");
                 });
 
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.Navigation("Artifacts");
+
+                    b.Navigation("Documents");
+
+                    b.Navigation("Records");
+
+                    b.Navigation("Steps");
+                });
+
             modelBuilder.Entity("Cae.Data.GoldenSet", b =>
                 {
                     b.Navigation("Records");
@@ -1335,13 +1443,9 @@ namespace Cae.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Cae.Data.Run", b =>
                 {
-                    b.Navigation("Artifacts");
-
                     b.Navigation("Documents");
 
-                    b.Navigation("Records");
-
-                    b.Navigation("Steps");
+                    b.Navigation("Executions");
                 });
 
             modelBuilder.Entity("Cae.Data.User", b =>

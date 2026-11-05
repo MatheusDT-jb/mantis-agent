@@ -1,7 +1,7 @@
 // Re-runs the checks whose first attempt failed because of test-script defects (not application defects):
 // strict selector on "Required columns", review items picked by the wrong label, and the settings checkbox
 // clicked outside the viewport (which also invalidated the "without Copilot" variant).
-// Usage: BASE_URL=... MAIN_RUN=<run id> COPILOT_GITHUB_TOKEN=... node recheck.mjs
+// Usage: BASE_URL=... MAIN_RUN=<execution id of the main run of app.mjs (a migrated run id works too)> COPILOT_GITHUB_TOKEN=... node recheck.mjs
 import path from 'node:path'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
@@ -25,7 +25,14 @@ const api = async (p) => {
 const review = page.locator('.modal', { hasText: 'Human review' })
 const closeModal = async () => { const b = page.locator('.modal-header button[aria-label="Close"]').last(); if (await b.count()) { await click(b); await sleep(400) } }
 const useRun = async (id) => { await page.evaluate((x) => localStorage.setItem('cae.currentRun', x), id); await page.reload(); await page.locator('header.titlebar').waitFor(); await sleep(1500) }
-const taskOf = async (runId, id) => (await api(`/api/reviews?runId=${runId}`)).find((x) => x.id === id)
+// selects the execution's run and, when it is not the latest execution, picks it in the Executions selector
+const useExecution = async (id) => {
+  const { runId } = await api(`/api/executions/${id}`)
+  await useRun(runId)
+  if ((await api(`/api/runs/${runId}`)).executions[0]?.id !== id) await page.locator('select[data-action="pick-execution"]').selectOption(id)
+  await sleep(800)
+}
+const taskOf = async (executionId, id) => (await api(`/api/reviews?executionId=${executionId}`)).find((x) => x.id === id)
 const pick = async (docName) => {
   const label = docName.replace(/\.[^.]+$/, '').replace(/_/g, ' ')
   await click(review.locator('button.review-item', { hasText: label }).first())
@@ -55,11 +62,12 @@ async function settings({ mode, doubleCheck }) {
 }
 async function startRun(names) {
   await selectOnly(names)
-  const before = await page.evaluate(() => localStorage.getItem('cae.currentRun'))
-  await click(page.locator('button', { hasText: /Run agent on/ }))
-  return waitFor(async () => { const x = await page.evaluate(() => localStorage.getItem('cae.currentRun')); return x && x !== before ? x : null }, { timeout: 30_000, what: 'run start' })
+  const run = await page.evaluate(() => localStorage.getItem('cae.currentRun'))
+  const before = (await api(`/api/runs/${run}`)).executions[0]?.id
+  await click(page.locator('button[data-action="execute-run"]'))
+  return waitFor(async () => { const x = (await api(`/api/runs/${run}`)).executions[0]?.id; return x && x !== before ? x : null }, { timeout: 30_000, what: 'execution start' })
 }
-const waitRun = (id, timeout = 15 * 60_000) => waitFor(async () => { const r = await api(`/api/runs/${id}`); return ['completed', 'failed', 'cancelled'].includes(r.status) ? r : null }, { timeout, interval: 4000, what: 'run end' })
+const waitRun = (id, timeout = 15 * 60_000) => waitFor(async () => { const r = await api(`/api/executions/${id}`); return ['completed', 'failed', 'cancelled'].includes(r.status) ? r : null }, { timeout, interval: 4000, what: 'execution end' })
 
 suite.startSection('Re-check after test-script fixes',
   'First attempts failed in the test script, not in the application: (1) "Required columns" appears twice, so a strict selector matched 2 elements; ' +
@@ -73,7 +81,7 @@ await suite.step(page, 'Invalid golden-records CSV is rejected with the reasons'
   await page.locator('input[type=file][accept*="csv"]:not([multiple])').setInputFiles(path.join(ROOT, 'fixtures', 'golden_invalid.csv'))
   await page.getByText('Required columns').first().waitFor()
   const errors = await page.locator('ul.error-text').first().innerText()
-  t.check(await page.locator('button', { hasText: 'Save & activate' }).count() === 0, 'invalid CSV could be saved')
+  t.check(await page.locator('button[data-action="save-golden"]').count() === 0, 'invalid CSV could be saved')
   t.note(errors.replace(/\n/g, ' · ').slice(0, 300))
 })
 const dismiss = page.locator('button', { hasText: 'Dismiss' })
@@ -91,8 +99,8 @@ await suite.step(page, 'Link GitHub with the fine-grained PAT (API)', async (t) 
 
 let task04
 await suite.step(page, 'Review assistant: instruction → Copilot proposal (04, payment date pending)', async (t) => {
-  await useRun(MAIN_RUN)
-  task04 = (await api(`/api/reviews?runId=${MAIN_RUN}`)).find((x) => x.status === 'open' && x.documentName.startsWith('04_'))
+  await useExecution(MAIN_RUN)
+  task04 = (await api(`/api/reviews?executionId=${MAIN_RUN}`)).find((x) => x.status === 'open' && x.documentName.startsWith('04_'))
   t.check(task04, 'no open review for 04')
   await click(page.locator('button', { hasText: /Review queue/ }))
   await review.waitFor()
@@ -112,16 +120,16 @@ await suite.step(page, 'Review assistant: apply the proposal → task resolved',
 await closeModal()
 
 let run2
-await suite.step(page, 'New Copilot run of 05 and 08 (both need a person)', async (t) => {
+await suite.step(page, 'New Copilot execution of 05 and 08 (both need a person)', async (t) => {
   await settings({ mode: 'hybrid', doubleCheck: true })
   const id = await startRun(['05_aurora_saneamento_dividendo_datas.pdf', '08_construtora_horizonte_bonificacao.pdf'])
   run2 = await waitRun(id)
-  t.check(run2.status === 'completed' && run2.useCopilot, `run ${run2.status}, copilot ${run2.useCopilot}`)
+  t.check(run2.status === 'completed' && run2.useCopilot, `execution ${run2.status}, copilot ${run2.useCopilot}`)
   await closeModal()
-  t.note(run2.records.map((r) => `${r.documentName.slice(0, 2)}: ${r.decision}`).join(' · '))
+  t.note(`${run2.runName} execution #${run2.number}: ${run2.records.map((r) => `${r.documentName.slice(0, 2)}: ${r.decision}`).join(' · ')}`)
 })
 await suite.step(page, 'Manual correction (05 payment date) with justification → revalidated by the rules', async (t) => {
-  const task = (await api(`/api/reviews?runId=${run2.id}`)).find((x) => x.documentName.startsWith('05_') && x.status === 'open')
+  const task = (await api(`/api/reviews?executionId=${run2.id}`)).find((x) => x.documentName.startsWith('05_') && x.status === 'open')
   t.check(task, 'no open review for 05')
   await click(page.locator('button', { hasText: /Review queue/ }))
   await review.waitFor()
@@ -133,12 +141,12 @@ await suite.step(page, 'Manual correction (05 payment date) with justification �
   await review.locator('textarea[placeholder^="Justification"]').fill('Payment date confirmed with the issuer RI: 20/07/2026 (e2e test).')
   await click(review.locator('button', { hasText: 'Apply corrections & revalidate' }))
   const after = await waitFor(async () => { const x = await taskOf(run2.id, task.id); return x?.corrections?.length ? x : null }, { timeout: 60_000, what: 'revalidation' })
-  const rec = (await api(`/api/runs/${run2.id}`)).records.find((r) => r.documentName.startsWith('05_'))
+  const rec = (await api(`/api/executions/${run2.id}`)).records.find((r) => r.documentName.startsWith('05_'))
   t.note(`05: task ${after.status}${after.resolution ? ` (${after.resolution})` : ''} · record ${rec.decision} / ${rec.reviewState} · corrections ${after.corrections.map((c) => `${c.field} ${c.oldValue} → ${c.newValue}`).join(', ')}`)
   await sleep(800)
 })
 await suite.step(page, 'Reject a record with justification (08, issuer not in golden records)', async (t) => {
-  const task = (await api(`/api/reviews?runId=${run2.id}`)).find((x) => x.documentName.startsWith('08_') && x.status === 'open')
+  const task = (await api(`/api/reviews?executionId=${run2.id}`)).find((x) => x.documentName.startsWith('08_') && x.status === 'open')
   t.check(task, 'no open review for 08')
   await pick(task.documentName)
   await click(review.locator('button.tab', { hasText: 'Details' }))

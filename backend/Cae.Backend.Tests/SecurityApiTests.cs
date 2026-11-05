@@ -74,6 +74,17 @@ public sealed class ApiHost : IDisposable
         return (token, user.Id);
     }
 
+    /// <summary>A run owned by <paramref name="ownerId"/> (documents are uploaded into runs, planning/13).</summary>
+    public async Task<Guid> CreateRunAsync(Guid ownerId, string name = "Test run")
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+        var run = new Run { Name = name, ShortId = Guid.NewGuid().ToString("N")[..10], OwnerId = ownerId };
+        db.Runs.Add(run);
+        await db.SaveChangesAsync();
+        return run.Id;
+    }
+
     public void Dispose()
     {
         Factory.Dispose();
@@ -133,13 +144,14 @@ public class SecurityApiTests
     public async Task Tokens_work_within_their_scopes_and_fail_outside_them()
     {
         using var host = new ApiHost();
-        var (token, _) = await host.CreateTokenAsync("documents:read telemetry:read");
+        var (token, userId) = await host.CreateTokenAsync("documents:read telemetry:read");
+        var runId = await host.CreateRunAsync(userId);
         using var c = host.Client(token);
 
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/documents")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/runs/{runId}/documents")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/telemetry/summary")).StatusCode);
 
-        var upload = await c.PostAsync("/api/documents", Files(("a.txt", "hello"u8.ToArray())));
+        var upload = await c.PostAsync($"/api/runs/{runId}/documents", Files(("a.txt", "hello"u8.ToArray())));
         Assert.Equal(HttpStatusCode.Forbidden, upload.StatusCode);
         Assert.Contains("insufficient_scope", upload.Headers.WwwAuthenticate.ToString());
         var body = await upload.Content.ReadFromJsonAsync<JsonObject>();
@@ -178,9 +190,10 @@ public class SecurityApiTests
     public async Task Bearer_requests_skip_the_csrf_header_but_cookie_style_requests_need_it()
     {
         using var host = new ApiHost();
-        var (token, _) = await host.CreateTokenAsync("documents:write documents:read");
+        var (token, userId) = await host.CreateTokenAsync("documents:write documents:read");
+        var runId = await host.CreateRunAsync(userId);
         using var withToken = host.Client(token);
-        Assert.Equal(HttpStatusCode.OK, (await withToken.PostAsync("/api/documents", Files(("a.txt", "AVISO"u8.ToArray())))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await withToken.PostAsync($"/api/runs/{runId}/documents", Files(("a.txt", "AVISO"u8.ToArray())))).StatusCode);
 
         using var anonymous = host.Client();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/api/runs", JsonContent.Create(new { }))).StatusCode);
@@ -190,17 +203,18 @@ public class SecurityApiTests
     public async Task Uploaded_documents_are_encrypted_on_disk_and_read_back_intact()
     {
         using var host = new ApiHost();
-        var (token, _) = await host.CreateTokenAsync("documents:write documents:read");
+        var (token, userId) = await host.CreateTokenAsync("documents:write documents:read");
+        var runId = await host.CreateRunAsync(userId);
         using var c = host.Client(token);
         var secret = "AVISO AOS ACIONISTAS - JCP R$ 0,1738420000 BMRD4 " + new string('x', 150_000);
         var bytes = Encoding.UTF8.GetBytes(secret);
 
-        var res = (await (await c.PostAsync("/api/documents", Files(("aviso.txt", bytes)))).Content.ReadFromJsonAsync<JsonArray>())!;
+        var res = (await (await c.PostAsync($"/api/runs/{runId}/documents", Files(("aviso.txt", bytes)))).Content.ReadFromJsonAsync<JsonArray>())!;
         var id = res[0]!["id"]!.GetValue<string>();
         Assert.False(res[0]!["duplicate"]!.GetValue<bool>());
 
-        // Same content again: found by the keyed HMAC, not stored twice.
-        var again = (await (await c.PostAsync("/api/documents", Files(("copy.txt", bytes)))).Content.ReadFromJsonAsync<JsonArray>())!;
+        // Same content again in the run: found by the keyed HMAC, not stored twice.
+        var again = (await (await c.PostAsync($"/api/runs/{runId}/documents", Files(("copy.txt", bytes)))).Content.ReadFromJsonAsync<JsonArray>())!;
         Assert.True(again[0]!["duplicate"]!.GetValue<bool>());
         Assert.Equal(id, again[0]!["id"]!.GetValue<string>());
 
@@ -227,26 +241,28 @@ public class SecurityApiTests
     public async Task Oversized_uploads_are_refused_with_413()
     {
         using var host = new ApiHost(new() { ["Cae__MaxDocumentBytes"] = "1000", ["Cae__MaxDocumentsPerUpload"] = "2" });
-        var (token, _) = await host.CreateTokenAsync("documents:write documents:read");
+        var (token, userId) = await host.CreateTokenAsync("documents:write documents:read");
+        var runId = await host.CreateRunAsync(userId);
+        var upload = $"/api/runs/{runId}/documents";
         using var c = host.Client(token);
 
-        var exact = await c.PostAsync("/api/documents", Files(("ok.txt", new byte[1000])));
+        var exact = await c.PostAsync(upload, Files(("ok.txt", new byte[1000])));
         Assert.Equal(HttpStatusCode.OK, exact.StatusCode);
 
-        var one = await c.PostAsync("/api/documents", Files(("big.txt", new byte[1001])));
+        var one = await c.PostAsync(upload, Files(("big.txt", new byte[1001])));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, one.StatusCode);
         Assert.Equal("FILE_TOO_LARGE", (await one.Content.ReadFromJsonAsync<JsonObject>())!["error"]!.GetValue<string>());
 
         // Request larger than limit × files per upload: refused from Content-Length, before reading.
-        var huge = await c.PostAsync("/api/documents", Files(("a.txt", new byte[1_100_000])));
+        var huge = await c.PostAsync(upload, Files(("a.txt", new byte[1_100_000])));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, huge.StatusCode);
 
-        var many = (await (await c.PostAsync("/api/documents", Files(("a.txt", "A1"u8.ToArray()), ("b.txt", "B2"u8.ToArray()), ("c.txt", "C3"u8.ToArray()))))
+        var many = (await (await c.PostAsync(upload, Files(("a.txt", "A1"u8.ToArray()), ("b.txt", "B2"u8.ToArray()), ("c.txt", "C3"u8.ToArray()))))
             .Content.ReadFromJsonAsync<JsonArray>())!;
         Assert.Equal("TOO_MANY_FILES", many[2]!["code"]!.GetValue<string>());
 
         // Mixed upload: the small file is stored, the big one reported.
-        var mixed = (await (await c.PostAsync("/api/documents", Files(("small.txt", "AVISO 2"u8.ToArray()), ("big2.txt", new byte[1001]))))
+        var mixed = (await (await c.PostAsync(upload, Files(("small.txt", "AVISO 2"u8.ToArray()), ("big2.txt", new byte[1001]))))
             .Content.ReadFromJsonAsync<JsonArray>())!;
         Assert.NotNull(mixed[0]!["id"]);
         Assert.Equal("FILE_TOO_LARGE", mixed[1]!["code"]!.GetValue<string>());

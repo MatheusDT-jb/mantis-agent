@@ -117,6 +117,10 @@ public sealed class WorkerClient(HttpClient http, IOptions<CaeOptions> options)
     public Task<(JsonObject? Result, string? Error)> PageAsync(object payload, CancellationToken ct) =>
         PostJsonAsync("/v1/pages", payload, null, ct);
 
+    /// <summary>What an MCP client needs to execute a run locally: record schema, instructions, fields, policy (planning/13 §8.3).</summary>
+    public Task<(JsonObject? Result, string? Error)> KitAsync(object payload, CancellationToken ct) =>
+        PostJsonAsync("/v1/kit", payload, null, ct);
+
     private async Task<(JsonObject? Result, string? Error)> PostJsonAsync(string path, object payload, string? token, CancellationToken ct)
     {
         using var req = Req(HttpMethod.Post, path, token);

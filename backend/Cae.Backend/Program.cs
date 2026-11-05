@@ -37,6 +37,9 @@ var connectionString = cae.DbProvider.Equals(DbProvider.Postgres, StringComparis
     ? builder.Configuration.GetConnectionString("appdb") ?? throw new InvalidOperationException("ConnectionStrings:appdb missing")
     : builder.Configuration.GetConnectionString("sqlite") ?? $"Data Source={Path.Combine(dataDir, "app.db")}";
 builder.Services.AddDbContext<CaeDbContext>(o => DbProvider.Configure(o, cae.DbProvider, connectionString));
+// Per-account isolation (planning/13 §4): the context filters on the request's account.
+builder.Services.AddScoped<HttpOwnerScope>();
+builder.Services.AddScoped<IOwnerScope>(sp => sp.GetRequiredService<HttpOwnerScope>());
 
 // Encryption at rest (planning/10 §1): documents, golden records, outputs and every derived copy, keyed by the master key.
 var keysDir = Path.Combine(dataDir, "keys");
@@ -114,6 +117,7 @@ builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<RunsMigration>();
 builder.Services.AddScoped<DelegationService>();
 builder.Services.AddHostedService<DelegationExpiryService>();
 if (cae.Mcp.Enabled) builder.Services.AddMantisMcp(cae);
@@ -150,7 +154,8 @@ using (var scope = app.Services.CreateScope())
     if (ring is not null) await scope.ServiceProvider.GetRequiredService<EncryptionMigration>().RunAsync(keysDir);
     else app.Logger.LogWarning("Encryption at rest is OFF (Cae:Encryption:Enabled=false): documents and outputs are stored in plaintext");
 }
-await Seeder.SeedAsync(app.Services);
+await using (var scope = app.Services.CreateAsyncScope())
+    await scope.ServiceProvider.GetRequiredService<RunsMigration>().RunAsync();
 await TelemetryBackfill.RunAsync(app.Services);
 await MantisOAuth.SeedClientsAsync(app.Services);
 
@@ -223,6 +228,7 @@ app.MapMe();
 app.MapDocuments();
 app.MapGolden();
 app.MapRuns();
+app.MapRunContainers();
 app.MapTelemetry();
 app.MapDemo();
 app.MapInternal();

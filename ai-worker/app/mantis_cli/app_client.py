@@ -90,9 +90,36 @@ class AppClient:
     def settings(self) -> dict:
         return self._json("GET", "/api/me/settings")
 
+    # ------------------------------------------------------------------ runs (planning/13: runs own their documents)
+    def runs(self) -> list[dict]:
+        data = self._json("GET", "/api/runs")
+        return data if isinstance(data, list) else []
+
+    def create_run(self, name: str) -> dict:
+        return self._json("POST", "/api/runs", json={"name": name})
+
+    def run_detail(self, run_id: str) -> dict:
+        return self._json("GET", f"/api/runs/{run_id}")
+
+    def find_run(self, ref: str) -> dict:
+        """A run of the account by id, short id, name (case-insensitive) or its number in `mantis -runs`."""
+        runs = self.runs()
+        ref = ref.strip()
+        if ref.isdigit() and 1 <= int(ref) <= len(runs):
+            return runs[int(ref) - 1]
+        exact = [r for r in runs if ref in (r.get("id"), r.get("shortId")) or str(r.get("name", "")).lower() == ref.lower()]
+        if len(exact) == 1:
+            return exact[0]
+        partial = [r for r in runs if str(r.get("name", "")).lower().startswith(ref.lower())]
+        if len(partial) == 1:
+            return partial[0]
+        if exact or partial:
+            raise AppError(f"More than one run matches '{ref}': use its id (mantis -runs).")
+        raise AppError(f"No run of yours matches '{ref}' (archived runs don't count). See `mantis -runs`.")
+
     # ------------------------------------------------------------------ pipeline
-    def upload_documents(self, files: list[Path]) -> list[dict]:
-        """Uploads in batches; returns one result per file ({id, fileName, duplicate} or {fileName, error})."""
+    def upload_documents(self, run_id: str, files: list[Path]) -> list[dict]:
+        """Uploads into the run in batches; returns one result per file ({id, fileName, duplicate} or {fileName, error})."""
         results: list[dict] = []
         batch: list[Path] = []
         size = 0
@@ -104,7 +131,7 @@ class AppClient:
             if batch:
                 handles = [(p.name, p.open("rb")) for p in batch]
                 try:
-                    data = self._json("POST", "/api/documents", timeout=600.0,
+                    data = self._json("POST", f"/api/runs/{run_id}/documents", timeout=600.0,
                                       files=[("files", (n, h, "application/octet-stream")) for n, h in handles])
                 finally:
                     for _, h in handles:
@@ -113,33 +140,38 @@ class AppClient:
             batch, size = ([f], f.stat().st_size) if f is not None else ([], 0)
         return results
 
-    def upload_golden(self, csv_path: Path) -> dict:
+    def upload_golden(self, csv_path: Path, run_id: str | None = None) -> dict:
+        """Adds the CSV to the account's library and, with `run_id`, makes the run use it (the default for new runs
+        doesn't change)."""
+        data = {"name": csv_path.stem, "makeDefault": "false"}
+        if run_id:
+            data["runId"] = run_id
         with csv_path.open("rb") as fh:
-            r = self._call("POST", "/api/golden-sets", data={"name": csv_path.stem},
-                           files={"file": (csv_path.name, fh, "text/csv")})
-        data = _body(r)
+            r = self._call("POST", "/api/golden-sets", data=data, files={"file": (csv_path.name, fh, "text/csv")})
+        body = _body(r)
         if r.status_code == 422:
-            raise AppError("Golden records invalid:\n  " + "\n  ".join(str(e) for e in data.get("errors", [])[:20]))
+            raise AppError("Golden records invalid:\n  " + "\n  ".join(str(e) for e in body.get("errors", [])[:20]))
         if r.status_code != 200:
-            raise AppError(_message(data) or f"Golden records upload failed (HTTP {r.status_code}).")
-        return data
+            raise AppError(_message(body) or f"Golden records upload failed (HTTP {r.status_code}).")
+        return body
 
-    def start_run(self, document_ids: list[str], golden_set_id: str | None, settings: dict) -> dict:
+    def execute(self, run_id: str, settings: dict, documents: str = "all") -> dict:
+        """Execution #n of the run: all its documents or only the new ones."""
         models = {k: v for k, v in (settings.get("models") or {}).items()
                   if k in ("classify", "extract", "investigate", "local_extract") and v}
-        return self._json("POST", "/api/runs", json={
-            "documentIds": document_ids, "goldenSetId": golden_set_id, "policyProfile": settings.get("policyProfile"),
+        return self._json("POST", f"/api/runs/{run_id}/executions", ok=(200, 202), json={
+            "documents": documents, "policyProfile": settings.get("policyProfile"),
             "useCopilot": settings.get("useCopilot", True), "pipelineMode": settings.get("pipelineMode", "hybrid"),
             "models": models})
 
-    def run(self, run_id: str) -> dict:
-        return self._json("GET", f"/api/runs/{run_id}")
+    def run(self, execution_id: str) -> dict:
+        return self._json("GET", f"/api/executions/{execution_id}")
 
-    def cancel(self, run_id: str) -> None:
-        self._call("POST", f"/api/runs/{run_id}/cancel")
+    def cancel(self, execution_id: str) -> None:
+        self._call("POST", f"/api/executions/{execution_id}/cancel")
 
-    def download_artifact(self, run_id: str, name: str, dest: Path) -> Path:
-        r = self._call("GET", f"/api/runs/{run_id}/artifacts/{name}")
+    def download_artifact(self, execution_id: str, name: str, dest: Path) -> Path:
+        r = self._call("GET", f"/api/executions/{execution_id}/artifacts/{name}")
         if r.status_code != 200:
             raise AppError(f"Could not download {name} (HTTP {r.status_code}).")
         dest.mkdir(parents=True, exist_ok=True)
@@ -147,16 +179,12 @@ class AppClient:
         path.write_bytes(r.content)
         return path
 
-    # ------------------------------------------------------------------ telemetry
-    def my_runs(self) -> list[dict]:
-        data = self._json("GET", "/api/telemetry/runs", params={"mine": "true"})
-        return data if isinstance(data, list) else []
+    # ------------------------------------------------------------------ telemetry (KPIs per execution)
+    def telemetry_summary(self, execution_id: str) -> dict:
+        return self._json("GET", "/api/telemetry/summary", params={"executionId": execution_id})
 
-    def telemetry_summary(self, run_id: str) -> dict:
-        return self._json("GET", "/api/telemetry/summary", params={"runId": run_id})
-
-    def telemetry_documents(self, run_id: str) -> list[dict]:
-        data = self._json("GET", "/api/telemetry/documents", params={"runId": run_id})
+    def telemetry_documents(self, execution_id: str) -> list[dict]:
+        data = self._json("GET", "/api/telemetry/documents", params={"executionId": execution_id})
         return data if isinstance(data, list) else []
 
 
@@ -169,5 +197,6 @@ def _body(r: httpx.Response):
 
 def _message(data) -> str | None:
     if isinstance(data, dict):
-        return data.get("error") or data.get("detail") or data.get("title")
+        # run rules answer {error: code, message: text}; other endpoints {error: text}
+        return data.get("message") or data.get("error") or data.get("detail") or data.get("title")
     return None

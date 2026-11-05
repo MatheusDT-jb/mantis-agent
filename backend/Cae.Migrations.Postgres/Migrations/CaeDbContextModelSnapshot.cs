@@ -98,6 +98,9 @@ namespace Cae.Migrations.Postgres.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<Guid?>("ExecutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("InputTokens")
                         .HasColumnType("bigint");
 
@@ -124,9 +127,6 @@ namespace Cae.Migrations.Postgres.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
-                    b.Property<Guid?>("RunId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("User")
                         .HasColumnType("text");
 
@@ -137,7 +137,7 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.HasIndex("EventId")
                         .IsUnique();
 
-                    b.HasIndex("RunId", "DocumentName");
+                    b.HasIndex("ExecutionId", "DocumentName");
 
                     b.ToTable("AiUsages");
                 });
@@ -155,6 +155,9 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("text");
@@ -162,9 +165,6 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Sha256")
                         .IsRequired()
@@ -178,7 +178,7 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Name");
+                    b.HasIndex("ExecutionId", "Name");
 
                     b.ToTable("Artifacts");
                 });
@@ -234,6 +234,9 @@ namespace Cae.Migrations.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("MetaJson")
                         .HasColumnType("text");
 
@@ -241,12 +244,9 @@ namespace Cae.Migrations.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "At");
+                    b.HasIndex("ExecutionId", "At");
 
                     b.ToTable("ChatMessages");
                 });
@@ -340,6 +340,9 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("Error")
                         .HasColumnType("text");
 
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -361,9 +364,6 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.Property<string>("ResolvedBy")
                         .HasColumnType("text");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("SnapshotJson")
                         .IsRequired()
@@ -387,7 +387,7 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Status");
+                    b.HasIndex("ExecutionId", "Status");
 
                     b.HasIndex("Status", "ExpiresAt");
 
@@ -424,6 +424,12 @@ namespace Cae.Migrations.Postgres.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("character varying(400)");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasColumnType("text");
@@ -436,7 +442,9 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ContentHmac");
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("RunId", "ContentHmac");
 
                     b.ToTable("Documents");
                 });
@@ -456,6 +464,179 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.HasKey("KeyId");
 
                     b.ToTable("EncryptionKeyChecks");
+                });
+
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClientInfoJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GoldenSetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Investigator")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ModelsJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PipelineMode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PolicyProfile")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ShortId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SummaryJson")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("UseCopilot")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("WorkerStateJson")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GoldenSetId");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("ShortId")
+                        .IsUnique();
+
+                    b.HasIndex("RunId", "Number");
+
+                    b.ToTable("Executions");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Decision")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("ExecutionId");
+
+                    b.ToTable("ExecutionDocuments");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DocumentName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Log")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExecutionId", "DocumentName", "Stage")
+                        .IsUnique();
+
+                    b.ToTable("ExecutionSteps");
                 });
 
             modelBuilder.Entity("Cae.Data.GoldenRecord", b =>
@@ -525,6 +706,9 @@ namespace Cae.Migrations.Postgres.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasColumnType("text");
@@ -536,6 +720,8 @@ namespace Cae.Migrations.Postgres.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
 
                     b.ToTable("GoldenSets");
                 });
@@ -559,6 +745,9 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.Property<string>("EventType")
                         .HasColumnType("text");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("FieldsConfident")
                         .HasColumnType("integer");
@@ -584,9 +773,6 @@ namespace Cae.Migrations.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -595,7 +781,7 @@ namespace Cae.Migrations.Postgres.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "RecordId")
+                    b.HasIndex("ExecutionId", "RecordId")
                         .IsUnique();
 
                     b.ToTable("Records");
@@ -613,6 +799,9 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("DocumentName")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Justification")
                         .HasColumnType("text");
@@ -641,16 +830,13 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("ResolvedBy")
                         .HasColumnType("text");
 
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Status");
+                    b.HasIndex("ExecutionId", "Status");
 
                     b.ToTable("ReviewTasks");
                 });
@@ -661,158 +847,44 @@ namespace Cae.Migrations.Postgres.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("ClientInfoJson")
-                        .HasColumnType("text");
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("GoldenSetId")
+                    b.Property<Guid?>("GoldenSetId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Investigator")
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)");
+                    b.Property<Guid?>("LastExecutionId")
+                        .HasColumnType("uuid");
 
-                    b.Property<string>("Message")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ModelsJson")
-                        .HasColumnType("text");
-
-                    b.Property<string>("PipelineMode")
+                    b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
-                    b.Property<string>("PolicyProfile")
-                        .IsRequired()
-                        .HasColumnType("text");
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("ShortId")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)");
-
-                    b.Property<DateTime?>("StartedAt")
+                    b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("StartedBy")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("SummaryJson")
-                        .HasColumnType("text");
-
-                    b.Property<bool>("UseCopilot")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("WorkerStateJson")
-                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
                     b.HasIndex("GoldenSetId");
 
+                    b.HasIndex("OwnerId");
+
                     b.HasIndex("ShortId")
                         .IsUnique();
 
                     b.ToTable("Runs");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunDocument", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Decision")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("DocumentId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("StartedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DocumentId");
-
-                    b.HasIndex("RunId");
-
-                    b.ToTable("RunDocuments");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunStep", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DocumentName")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int?>("DurationMs")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Log")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("Message")
-                        .HasColumnType("text");
-
-                    b.Property<int>("Order")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Stage")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("StartedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RunId", "DocumentName", "Stage")
-                        .IsUnique();
-
-                    b.ToTable("RunSteps");
                 });
 
             modelBuilder.Entity("Cae.Data.User", b =>
@@ -1190,9 +1262,9 @@ namespace Cae.Migrations.Postgres.Migrations
 
             modelBuilder.Entity("Cae.Data.Artifact", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany("Artifacts")
-                        .HasForeignKey("RunId")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1219,9 +1291,61 @@ namespace Cae.Migrations.Postgres.Migrations
 
             modelBuilder.Entity("Cae.Data.DelegatedTask", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Cae.Data.Document", b =>
+                {
+                    b.HasOne("Cae.Data.Run", null)
+                        .WithMany("Documents")
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.HasOne("Cae.Data.GoldenSet", "GoldenSet")
+                        .WithMany()
+                        .HasForeignKey("GoldenSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cae.Data.Run", "Run")
+                        .WithMany("Executions")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("GoldenSet");
+
+                    b.Navigation("Run");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionDocument", b =>
+                {
+                    b.HasOne("Cae.Data.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cae.Data.Execution", null)
+                        .WithMany("Documents")
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("Cae.Data.ExecutionStep", b =>
+                {
+                    b.HasOne("Cae.Data.Execution", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1237,9 +1361,9 @@ namespace Cae.Migrations.Postgres.Migrations
 
             modelBuilder.Entity("Cae.Data.Record", b =>
                 {
-                    b.HasOne("Cae.Data.Run", null)
+                    b.HasOne("Cae.Data.Execution", null)
                         .WithMany("Records")
-                        .HasForeignKey("RunId")
+                        .HasForeignKey("ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1249,36 +1373,9 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.HasOne("Cae.Data.GoldenSet", "GoldenSet")
                         .WithMany()
                         .HasForeignKey("GoldenSetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("GoldenSet");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunDocument", b =>
-                {
-                    b.HasOne("Cae.Data.Document", "Document")
-                        .WithMany()
-                        .HasForeignKey("DocumentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Cae.Data.Run", null)
-                        .WithMany("Documents")
-                        .HasForeignKey("RunId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Document");
-                });
-
-            modelBuilder.Entity("Cae.Data.RunStep", b =>
-                {
-                    b.HasOne("Cae.Data.Run", null)
-                        .WithMany("Steps")
-                        .HasForeignKey("RunId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
@@ -1332,6 +1429,17 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Navigation("Authorization");
                 });
 
+            modelBuilder.Entity("Cae.Data.Execution", b =>
+                {
+                    b.Navigation("Artifacts");
+
+                    b.Navigation("Documents");
+
+                    b.Navigation("Records");
+
+                    b.Navigation("Steps");
+                });
+
             modelBuilder.Entity("Cae.Data.GoldenSet", b =>
                 {
                     b.Navigation("Records");
@@ -1344,13 +1452,9 @@ namespace Cae.Migrations.Postgres.Migrations
 
             modelBuilder.Entity("Cae.Data.Run", b =>
                 {
-                    b.Navigation("Artifacts");
-
                     b.Navigation("Documents");
 
-                    b.Navigation("Records");
-
-                    b.Navigation("Steps");
+                    b.Navigation("Executions");
                 });
 
             modelBuilder.Entity("Cae.Data.User", b =>

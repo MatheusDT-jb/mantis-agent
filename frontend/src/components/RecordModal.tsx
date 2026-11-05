@@ -23,7 +23,7 @@ export default function RecordModal() {
       footer={
         <>
           <button className="btn" onClick={() => setRaw(!raw)}><i className="codicon codicon-code" /> {raw ? t('record.fieldsView') : t('record.rawJson')}</button>
-          <a className="btn primary" href={`/api/runs/${recordView.runId}/records/${encodeURIComponent(recordView.recordId)}`} download={`${recordView.recordId}.json`}>
+          <a className="btn primary" href={`/api/executions/${recordView.runId}/records/${encodeURIComponent(recordView.recordId)}`} download={`${recordView.recordId}.json`}>
             <i className="codicon codicon-desktop-download" /> {t('dash.downloadJson')}
           </a>
         </>

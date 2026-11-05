@@ -1,6 +1,6 @@
 # 13 — Runs own their documents (and the MCP tools to fill and execute them)
 
-**Status: plan, all decisions answered on 2026-11-05 (§15).** Today a *run* is a single execution: you pick documents from one global list, press *Run agent*, and the run stores what happened. This plan turns the **run into a container**:
+**Status: implemented (R0–R4); decisions in §15, implementation notes and deviations in §16.** Before this change a *run* was a single execution: you picked documents from one global list, pressed *Run agent*, and the run stored what happened. This plan turns the **run into a container**:
 
 1. **A run owns its documents.** Each run has its own isolated document set. Switching runs switches the documents you see, and you can add or remove documents in a run at any time.
 2. **A run is executed as many times as needed.** Every *Execute* is an **execution** of the run (steps, results, outputs, reviews, chat, AI usage); the run shows the latest one and keeps the history.
@@ -317,3 +317,29 @@ Answered on 2026-11-05:
 | E10 | Open reviews when the document is executed again | **Superseded** (kept, read-only) |
 | E11 | Local results the server can't verify | **Stored as `HUMAN_REVIEW`** with the reasons (unverified quotes, failed rules), never dropped, never auto-approved |
 | E12 | Naming in the UI | **Run** (the container) and **Execution #n**; the MCP tool names keep `run` |
+
+---
+
+## 16. Implementation notes
+
+What shipped, and where it differs from the plan above.
+
+| Area | As built |
+|---|---|
+| Schema (R0) | One hand-written migration per provider, `RunsAsContainers`: the old `Runs`/`RunDocuments`/`RunSteps` tables are **renamed** to `Executions`/`ExecutionDocuments`/`ExecutionSteps` (children's `RunId` → `ExecutionId`), a new `Runs` table holds the containers, `Executions` get `RunId` + `Number`, and `OwnerId` is added to runs, executions, documents and golden sets. EF's scaffold read the rename as drop + create (data loss), hence hand-written. `Down` is not supported |
+| Data job | [`RunsMigration`](../backend/Cae.Backend/Infrastructure/RunsMigration.cs) runs at every start and after the first sign-up (idempotent, only rows not linked yet): one run per old execution **with the same id** (old links and MCP ids keep working), documents moved or copied (shared blob), *Earlier documents* per owner, owners from the email / GitHub login that wrote the row (others: the first account), golden sets copied into the run owner's library, one default per owner. No dry-run mode |
+| Nullable owner columns | `RunId` / `OwnerId` stay nullable in the database (rows wait for an owner while no account exists) instead of a second "required" migration; every write path fills them |
+| Isolation | EF global query filters on the owned roots and, for children, through their execution; `SaveChanges` fills `OwnerId` and refuses another owner's rows ([CaeDbContext](../backend/Cae.Data/CaeDbContext.cs), [`HttpOwnerScope`](../backend/Cae.Backend/Infrastructure/OwnerScope.cs)). Bypass only without an HTTP request (startup jobs, background services) and on `/internal` (worker callbacks); sign-up runs the samples with `ActAs`. `Execution` also carries `OwnerId` (denormalized) so filters don't join. `RunHub.Watch` checks ownership explicitly |
+| Blob keys | Unchanged scheme (no owner prefix): isolation is by rows; a copied document shares its blob, which is deleted only when no document uses it |
+| Worker callbacks | Stay `/internal/runs/{executionId}/…` (§10 renamed them): the worker builds those paths and the payloads didn't change, so the rename had no benefit |
+| Golden library | The default for new runs keeps the `IsActive` column; `POST /api/golden-sets/{id}/default` is new and `/activate` stays as an alias. Upload takes `makeDefault` (default true, as before) and `runId`. `DELETE` refuses a set used by a run or an execution |
+| Documents | Listed, uploaded and removed under `/api/runs/{id}/documents`; content and extracted text stay at `/api/documents/{id}/content` and `/text` (owner-scoped) instead of moving under the run. A run holds at most `Cae:MaxDocumentsPerRun` (500) and **one document per file name** (executions, records and reviews follow documents by name): a different file with a name already in the run is refused (`NAME_EXISTS`); the same content is reused |
+| Superseded reviews | Open reviews of older executions are superseded only once the new execution was actually dispatched to the worker (a failed start leaves them open) |
+| Samples and tour | A new account gets its own copies (default golden set + *Example notices* run with the 8 samples), not shared read-only blobs. The tour adds an execution to the account's *Welcome tour* run |
+| Local execution (R3) | No separate `/v1/records/verify`: `submit-local-results` starts an execution in pipeline mode **`local`**, where the worker runs the normal pipeline with the client's classification and extraction in place of the model calls ([agents/local.py](../ai-worker/agents/local.py)). Parsing, grounding (every value must be found in the stored document), golden records, rules, confidence caps (0.90 for self-reported values) and routing are exactly the server's; there is no investigation, so whatever the rules can't confirm goes to `HUMAN_REVIEW` (E11). The local result format is the kit's two answers (`classification`, `extraction`): values are verified by being re-found in the document, there is no separate quote field. The kit comes from the worker's `POST /v1/kit`, built from the same prompt modules |
+| MCP | Tools return `run_id` (the container), `execution_id`, `execution_number`, `run_name`. The investigation tools work on the run's latest execution (no `execution_id` parameter). `get-telemetry` view `runs` returns `executions`. `execute-workflow` creates a new run per call (named after `client.label` and the date) |
+| CLI (R4) | `--run` was already the long form of `-r`, so a run is given with **`-in <run>`** (number in `mantis -runs`, name or id); `--new` (only with `-in`) executes the documents not executed yet; `-tel [<run>] [--execution <n>]` |
+| Telemetry | Filters `runId` (a run's executions; an old run id also matches its execution) and `executionId`; archived runs are left out unless asked for |
+| Account deletion | Deletes the account's runs, executions (with records, reviews, chat, usage, tasks), documents, golden sets and their blobs |
+| UI wording (PT) | *Run* is **Lote** and *Execution #n* is **Execução nº n** |
+| Not done | The e2e MCP harness `--local` mode (§14) and a full live e2e pass on the production-style environment; the Postgres migration was reviewed as a generated SQL script, not run against a server |

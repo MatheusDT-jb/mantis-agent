@@ -84,7 +84,7 @@ public class AccountTests
         Assert.Equal("ana@example.com", me["account"]!["email"]!.GetValue<string>());
         Assert.Equal("Ana Souza", me["account"]!["name"]!.GetValue<string>());
         Assert.False(me["github"]!["linked"]!.GetValue<bool>());
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/documents")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/runs")).StatusCode);
 
         using var other = Browser(host);
         var taken = await other.PostAsJsonAsync("/api/auth/signup", new { name = "X", email = "ANA@example.com", password = Password });
@@ -249,7 +249,7 @@ public class AccountTests
             var me = await api.GetFromJsonAsync<JsonObject>("/api/auth/me");
             Assert.Equal("ana@example.com", me!["account"]!["email"]!.GetValue<string>());
             Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("/api/runs")).StatusCode);
-            var upload = await api.PostAsync("/api/documents", new MultipartFormDataContent());
+            var upload = await api.PostAsync($"/api/runs/{Guid.NewGuid()}/documents", new MultipartFormDataContent());
             Assert.Equal(HttpStatusCode.Forbidden, upload.StatusCode);
             Assert.Equal("documents:write", (await Json(upload))["required"]!.GetValue<string>());
             // A device can't approve devices or link GitHub: those are browser-session only.

@@ -7,7 +7,7 @@ usage is not counted in telemetry.
 | File | What |
 |---|---|
 | `documents/*.pdf` | 3 fictional notices (Alfa Energia, Beta Siderurgia, Gama Varejo) |
-| `golden_records.csv` | Demo golden records (added as an inactive set: the user's active set is not changed) |
+| `golden_records.csv` | Demo golden records (added to the account's library without becoming the default for new runs; the account's *Welcome tour* run uses it) |
 | `events.json` | Step / document / run events of the recorded run, in order |
 | `records/*.json` | The 3 record JSONs (posted like the worker does; HUMAN_REVIEW creates a review task) |
 | `outputs/*` | Exceptions report and run manifest |

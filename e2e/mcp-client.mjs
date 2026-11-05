@@ -129,28 +129,30 @@ let view = await call('execute-workflow', {
   options: { wait_seconds: 60, investigation: args.investigation ?? 'client', ...(args.classification ? { classification: args.classification } : {}) },
   client: { model: 'heuristic', label: 'e2e/mcp-client.mjs' },
 }, 15 * 60_000)
-log(`run ${view.short_id} (${view.run_id}) ${view.status} · ${view.ui_url}`)
+log(`run ${view.run_name ?? view.short_id} (${view.run_id}) · execution #${view.execution_number} ${view.short_id} (${view.execution_id}) ${view.status} · ${view.ui_url}`)
+// execute-workflow creates a new run each call; the tools take the run id (its latest execution) and, to be explicit, this execution
+const ids = { run_id: view.run_id, execution_id: view.execution_id }
 
 const answered = new Set()
 while (!['completed', 'cancelled', 'failed'].includes(view.status)) {
   if (view.status === 'awaiting_client') {
-    const { pending_tasks } = await call('get-pending-tasks', { run_id: view.run_id })
+    const { pending_tasks } = await call('get-pending-tasks', ids)
     for (const task of pending_tasks.filter((t) => !answered.has(t.task_id))) {
       answered.add(task.task_id)
       log(`task ${task.kind} · ${task.document}`)
       view = await answer(task)
-      log(`  → ${view.task_outcome?.task_status}${view.task_outcome?.decision ? ` · ${view.task_outcome.decision}` : ''}; run ${view.status}`)
+      log(`  → ${view.task_outcome?.task_status}${view.task_outcome?.decision ? ` · ${view.task_outcome.decision}` : ''}; execution #${view.execution_number} ${view.status}`)
     }
   } else {
     await new Promise((r) => setTimeout(r, 3000))
   }
-  view = await call('get-run-status', { run_id: view.run_id })
+  view = await call('get-run-status', ids)
 }
-log(`run ${view.status}: ${JSON.stringify(view.counts)}`)
+log(`execution #${view.execution_number} ${view.status}: ${JSON.stringify(view.counts)}`)
 if (view.status !== 'completed') process.exit(1)
 
 // ---------------------------------------------------------------- outputs, written locally and checked
-const out = await call('get-run-outputs', { run_id: view.run_id })
+const out = await call('get-run-outputs', ids)
 mkdirSync(outDir, { recursive: true })
 const sha = (s) => createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex')
 for (const f of out.files) {
@@ -162,8 +164,8 @@ const byName = Object.fromEntries(out.files.map((f) => [basename(f.path), f]))
 const mismatched = (manifest.outputs ?? []).filter((o) => byName[o.file] && sha(byName[o.file].content) !== o.sha256)
 log(`wrote ${out.files.length} files to ${outDir}; manifest check: ${mismatched.length === 0 ? 'ok' : `${mismatched.length} mismatch(es)`}`)
 
-const telemetry = await call('get-telemetry', { view: 'summary', source: 'mcp', run_id: view.run_id })
-log(`telemetry (this run): ${JSON.stringify(telemetry.documents ?? telemetry.totals ?? {}).slice(0, 200)}`)
+const telemetry = await call('get-telemetry', { view: 'summary', source: 'mcp', ...ids })
+log(`telemetry (this execution): ${JSON.stringify(telemetry.documents ?? telemetry.totals ?? {}).slice(0, 200)}`)
 
 let failed = mismatched.length > 0
 console.log('\nDocument'.padEnd(46) + 'Decision')

@@ -8,9 +8,21 @@ using Microsoft.Extensions.Options;
 namespace Cae.Backend.Infrastructure;
 
 /// <summary>Live run updates. Clients join the group of the run they are watching.</summary>
-public sealed class RunHub : Hub
+public sealed class RunHub(CaeDbContext db) : Hub
 {
-    public Task Watch(string runId) => Groups.AddToGroupAsync(Context.ConnectionId, $"run:{runId}");
+    /// <summary>Live updates of an execution (or a run): only for the account that owns it (planning/13 §4.6).</summary>
+    public async Task Watch(string runId)
+    {
+        if (!Guid.TryParse(runId, out var id)) throw new HubException("Unknown run");
+        var me = UserClaims.UserId(Context.User);
+        // explicit owner check (the hub connection outlives the request the owner filter reads)
+        var owned = me is { } uid && (
+            await db.Executions.IgnoreQueryFilters().AnyAsync(e => e.Id == id && e.OwnerId == uid)
+            || await db.Runs.IgnoreQueryFilters().AnyAsync(r => r.Id == id && r.OwnerId == uid));
+        if (!owned) throw new HubException("Unknown run");
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"run:{runId}");
+    }
+
     public Task Unwatch(string runId) => Groups.RemoveFromGroupAsync(Context.ConnectionId, $"run:{runId}");
 }
 
@@ -42,60 +54,61 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, CaeDbContext db, 
     }
 }
 
-public static class Seeder
+/// <summary>
+/// Sample data of a new account (planning/13 §4.7, D5 of planning/12), in the Initial data profile: the default golden
+/// records as the account's default set, and an "Example notices" run with the sample notices.
+/// </summary>
+public static class AccountSamples
 {
-    public static async Task SeedAsync(IServiceProvider sp, CancellationToken ct = default)
-    {
-        using var scope = sp.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
-        var opts = scope.ServiceProvider.GetRequiredService<IOptions<CaeOptions>>().Value;
-        var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
-        var log = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Seeder");
-        if (opts.SeedGoldenRecords) await SeedGoldenAsync(db, opts, env, log, ct);
-        else log.LogInformation("Golden records seed disabled (no-data environment)");
-        if (opts.SeedSampleDocuments)
-            await SeedDocumentsAsync(db, scope.ServiceProvider.GetRequiredService<DocumentService>(), opts, env, log, ct);
-    }
+    public const string ExampleRunName = "Example notices";
+    public const string DefaultGoldenName = "default (golden records.csv)";
 
-    private static async Task SeedGoldenAsync(CaeDbContext db, CaeOptions opts, IWebHostEnvironment env, ILogger log, CancellationToken ct)
+    /// <summary>Creates what the account doesn't have yet. Runs as <paramref name="userId"/> (the caller may be signed out).</summary>
+    public static async Task EnsureAsync(IServiceProvider sp, Guid userId, string actor, CancellationToken ct = default)
     {
-        if (await db.GoldenSets.AnyAsync(ct)) return;
-        var path = Path.GetFullPath(Path.Combine(env.ContentRootPath, opts.GoldenSeedPath));
-        if (!File.Exists(path)) { log.LogWarning("Golden records seed not found at {Path}", path); return; }
-        var parsed = GoldenCsv.Parse(await File.ReadAllBytesAsync(path, ct));
-        if (parsed.Errors.Count > 0) { log.LogWarning("Seed golden CSV invalid: {Errors}", parsed.Errors); return; }
-        db.GoldenSets.Add(new GoldenSet
+        var db = sp.GetRequiredService<CaeDbContext>();
+        var opts = sp.GetRequiredService<IOptions<CaeOptions>>().Value;
+        var env = sp.GetRequiredService<IWebHostEnvironment>();
+        var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("AccountSamples");
+        using var _ = sp.GetRequiredService<HttpOwnerScope>().ActAs(userId);
+
+        if (opts.SeedGoldenRecords && !await db.GoldenSets.AnyAsync(ct))
         {
-            Name = "default (golden records.csv)", Sha256 = parsed.Sha256, CsvContent = parsed.Csv, IsDefault = true,
-            IsActive = true, Records = parsed.Records, UploadedBy = "seed",
-        });
-        await db.SaveChangesAsync(ct);
-        log.LogInformation("Seeded default golden set with {Count} records", parsed.Records.Count);
-    }
+            var path = Path.GetFullPath(Path.Combine(env.ContentRootPath, opts.GoldenSeedPath));
+            var parsed = File.Exists(path) ? GoldenCsv.Parse(await File.ReadAllBytesAsync(path, ct)) : null;
+            if (parsed is null) log.LogWarning("Golden records seed not found at {Path}", path);
+            else if (parsed.Errors.Count > 0) log.LogWarning("Seed golden CSV invalid: {Errors}", parsed.Errors);
+            else
+            {
+                db.GoldenSets.Add(new GoldenSet
+                {
+                    OwnerId = userId, Name = DefaultGoldenName, Sha256 = parsed.Sha256, CsvContent = parsed.Csv, IsDefault = true,
+                    IsActive = true, Records = parsed.Records, UploadedBy = "seed",
+                });
+                await db.SaveChangesAsync(ct);
+            }
+        }
 
-    /// <summary>Uploads the sample notices once. Deleted documents count too, so removing them in the UI is permanent.</summary>
-    private static async Task SeedDocumentsAsync(CaeDbContext db, DocumentService docs, CaeOptions opts, IWebHostEnvironment env,
-        ILogger log, CancellationToken ct)
-    {
-        if (await db.Documents.AnyAsync(ct)) return;
+        if (!opts.SeedSampleDocuments || await db.Runs.IgnoreQueryFilters().AnyAsync(r => r.OwnerId == userId, ct)) return;
         var dir = Path.GetFullPath(Path.Combine(env.ContentRootPath, opts.SampleDocumentsPath));
         if (!Directory.Exists(dir)) { log.LogWarning("Sample documents folder not found at {Path}", dir); return; }
-        var count = 0;
+        var run = new Run
+        {
+            OwnerId = userId, Name = ExampleRunName, ShortId = RunsMigration.NewShortId(),
+            GoldenSetId = await db.GoldenSets.Where(g => g.IsActive).Select(g => (Guid?)g.Id).FirstOrDefaultAsync(ct),
+        };
+        db.Runs.Add(run);
+        var docs = sp.GetRequiredService<DocumentService>();
         foreach (var path in Directory.EnumerateFiles(dir).Order())
         {
             var name = Path.GetFileName(path);
             if (!Endpoints.DocumentEndpoints.AllowedExtensions.Contains(Path.GetExtension(name))) continue;
             var size = new FileInfo(path).Length;
-            if (size == 0) continue;
-            if (size > opts.MaxDocumentBytes)
-            {
-                log.LogWarning("Sample document {Name} skipped: {Size} bytes is over the {Limit}-byte document limit", name, size, opts.MaxDocumentBytes);
-                continue;
-            }
+            if (size == 0 || size > opts.MaxDocumentBytes) continue;
             await using var fs = File.OpenRead(path);
-            if (!(await docs.StoreAsync(fs, name, null, "seed", ct)).Duplicate) count++;
+            await docs.StoreAsync(fs, name, null, actor, run, ct);
         }
         await db.SaveChangesAsync(ct);
-        log.LogInformation("Seeded {Count} sample documents from {Path}", count, dir);
+        log.LogInformation("Account {User}: sample run with {Count} notices", userId, run.Documents.Count);
     }
 }

@@ -14,8 +14,6 @@ namespace Cae.Backend.Endpoints;
 
 public static class RunEndpoints
 {
-    public record CreateRunRequest(List<Guid> DocumentIds, Guid? GoldenSetId, string? PolicyProfile, bool? UseCopilot,
-        string? PipelineMode = null, Dictionary<string, string?>? Models = null);
     public record ResolveRequest(string Action, List<CorrectionInput>? Corrections, string? Justification);
     public record CorrectionInput(string Field, string? Value, string? Justification);
     public record ChatRequest(string Question, string? Model = null);
@@ -24,56 +22,24 @@ public static class RunEndpoints
 
     public static void MapRuns(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/runs").WithTags("Runs");
-
-        g.MapGet("/", async (string? source, CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Runs.Where(r => source == null || r.Source == source).OrderByDescending(r => r.CreatedAt).Take(50)
-                .Select(r => new { r.Id, r.ShortId, r.Status, r.CreatedAt, r.FinishedAt, r.StartedBy, r.UseCopilot, r.Source, documents = r.Documents.Count })
-                .ToListAsync(ct))).RequireScope(Scopes.RunsRead);
-
-        g.MapPost("/", async (CreateRunRequest req, CaeDbContext db, CurrentUser cu, RunService runs, Audit audit,
-            IOptions<CaeOptions> opts, HttpContext http, CancellationToken ct) =>
-        {
-            if (req.DocumentIds is not { Count: > 0 }) return Results.BadRequest(new { error = "Select at least one document" });
-            var docs = await db.Documents.Where(d => req.DocumentIds.Contains(d.Id) && !d.Deleted).ToListAsync(ct);
-            if (docs.Count == 0) return Results.BadRequest(new { error = "Documents not found" });
-            var golden = req.GoldenSetId is { } gid ? await db.GoldenSets.FindAsync([gid], ct)
-                : await db.GoldenSets.FirstOrDefaultAsync(s => s.IsActive, ct);
-            if (golden is null) return Results.BadRequest(new { error = "No golden records set available" });
-            // A token uses the owner's Copilot credential only with the "copilot" scope (planning/10 D11).
-            var copilotAllowed = Scopes.Has(http.User, Scopes.Copilot);
-            var token = copilotAllowed ? await cu.GetTokenAsync(ct) : null;
-            var useCopilot = (req.UseCopilot ?? true) && token is not null;
-            var mode = req.PipelineMode is "copilot" ? "copilot" : "hybrid";
-            if (mode == "hybrid" && opts.Value.ModelsProfile.Equals("Copilot", StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { error = "This environment runs without local models (started with -Models Copilot): choose the Copilot-only pipeline in Run settings" });
-            if (mode == "copilot" && !copilotAllowed)
-                return InsufficientScope(Scopes.Copilot);
-            if (mode == "copilot" && token is null)
-                return Results.BadRequest(new { error = "Copilot-only mode needs a Copilot sign-in" });
-            string[] allowedModelKeys = ["classify", "extract", "investigate", "local_extract"];
-            var models = (req.Models ?? []).Where(kv => allowedModelKeys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
-                .ToDictionary(kv => kv.Key, kv => kv.Value!.Trim());
-            var callback = opts.Value.InternalBaseUrl ?? $"{http.Request.Scheme}://{http.Request.Host}";
-            var source = http.Request.Headers["X-CAE-Client"].ToString() == "cli" ? "cli" : "ui";
-            var run = await runs.StartAsync(new RunService.RunSpec(docs, golden, req.PolicyProfile ?? opts.Value.DefaultPolicyProfile,
-                mode, useCopilot, models, cu.Login, source), token, callback, audit, ct);
-            return Results.Ok(new { run.Id, run.ShortId, run.Status, run.Message, run.UseCopilot });
-        }).RequireScope(Scopes.RunsWrite);
+        // Executions of a run (planning/13 §7): the run containers, their documents and starting an execution are in
+        // RunContainerEndpoints.
+        var g = app.MapGroup("/api/executions").WithTags("Executions");
 
         g.MapGet("/{id:guid}", async (Guid id, CaeDbContext db, RunService runs, DelegationService delegations, CancellationToken ct) =>
         {
-            var run = await db.Runs.Include(r => r.Documents).Include(r => r.Steps).Include(r => r.GoldenSet)
+            var run = await db.Executions.Include(r => r.Documents).Include(r => r.Steps).Include(r => r.GoldenSet).Include(r => r.Run)
                 .AsSplitQuery().FirstOrDefaultAsync(r => r.Id == id, ct);
             if (run is null) return Results.NotFound();
-            var records = await db.Records.Where(r => r.RunId == id).OrderBy(r => r.DocumentName)
+            var records = await db.Records.Where(r => r.ExecutionId == id).OrderBy(r => r.DocumentName)
                 .Select(r => new { r.Id, r.RecordId, r.DocumentName, r.EventType, r.Decision, r.Priority, r.DocumentConfidence, r.ReviewState, r.Version })
                 .ToListAsync(ct);
             var pending = await delegations.PendingAsync(id, ct);
             return Results.Ok(new
             {
-                run.Id, run.ShortId, run.Status, run.Message, run.PolicyProfile, run.UseCopilot, run.StartedBy, run.CreatedAt,
-                run.StartedAt, run.FinishedAt, golden = new { run.GoldenSet!.Id, run.GoldenSet.Name, run.GoldenSet.Version },
+                run.Id, run.ShortId, run.Number, run.RunId, runName = run.Run?.Name, run.Status, run.Message, run.PolicyProfile,
+                run.UseCopilot, run.StartedBy, run.CreatedAt, run.StartedAt, run.FinishedAt,
+                golden = run.GoldenSet is null ? null : new { run.GoldenSet.Id, run.GoldenSet.Name, run.GoldenSet.Version },
                 run.PipelineMode, models = run.ModelsJson is null ? null : JsonNode.Parse(run.ModelsJson),
                 run.Source, run.Investigator, client = run.ClientInfoJson is null ? null : JsonNode.Parse(run.ClientInfoJson),
                 pendingTasks = pending.Select(t => delegations.Packet(t, full: false)),
@@ -89,14 +55,14 @@ public static class RunEndpoints
 
         g.MapGet("/{id:guid}/steps/log", async (Guid id, string document, string stage, CaeDbContext db, CancellationToken ct) =>
         {
-            var s = await db.RunSteps.FirstOrDefaultAsync(x => x.RunId == id && x.DocumentName == document && x.Stage == stage, ct);
+            var s = await db.ExecutionSteps.FirstOrDefaultAsync(x => x.ExecutionId == id && x.DocumentName == document && x.Stage == stage, ct);
             return s is null ? Results.NotFound() : Results.Text(s.Log);
         }).RequireScope(Scopes.RunsRead);
 
         g.MapPost("/{id:guid}/cancel", async (Guid id, CaeDbContext db, WorkerClient worker, DelegationService delegations,
             CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
-            var run = await db.Runs.FindAsync([id], ct);
+            var run = await db.Executions.FindAsync([id], ct);
             if (run is null) return Results.NotFound();
             await worker.CancelRunAsync(id.ToString(), ct);
             audit.Add(cu.Login, "run.cancel", "Run", id.ToString());
@@ -108,7 +74,7 @@ public static class RunEndpoints
 
         g.MapGet("/{id:guid}/records/{recordId}", async (Guid id, string recordId, CaeDbContext db, CancellationToken ct) =>
         {
-            var rec = await db.Records.FirstOrDefaultAsync(r => r.RunId == id && r.RecordId == recordId, ct);
+            var rec = await db.Records.FirstOrDefaultAsync(r => r.ExecutionId == id && r.RecordId == recordId, ct);
             return rec is null ? Results.NotFound() : Results.Content(rec.PayloadJson, "application/json");
         }).RequireScope(Scopes.RunsRead);
 
@@ -122,7 +88,7 @@ public static class RunEndpoints
 
         g.MapGet("/{id:guid}/artifacts.zip", async (Guid id, CaeDbContext db, RunService runs, IBlobStore blobs, CancellationToken ct) =>
         {
-            var run = await db.Runs.FindAsync([id], ct);
+            var run = await db.Executions.FindAsync([id], ct);
             if (run is null) return Results.NotFound();
             var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -142,16 +108,20 @@ public static class RunEndpoints
         // ------------------------------------------------------------------ reviews
         var rv = app.MapGroup("/api/reviews").WithTags("Reviews");
 
-        rv.MapGet("/", async (Guid? runId, string? status, CaeDbContext db, CancellationToken ct) =>
+        rv.MapGet("/", async (Guid? runId, Guid? executionId, string? status, CaeDbContext db, CancellationToken ct) =>
         {
             var q = db.ReviewTasks.AsQueryable();
-            if (runId is { } rid) q = q.Where(t => t.RunId == rid);
+            if (executionId is { } eid) q = q.Where(t => t.ExecutionId == eid);
+            if (runId is { } rid) q = q.Where(t => db.Executions.Any(e => e.Id == t.ExecutionId && e.RunId == rid));
             if (!string.IsNullOrEmpty(status)) q = q.Where(t => t.Status == status);
             var list = await q.OrderBy(t => t.Priority == "HIGH" ? 0 : t.Priority == "MEDIUM" ? 1 : 2).ThenBy(t => t.DocumentName)
                 .Include(t => t.Corrections).ToListAsync(ct);
+            var execIds = list.Select(t => t.ExecutionId).Distinct().ToList();
+            var execs = await db.Executions.Where(e => execIds.Contains(e.Id)).Select(e => new { e.Id, e.RunId, e.Number }).ToDictionaryAsync(e => e.Id, ct);
             return Results.Ok(list.Select(t => new
             {
-                t.Id, t.RunId, t.RecordId, t.DocumentName, t.Priority, t.Status, t.Resolution, t.ResolvedBy, t.Justification,
+                t.Id, t.ExecutionId, runId = execs.GetValueOrDefault(t.ExecutionId)?.RunId, executionNumber = execs.GetValueOrDefault(t.ExecutionId)?.Number,
+                t.RecordId, t.DocumentName, t.Priority, t.Status, t.Resolution, t.ResolvedBy, t.Justification,
                 t.CreatedAt, t.ResolvedAt, reasons = JsonNode.Parse(t.ReasonsJson),
                 corrections = t.Corrections.Select(c => new { c.Field, c.OldValue, c.NewValue, c.Justification, c.By, c.At }),
             }));
@@ -187,7 +157,7 @@ public static class RunEndpoints
                 foreach (var call in calls.OfType<JsonObject>())
                 {
                     call["document"] = task.DocumentName;
-                    await runs.AddUsageAsync(task.RunId, call, cu.Login, ct);
+                    await runs.AddUsageAsync(task.ExecutionId, call, cu.Login, ct);
                 }
             proposal.Remove("usage");
             audit.Add(cu.Login, "review.assist", "Record", rec.RecordId, new
@@ -200,7 +170,7 @@ public static class RunEndpoints
 
         // ------------------------------------------------------------------ chat
         g.MapGet("/{id:guid}/chat", async (Guid id, CaeDbContext db, CancellationToken ct) =>
-            Results.Ok((await db.ChatMessages.Where(m => m.RunId == id).OrderBy(m => m.At).ToListAsync(ct))
+            Results.Ok((await db.ChatMessages.Where(m => m.ExecutionId == id).OrderBy(m => m.At).ToListAsync(ct))
                 .Select(m => new { m.Id, m.Role, m.Content, m.Author, m.At, meta = m.MetaJson }))).RequireScope(Scopes.RunsRead);
 
         g.MapPost("/{id:guid}/chat", async (Guid id, ChatRequest req, HttpContext http, CaeDbContext db, CurrentUser cu,
@@ -208,13 +178,13 @@ public static class RunEndpoints
         {
             var token = await cu.GetTokenAsync(ct);
             if (token is null) { http.Response.StatusCode = 401; await http.Response.WriteAsJsonAsync(new { error = "Sign in to Copilot first" }, ct); return; }
-            var run = await db.Runs.FindAsync([id], ct);
+            var run = await db.Executions.FindAsync([id], ct);
             if (run is null) { http.Response.StatusCode = 404; return; }
-            var history = await db.ChatMessages.Where(m => m.RunId == id).OrderBy(m => m.At)
+            var history = await db.ChatMessages.Where(m => m.ExecutionId == id).OrderBy(m => m.At)
                 .Select(m => new { role = m.Role, content = m.Content }).ToListAsync(ct);
-            db.ChatMessages.Add(new ChatMessage { RunId = id, Role = "user", Content = req.Question, Author = cu.Login });
+            db.ChatMessages.Add(new ChatMessage { ExecutionId = id, Role = "user", Content = req.Question, Author = cu.Login });
             await db.SaveChangesAsync(ct);
-            var records = await db.Records.Where(r => r.RunId == id).Select(r => r.PayloadJson).ToListAsync(ct);
+            var records = await db.Records.Where(r => r.ExecutionId == id).Select(r => r.PayloadJson).ToListAsync(ct);
             var exc = (await runs.LatestArtifactsAsync(id, ct)).FirstOrDefault(a => a.Name == "exceptions_report.md");
             var excMd = exc is null ? "" : await runs.ReadArtifactTextAsync(exc, ct);
 
@@ -265,7 +235,7 @@ public static class RunEndpoints
             {
                 db.ChatMessages.Add(new ChatMessage
                 {
-                    RunId = id, Role = "assistant", Content = final, Author = "copilot",
+                    ExecutionId = id, Role = "assistant", Content = final, Author = "copilot",
                     MetaJson = proposals is null ? null : new JsonObject { ["proposals"] = proposals.DeepClone() }.ToJsonString(),
                 });
             }
@@ -279,8 +249,11 @@ public static class RunEndpoints
     {
         var task = await db.ReviewTasks.FindAsync([id], ct);
         if (task is null) return Results.NotFound();
+        if (task.Status == ReviewStatus.Superseded)
+            return Results.Json(new { error = "A newer execution of this run processed the document again: review its result instead", code = "superseded" },
+                statusCode: StatusCodes.Status409Conflict);
         var rec = await db.Records.FindAsync([task.RecordRowId], ct);
-        var run = await db.Runs.FindAsync([task.RunId], ct);
+        var run = await db.Executions.FindAsync([task.ExecutionId], ct);
         if (rec is null || run is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(req.Justification)) return Results.BadRequest(new { error = "A justification is required" });
         var payload = JsonNode.Parse(rec.PayloadJson)!.AsObject();
@@ -368,7 +341,7 @@ public static class RunEndpoints
             await gate.WaitAsync(ct);
             try
             {
-                var run = await db.Runs.Include(r => r.Steps).Include(r => r.Documents).AsSplitQuery().FirstOrDefaultAsync(r => r.Id == id, ct);
+                var run = await db.Executions.Include(r => r.Steps).Include(r => r.Documents).AsSplitQuery().FirstOrDefaultAsync(r => r.Id == id, ct);
                 if (run is null) return Results.NotFound();
                 await runs.ApplyEventsAsync(run, body["events"]?.AsArray() ?? [], ct);
                 return Results.Ok();
@@ -382,7 +355,7 @@ public static class RunEndpoints
             await gate.WaitAsync(ct);
             try
             {
-                var run = await db.Runs.FindAsync([id], ct);
+                var run = await db.Executions.FindAsync([id], ct);
                 if (run is null) return Results.NotFound();
                 var rec = await runs.UpsertRecordAsync(run, payload, ct);
                 return Results.Ok(new { rec.Id });
@@ -409,7 +382,7 @@ public static class RunEndpoints
             await gate.WaitAsync(ct);
             try
             {
-                var run = await db.Runs.FindAsync([id], ct);
+                var run = await db.Executions.FindAsync([id], ct);
                 if (run is null) return Results.NotFound();
                 await delegations.RegisterAsync(run, body, ct);
                 return Results.Ok();

@@ -62,8 +62,8 @@ sequenceDiagram
     participant BE as Backend
     participant W as AI worker
     participant M as Models (Laya · Ollama · Copilot)
-    User->>FE: drop notices, pick golden records, Run agent
-    FE->>BE: POST /api/documents (upload) · POST /api/runs
+    User->>FE: pick a run, drop notices, pick its golden set, Execute run
+    FE->>BE: POST /api/runs/{id}/documents (upload) · POST /api/runs/{id}/executions
     BE->>W: POST /v1/runs (documents, golden CSV, callback URL, mode, models)
     loop each document: parse → classify → extract → validate → [investigate] → route
         W->>M: classify (Laya) · extract (Llama) · investigate (Copilot, only if uncertain)
@@ -82,8 +82,8 @@ sequenceDiagram
 
 | Step | Code |
 |---|---|
-| 1–2 Upload and start | [DocumentsPanel](../frontend/src/components/DocumentsPanel.tsx#L12) → [`api.upload`](../frontend/src/api.ts#L68), [`api.createRun`](../frontend/src/api.ts#L92) → [`POST /api/documents`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L35), [`POST /api/runs`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L31) |
-| 3 Hand-off to the worker | [`WorkerClient.StartRunAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L36) → [`start_run`](../ai-worker/app/main.py#L144) → [`_execute_run`](../ai-worker/app/main.py#L163) |
+| 1–2 Upload and start | [DocumentsPanel](../frontend/src/components/DocumentsPanel.tsx#L51) → [`api.upload`](../frontend/src/api.ts#L84), [`api.execute`](../frontend/src/api.ts#L92) → [`POST /api/runs/{id}/documents`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L66), [`POST /api/runs/{id}/executions`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L89) → [`RunService.StartAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L43) (execution #n) |
+| 3 Hand-off to the worker | [`WorkerClient.StartRunAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L36) → [`start_run`](../ai-worker/app/main.py#L197) → [`_execute_run`](../ai-worker/app/main.py#L218) |
 | 4–6 Pipeline + live events | [`run_batch`](../ai-worker/core/runner.py#L35) → [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110) → [`/internal/…/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L375) → [`RunService.ApplyEventsAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L24) → [`useRunHub`](../frontend/src/hooks.ts#L5) |
 | 7–8 Records and review tasks | [`/internal/…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L389) → [`RunService.UpsertRecordAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L150) |
 | 9–10 Artifacts and completion | [`/internal/…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L403) → [CompletionModal](../frontend/src/components/CompletionModal.tsx#L8) |
@@ -109,7 +109,7 @@ flowchart TD
     SRC --> TXT["i18n.ts · reviewText.ts<br/><i>EN/PT strings · analyst-friendly wording</i>"]
     SRC --> CSS["theme.css<br/><i>light/dark variables, layout</i>"]
     SRC --> COMP["components/"]
-    COMP --> P["Panels: DocumentsPanel · GoldenPanel · CopilotPanel"]
+    COMP --> P["Run bar + panels: RunBar · DocumentsPanel · GoldenPanel · CopilotPanel"]
     COMP --> D["Run view: Dashboard · StepDetails · CompletionModal"]
     COMP --> MOD["Modals: RecordModal · ReviewModal · SettingsModal ·<br/>TelemetryModal · DocumentPreview (+ PdfViewer)"]
     COMP --> X["Chat · Tour · common (badges, icons, Modal)"]
@@ -132,15 +132,16 @@ flowchart TD
 |---|---|---|
 | [main.tsx](../frontend/src/main.tsx) | Bootstraps React, global CSS/icons, the React Query client | [`queryClient`](../frontend/src/main.tsx#L9) |
 | [Root.tsx](../frontend/src/Root.tsx) | Remounts `App` when the language changes | [`Root`](../frontend/src/Root.tsx#L5) |
-| [App.tsx](../frontend/src/App.tsx) | Account gate (sign-in page, `/device` page, workspace), then the shell: header buttons, account menu, status bar, three resizable panels, global modals, run subscription | [`App`](../frontend/src/App.tsx#L33), [`Workspace`](../frontend/src/App.tsx#L59), [`runStatusToStep`](../frontend/src/App.tsx#L188) |
+| [App.tsx](../frontend/src/App.tsx) | Account gate (sign-in page, `/device` page, workspace), then the shell: header with the run bar, account menu, status bar, three resizable panels, global modals; loads the selected run, the execution being viewed and subscribes to it | [`App`](../frontend/src/App.tsx#L33), [`Workspace`](../frontend/src/App.tsx#L59) |
 | [api.ts](../frontend/src/api.ts) | Every backend call (REST + chat SSE) | [`api`](../frontend/src/api.ts#L54), [`streamChat`](../frontend/src/api.ts#L157) |
 | [store.ts](../frontend/src/store.ts) | UI state + persisted preferences | [`useUi`](../frontend/src/store.ts#L63), [`ModelChoices`](../frontend/src/store.ts#L7) |
 | [hooks.ts](../frontend/src/hooks.ts) | SignalR subscription; date/size/duration formatting | [`useRunHub`](../frontend/src/hooks.ts#L5), [`formatDuration`](../frontend/src/hooks.ts#L54) |
 | [i18n.ts](../frontend/src/i18n.ts) | English/Portuguese dictionaries and helpers | [`t`](../frontend/src/i18n.ts#L1090), [`addStrings`](../frontend/src/i18n.ts#L1076), [`locale`](../frontend/src/i18n.ts#L1098) |
 | [reviewText.ts](../frontend/src/reviewText.ts) | Field labels, reasons, rules and triggers in plain language | [`fieldLabel`](../frontend/src/reviewText.ts#L5), [`describeReason`](../frontend/src/reviewText.ts#L62), [`suggestions`](../frontend/src/reviewText.ts#L126) |
 | [types.ts](../frontend/src/types.ts) | Contracts shared with the backend | [`RunDetail`](../frontend/src/types.ts#L72), [`ReviewTask`](../frontend/src/types.ts#L111), [`CorporateActionRecord`](../frontend/src/types.ts#L168), [`TelemetrySummary`](../frontend/src/types.ts#L249) |
-| [components/DocumentsPanel.tsx](../frontend/src/components/DocumentsPanel.tsx) | Upload/delete/select notices, run settings gear, **Run agent** | [`DocumentsPanel`](../frontend/src/components/DocumentsPanel.tsx#L12) |
-| [components/GoldenPanel.tsx](../frontend/src/components/GoldenPanel.tsx) | Golden-record sets: validate, upload, activate, browse | [`GoldenPanel`](../frontend/src/components/GoldenPanel.tsx#L7) |
+| [components/RunBar.tsx](../frontend/src/components/RunBar.tsx) · [runs.ts](../frontend/src/components/runs.ts) | Header run bar: pick / create / rename / archive a run, *Archived runs* (restore), the viewed execution's pill | [`RunBar`](../frontend/src/components/RunBar.tsx#L13), [`useCreateRun`](../frontend/src/components/runs.ts#L48) |
+| [components/DocumentsPanel.tsx](../frontend/src/components/DocumentsPanel.tsx) | The selected run's documents: upload into it, remove, select, state per document (not executed yet · latest decision · older golden set), run settings gear, **Execute run** (all, new or selected) | [`DocumentsPanel`](../frontend/src/components/DocumentsPanel.tsx#L51) |
+| [components/GoldenPanel.tsx](../frontend/src/components/GoldenPanel.tsx) | The account's golden-record library: the set the run uses, ★ default for new runs, validate and upload (optionally used in the run), browse | [`GoldenPanel`](../frontend/src/components/GoldenPanel.tsx#L35) |
 | [components/CopilotPanel.tsx](../frontend/src/components/CopilotPanel.tsx) | Dashboard and chat tabs; a *Link GitHub* card until the account has a linked GitHub (Copilot) | [`CopilotPanel`](../frontend/src/components/CopilotPanel.tsx#L10), [`LinkGitHubCard`](../frontend/src/components/CopilotPanel.tsx#L40) |
 | [account/](../frontend/src/account) | Mantis account screens ([12](./12-accounts-oauth.md)): sign in / create account / forgot / reset, the `/device` approval page of `mantis -auth`, the account menu (avatar) and the account window (profile, password, GitHub & Copilot, connected devices, delete) | [`AuthScreen`](../frontend/src/account/AuthScreen.tsx#L12), [`DeviceApproval`](../frontend/src/account/DeviceApproval.tsx#L9), [`AccountMenu`](../frontend/src/account/AccountMenu.tsx#L7), [`AccountModal`](../frontend/src/account/AccountModal.tsx#L20), [`accountApi`](../frontend/src/account/accountApi.ts#L80), [`errorText`](../frontend/src/account/accountApi.ts#L127) |
 | [components/Dashboard.tsx](../frontend/src/components/Dashboard.tsx) | Run header, stage summary, **job rows** (row → Route, cell → that stage), records table | [`Dashboard`](../frontend/src/components/Dashboard.tsx#L23) |
@@ -163,19 +164,19 @@ flowchart TD
 ```mermaid
 flowchart LR
     A["① Upload / select notices"] --> B["② Run settings<br/>(mode, models, policy)"]
-    B --> C["③ Run agent → createRun"]
-    C --> D["④ currentRunId saved"]
-    D --> E["⑤ SignalR Watch(runId)"]
+    B --> C["③ Execute run → api.execute"]
+    C --> D["④ latest execution shown"]
+    D --> E["⑤ SignalR Watch(executionId)"]
     E -- "runEvent / recordUpdated" --> F["⑥ invalidate run query → Dashboard re-renders"]
     E -- "runCompleted" --> G["⑦ Completion summary"]
 ```
 
 | Step | Code |
 |---|---|
-| ① | [DocumentsPanel](../frontend/src/components/DocumentsPanel.tsx#L12), [`api.upload`](../frontend/src/api.ts#L68) |
+| ① | [RunBar](../frontend/src/components/RunBar.tsx#L13) (pick or create the run), [DocumentsPanel](../frontend/src/components/DocumentsPanel.tsx#L51), [`api.upload`](../frontend/src/api.ts#L84) |
 | ② | [SettingsModal](../frontend/src/components/SettingsModal.tsx#L83), persisted in [`useUi`](../frontend/src/store.ts#L63) |
-| ③ | [`api.createRun`](../frontend/src/api.ts#L92) |
-| ④ | `setCurrentRunId` in [store.ts](../frontend/src/store.ts#L75) |
+| ③ | [`api.execute`](../frontend/src/api.ts#L92) |
+| ④ | `executionId` cleared in [store.ts](../frontend/src/store.ts#L73) → the run's latest execution ([App.tsx](../frontend/src/App.tsx#L59)) |
 | ⑤–⑥ | [`useRunHub`](../frontend/src/hooks.ts#L5) used in [App.tsx](../frontend/src/App.tsx#L45) (events throttled to 400 ms) → [Dashboard](../frontend/src/components/Dashboard.tsx#L23) |
 | ⑦ | [CompletionModal](../frontend/src/components/CompletionModal.tsx#L8), opened from [App.tsx](../frontend/src/App.tsx#L46) |
 
@@ -282,17 +283,21 @@ flowchart TD
 | [Infrastructure/Accounts.cs](../backend/Cae.Backend/Infrastructure/Accounts.cs) | Password rules, the session cookie and its stamp check, revoking every grant, the email outbox | [`PasswordRules`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L46), [`AccountSession`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L84), [`AccountGrants`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L128), [`EmailOutbox`](../backend/Cae.Backend/Infrastructure/Accounts.cs#L148) |
 | [Infrastructure/Security/OAuthServer.cs](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs) | OpenIddict setup, the `mantis-cli` client, persisted signing/encryption keys, revocation of the whole grant | [`AddMantisOAuth`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L31), [`SeedClientsAsync`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L86), [`OAuthKeys`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs#L132) |
 | [Infrastructure/Email/](../backend/Cae.Backend/Infrastructure/Email) | Password-recovery emails: Gmail (App Password or XOAUTH2), any SMTP server, or the log in Development | `SmtpEmailSender`, `AccountEmails`, `EmailSetup.AddMantisEmail` |
-| [Endpoints/DocumentEndpoints.cs](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs) | Documents (upload/list/content/text/delete) and golden-record sets | [`MapDocuments`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L26), [`MapGolden`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L126) |
-| [Endpoints/RunEndpoints.cs](../backend/Cae.Backend/Endpoints/RunEndpoints.cs) | Runs, steps log, cancel, records, artifacts, reviews (resolve/assist), chat, worker callbacks | [`MapRuns`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L22), [`ResolveRequest`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L16), [`MapInternal`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L360) |
-| [Endpoints/TelemetryEndpoints.cs](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs) | Telemetry summary/documents/runs; backfill of older runs | [`MapTelemetry`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L12), [`LoadAsync`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L31) |
-| [Endpoints/DemoEndpoints.cs](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs) | Welcome-tour demo run replayed from [Demo/](../backend/Cae.Backend/Demo) (no model calls, no AI usage) | [`MapDemo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L24) |
-| [Infrastructure/RunService.cs](../backend/Cae.Backend/Infrastructure/RunService.cs) | Run lifecycle: apply events, upsert records, create review tasks, store artifacts, broadcast | [`ApplyEventsAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L24), [`UpsertRecordAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L150) |
+| [Endpoints/DocumentEndpoints.cs](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs) | Document content/text (owner-scoped), the multipart upload into a run, and the account's golden-record library (upload, default for new runs, delete when unused) | [`MapDocuments`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L29), [`UploadAsync`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L79), [`MapGolden`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L129) |
+| [Endpoints/RunContainerEndpoints.cs](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs) | Runs as containers (planning/13): list/create/rename/archive/restore, the run's documents, executing it again | [`MapRunContainers`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L19), [`ExecuteAsync`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L98) |
+| [Infrastructure/RunCatalog.cs](../backend/Cae.Backend/Infrastructure/RunCatalog.cs) | Run rules shared by REST, MCP and the CLI: create, resolve a run id to its latest execution, documents with their latest result, which documents an execution takes, archive, remove a document, delete an account's data | [`CreateAsync`](../backend/Cae.Backend/Infrastructure/RunCatalog.cs#L19), [`ResolveExecutionAsync`](../backend/Cae.Backend/Infrastructure/RunCatalog.cs#L49), [`DocumentsAsync`](../backend/Cae.Backend/Infrastructure/RunCatalog.cs#L83), [`SelectDocumentsAsync`](../backend/Cae.Backend/Infrastructure/RunCatalog.cs#L137), [`DeleteOwnedDataAsync`](../backend/Cae.Backend/Infrastructure/RunCatalog.cs#L207) |
+| [Infrastructure/OwnerScope.cs](../backend/Cae.Backend/Infrastructure/OwnerScope.cs) · [CaeDbContext](../backend/Cae.Data/CaeDbContext.cs#L160) | Per-account isolation: the owner the EF query filters use (signed-in account; bypass only for `/internal` and background jobs), `ActAs` / `AsSystem`; `SaveChanges` fills and checks `OwnerId` | [`HttpOwnerScope`](../backend/Cae.Backend/Infrastructure/OwnerScope.cs#L10), [`ApplyOwnership`](../backend/Cae.Data/CaeDbContext.cs#L72) |
+| [Infrastructure/RunsMigration.cs](../backend/Cae.Backend/Infrastructure/RunsMigration.cs) | Startup / first sign-up job moving data from before runs owned documents: one run per old execution (same id), documents moved or copied, "Earlier documents", owners | [`RunAsync`](../backend/Cae.Backend/Infrastructure/RunsMigration.cs#L21) |
+| [Endpoints/RunEndpoints.cs](../backend/Cae.Backend/Endpoints/RunEndpoints.cs) | Executions (`/api/executions`): detail, steps log, cancel, records, artifacts, chat; reviews (resolve/assist, superseded); worker callbacks | [`MapRuns`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L23), [`ResolveRequest`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L17), [`MapInternal`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L321) |
+| [Endpoints/TelemetryEndpoints.cs](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs) | Telemetry summary/documents/executions, filtered by run, execution or source; backfill of older runs | [`MapTelemetry`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L13), [`LoadAsync`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L51) |
+| [Endpoints/DemoEndpoints.cs](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs) | Welcome-tour execution of the account's "Welcome tour" run, replayed from [Demo/](../backend/Cae.Backend/Demo) (no model calls, no AI usage) | [`MapDemo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L26) |
+| [Infrastructure/RunService.cs](../backend/Cae.Backend/Infrastructure/RunService.cs) | Execution lifecycle: start execution #n of a run (one at a time, older open reviews superseded), apply events, upsert records, create review tasks, store artifacts, broadcast | [`StartAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L43), [`ApplyEventsAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L107), [`UpsertRecordAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L233) |
 | [Infrastructure/WorkerClient.cs](../backend/Cae.Backend/Infrastructure/WorkerClient.cs) | Typed HTTP client for the worker (`/health`, `/v1/runs`, revalidate, reports, preview, assist, chat) | [`StartRunAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L36), [`RevalidateAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L51), [`ChatAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L94) |
 | [Infrastructure/GitHub.cs](../backend/Cae.Backend/Infrastructure/GitHub.cs) | Token encryption and the GitHub device-flow client | [`TokenProtector`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L10), [`StartDeviceFlowAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L37), [`PollAsync`](../backend/Cae.Backend/Infrastructure/GitHub.cs#L53) |
 | [Infrastructure/Telemetry.cs](../backend/Cae.Backend/Infrastructure/Telemetry.cs) | Quality buckets, timings, percentiles, AI credits and cost per document | [`TelemetryCalculator`](../backend/Cae.Backend/Infrastructure/Telemetry.cs#L44), [`Summary`](../backend/Cae.Backend/Infrastructure/Telemetry.cs#L91) |
 | [Infrastructure/BlobStore.cs](../backend/Cae.Backend/Infrastructure/BlobStore.cs) | Filesystem and S3 blob stores, SHA-256 | [`FileSystemBlobStore`](../backend/Cae.Backend/Infrastructure/BlobStore.cs#L15), [`S3BlobStore`](../backend/Cae.Backend/Infrastructure/BlobStore.cs#L46) |
 | [Infrastructure/GoldenCsv.cs](../backend/Cae.Backend/Infrastructure/GoldenCsv.cs) | Parses and validates golden-record CSVs | [`RequiredColumns`](../backend/Cae.Backend/Infrastructure/GoldenCsv.cs#L10), [`Parse`](../backend/Cae.Backend/Infrastructure/GoldenCsv.cs#L14) |
-| [Infrastructure/Services.cs](../backend/Cae.Backend/Infrastructure/Services.cs) | SignalR hub, audit, current user/token, data seeding (Initial data profile) | [`RunHub`](../backend/Cae.Backend/Infrastructure/Services.cs#L11), [`CurrentUser`](../backend/Cae.Backend/Infrastructure/Services.cs#L28), [`Seeder`](../backend/Cae.Backend/Infrastructure/Services.cs#L46) |
+| [Infrastructure/Services.cs](../backend/Cae.Backend/Infrastructure/Services.cs) | SignalR hub (only the owner can watch an execution), audit, current user/token, a new account's samples (default golden set + "Example notices" run) | [`RunHub`](../backend/Cae.Backend/Infrastructure/Services.cs#L11), [`CurrentUser`](../backend/Cae.Backend/Infrastructure/Services.cs#L40), [`AccountSamples`](../backend/Cae.Backend/Infrastructure/Services.cs#L61) |
 | [Infrastructure/Options.cs](../backend/Cae.Backend/Infrastructure/Options.cs) · [appsettings.json](../backend/Cae.Backend/appsettings.json) | Typed configuration (database, blobs, worker, GitHub OAuth app, telemetry rates) | [`CaeOptions`](../backend/Cae.Backend/Infrastructure/Options.cs#L3), [`GitHubOptions`](../backend/Cae.Backend/Infrastructure/Options.cs#L35) |
 | [Cae.Data/CaeDbContext.cs](../backend/Cae.Data/CaeDbContext.cs) · [Entities.cs](../backend/Cae.Data/Entities.cs) | EF model, indexes, provider selection | [`CaeDbContext`](../backend/Cae.Data/CaeDbContext.cs#L5), [`OnModelCreating`](../backend/Cae.Data/CaeDbContext.cs#L23) |
 | [Cae.Backend.Tests/TelemetryTests.cs](../backend/Cae.Backend.Tests/TelemetryTests.cs) | Telemetry buckets, cost/timing maths, worker events → usage rows | [`TelemetryTests`](../backend/Cae.Backend.Tests/TelemetryTests.cs#L15) |
@@ -307,15 +312,16 @@ flowchart TD
 | Account | [`GET /api/auth/me`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L39) · [`POST …/signup`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L44) · [`POST …/login`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L60) · [`POST …/logout`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L91) · [`POST …/password/forgot`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L103) · [`POST …/password/reset`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L119) · [`POST …/password/change`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L136) · [`PUT …/profile`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L147) · [`DELETE …/account`](../backend/Cae.Backend/Endpoints/AuthEndpoints.cs#L163) |
 | GitHub link | [`GET /api/github/config`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L31) · [`POST …/device/start`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L33) · [`POST …/device/poll`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L44) · [`POST …/pat`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L56) · [`POST …/unlink`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L66) · [`POST …/recheck`](../backend/Cae.Backend/Endpoints/GitHubEndpoints.cs#L81) |
 | OAuth | `POST /oauth/device` · [`POST /oauth/token`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L44) · `POST /oauth/revoke` · `/.well-known/openid-configuration` (OpenIddict) · [`GET /api/oauth/verify`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L67) · [`POST /api/oauth/verify`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L82) · [`GET /api/me/devices`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L128) · [`DELETE /api/me/devices/{id}`](../backend/Cae.Backend/Endpoints/OAuthEndpoints.cs#L153) |
-| Documents | [`GET /api/documents`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L30) · [`POST`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L35) · [`GET {id}/content`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L73) · [`GET {id}/text`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L90) · [`DELETE {id}`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L112) |
-| Golden records | [`GET /api/golden-sets`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L130) · [`GET {id}/records`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L135) · [`POST validate`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L139) · [`POST`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L150) · [`POST {id}/activate`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L173) |
-| Runs | [`GET /api/runs`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L26) · [`POST`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L31) · [`GET {id}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L93) · [`GET {id}/steps/log`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L116) · [`POST {id}/cancel`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L122) · [`GET {id}/records/{recordId}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L132) · [`GET {id}/artifacts/{name}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L138) · [`GET {id}/artifacts.zip`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L146) |
-| Reviews | [`GET /api/reviews`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L168) · [`POST {id}/resolve`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L183) · [`POST {id}/assist`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L250) |
-| Chat | [`GET /api/runs/{id}/chat`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L285) · [`POST` (SSE)](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L289) |
-| Telemetry | [`GET /api/telemetry/summary`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L16) · [`documents`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L20) · [`runs`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L25) |
-| Demo (tour) | [`GET /api/demo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L28) · [`POST /api/demo/run`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L30) |
-| Worker callbacks | [`GET /internal/documents/{id}/content`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L369) · [`POST /internal/runs/{id}/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L375) · [`…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L389) · [`…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L403) |
-| Realtime | SignalR [`/hubs/runs`](../backend/Cae.Backend/Program.cs#L106): `Watch`/`Unwatch` → `runEvent`, `recordUpdated`, `runCompleted` |
+| Runs | [`GET /api/runs`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L24) (`?archived=true`) · [`POST`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L27) · [`GET {id}`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L37) · [`PATCH {id}`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L41) · [`POST {id}/archive` · `restore`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L53) · [`GET {id}/documents`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L62) · [`POST {id}/documents`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L66) · [`DELETE {id}/documents/{docId}`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L75) · [`GET {id}/executions`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L84) · [`POST {id}/executions`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L89) |
+| Documents | [`GET /api/documents/{id}/content`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L35) · [`GET {id}/text`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L52) (the run's documents are listed, uploaded and removed under `/api/runs/{id}/documents`) |
+| Golden records | [`GET /api/golden-sets`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L133) · [`GET {id}/records`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L143) · [`POST validate`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L148) · [`POST`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L156) (`makeDefault`, `runId`) · [`POST {id}/default`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L179) (`/activate` kept) · [`DELETE {id}`](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs#L189) |
+| Executions | [`GET /api/executions/{id}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L29) · [`GET {id}/steps/log`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L56) · [`POST {id}/cancel`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L62) · [`GET {id}/records/{recordId}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L75) · [`GET {id}/artifacts/{name}`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L81) · [`GET {id}/artifacts.zip`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L89) |
+| Reviews | [`GET /api/reviews`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L111) (`?runId=` · `?executionId=`) · [`POST {id}/resolve`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L130) (409 when superseded) · [`POST {id}/assist`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L136) |
+| Chat | [`GET /api/executions/{id}/chat`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L172) · [`POST` (SSE)](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L176) |
+| Telemetry | [`GET /api/telemetry/summary`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L17) · [`documents`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L21) · [`runs`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L27) (executions; filters `runId`, `executionId`, `source`) |
+| Demo (tour) | [`GET /api/demo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L30) · [`POST /api/demo/run`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L32) (an execution of the account's *Welcome tour* run) |
+| Worker callbacks | [`GET /internal/documents/{id}/content`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L332) · [`POST /internal/runs/{executionId}/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L338) · [`…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L352) · [`…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L366) · [`…/delegations`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L379) |
+| Realtime | SignalR [`/hubs/runs`](../backend/Cae.Backend/Program.cs#L106): `Watch(executionId)` (owner only) / `Unwatch` → `runEvent`, `recordUpdated`, `runCompleted` |
 
 The interactive API reference (Scalar) is served at `/scalar` in Development.
 
@@ -324,32 +330,39 @@ The interactive API reference (Scalar) is served at `/scalar` in Development.
 ```mermaid
 erDiagram
     User ||--o{ Credential : "has (encrypted token)"
-    User ||--o{ Run : starts
+    User ||--o{ Run : owns
+    User ||--o{ GoldenSet : "owns (library)"
     GoldenSet ||--o{ GoldenRecord : contains
-    GoldenSet ||--o{ Run : "validates against"
-    Run ||--o{ RunDocument : includes
-    Document ||--o{ RunDocument : "is processed in"
-    Run ||--o{ RunStep : "document x stage"
-    Run ||--o{ Record : produces
+    GoldenSet ||--o{ Run : "is used by"
+    Run ||--o{ Document : "holds"
+    Run ||--o{ Execution : "is executed (#1, #2, ...)"
+    GoldenSet ||--o{ Execution : "validated against"
+    Execution ||--o{ ExecutionDocument : "processes"
+    Document ||--o{ ExecutionDocument : "is processed in"
+    Execution ||--o{ ExecutionStep : "document x stage"
+    Execution ||--o{ Record : produces
     Record ||--o| ReviewTask : "HUMAN_REVIEW opens"
     ReviewTask ||--o{ Correction : "reviewer edits"
-    Run ||--o{ Artifact : "reports, manifest"
-    Run ||--o{ ChatMessage : chat
-    Run ||--o{ AiUsage : "tokens, AI credits"
+    Execution ||--o{ Artifact : "reports, manifest"
+    Execution ||--o{ ChatMessage : chat
+    Execution ||--o{ AiUsage : "tokens, AI credits"
+    Execution ||--o{ DelegatedTask : "MCP tasks"
     User ||--o{ AuditEvent : "who did what"
 ```
 
-All entities are in [Entities.cs](../backend/Cae.Data/Entities.cs): [`User`](../backend/Cae.Data/Entities.cs#L19),
-[`Credential`](../backend/Cae.Data/Entities.cs#L31), [`GoldenSet`](../backend/Cae.Data/Entities.cs#L43),
-[`GoldenRecord`](../backend/Cae.Data/Entities.cs#L57), [`Document`](../backend/Cae.Data/Entities.cs#L70),
-[`Run`](../backend/Cae.Data/Entities.cs#L83), [`RunDocument`](../backend/Cae.Data/Entities.cs#L108),
-[`RunStep`](../backend/Cae.Data/Entities.cs#L123), [`Record`](../backend/Cae.Data/Entities.cs#L138),
-[`ReviewTask`](../backend/Cae.Data/Entities.cs#L158), [`Correction`](../backend/Cae.Data/Entities.cs#L176),
-[`ChatMessage`](../backend/Cae.Data/Entities.cs#L188), [`Artifact`](../backend/Cae.Data/Entities.cs#L199),
-[`AuditEvent`](../backend/Cae.Data/Entities.cs#L212), [`AiUsage`](../backend/Cae.Data/Entities.cs#L224).
-Migrations (same names for both providers): `Initial`, `AddTelemetry`, `AddPipelineMode` in
-[Cae.Migrations.Sqlite/Migrations](../backend/Cae.Migrations.Sqlite/Migrations) and
-[Cae.Migrations.Postgres/Migrations](../backend/Cae.Migrations.Postgres/Migrations).
+All entities are in [Entities.cs](../backend/Cae.Data/Entities.cs): [`User`](../backend/Cae.Data/Entities.cs#L30),
+[`Credential`](../backend/Cae.Data/Entities.cs#L51), [`GoldenSet`](../backend/Cae.Data/Entities.cs#L63), [`GoldenRecord`](../backend/Cae.Data/Entities.cs#L81), [`Document`](../backend/Cae.Data/Entities.cs#L94),
+[`Run`](../backend/Cae.Data/Entities.cs#L118) (the container: documents, golden set, executions), [`Execution`](../backend/Cae.Data/Entities.cs#L139) (one execution of a run,
+`Number` #n), [`ExecutionDocument`](../backend/Cae.Data/Entities.cs#L178), [`ExecutionStep`](../backend/Cae.Data/Entities.cs#L193), [`Record`](../backend/Cae.Data/Entities.cs#L208),
+[`ReviewTask`](../backend/Cae.Data/Entities.cs#L228) (`superseded` when a later execution processes the document again),
+[`Correction`](../backend/Cae.Data/Entities.cs#L246), [`ChatMessage`](../backend/Cae.Data/Entities.cs#L258), [`Artifact`](../backend/Cae.Data/Entities.cs#L269), [`AuditEvent`](../backend/Cae.Data/Entities.cs#L282),
+[`AiUsage`](../backend/Cae.Data/Entities.cs#L294), [`AccessToken`](../backend/Cae.Data/Entities.cs#L319), [`DelegatedTask`](../backend/Cae.Data/Entities.cs#L357).
+`Run`, `Execution`, `Document` and `GoldenSet` carry `OwnerId`; EF query filters show each account only its own rows
+(and the children of its executions) ([CaeDbContext](../backend/Cae.Data/CaeDbContext.cs#L160), planning/13 §4).
+Migrations (same names for both providers): `Initial`, `AddTelemetry`, `AddPipelineMode`, `AddUserSettings`,
+`AddSecurity`, `AddMcpDelegation`, `AddAccounts`, `RunsAsContainers` (hand-written: renames the old `Runs` to
+`Executions` and adds the run containers) in [Cae.Migrations.Sqlite/Migrations](../backend/Cae.Migrations.Sqlite/Migrations)
+and [Cae.Migrations.Postgres/Migrations](../backend/Cae.Migrations.Postgres/Migrations).
 
 ### 2.5 Workflows
 
@@ -357,10 +370,10 @@ Migrations (same names for both providers): `Initial`, `AddTelemetry`, `AddPipel
 
 ```mermaid
 flowchart TD
-    A["① POST /api/runs<br/>validate docs, golden set, mode vs models profile, Copilot token"] --> B["② create Run + RunDocuments + RunSteps (queued), audit"]
+    A["① POST /api/runs/{id}/executions<br/>run not archived, none in progress, documents (all · new · selected), golden set, mode vs models profile, Copilot token"] --> B["② create Execution #n + ExecutionDocuments + ExecutionSteps (queued),<br/>supersede older open reviews, audit"]
     B --> C["③ WorkerClient.StartRunAsync<br/>docs + golden CSV + callback URL + mode/models"]
     C --> D{"④ worker callback"}
-    D -- "events" --> E["ApplyEventsAsync: update RunStep,<br/>AiUsage rows, broadcast runEvent"]
+    D -- "events" --> E["ApplyEventsAsync: update ExecutionStep,<br/>AiUsage rows, broadcast runEvent"]
     D -- "records" --> F["UpsertRecordAsync: save Record;<br/>HUMAN_REVIEW → ReviewTask; broadcast recordUpdated"]
     D -- "artifacts" --> G["store blobs + Artifact rows;<br/>Run completed → runCompleted"]
     E & F --> D
@@ -501,8 +514,9 @@ flowchart TD
 
 | File | Responsibility | Key symbols |
 |---|---|---|
-| [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background), callbacks to the backend, preview, revalidate, review assist, chat | [`lifespan`](../ai-worker/app/main.py#L54), [`start_run`](../ai-worker/app/main.py#L144), [`_execute_run`](../ai-worker/app/main.py#L163), [`revalidate_record`](../ai-worker/app/main.py#L314) |
-| [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` / `-logout` (Mantis OAuth device flow, OS credential store), `-r` (through the app with the account's saved Run settings), `-tel` (KPIs of the account's runs), `-simple -auth/-r/-logout` (standalone, GitHub Copilot only) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L93), [`cmd_auth`](../ai-worker/app/mantis_cli/commands.py#L166), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L314), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L426), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L496), [`MantisAuth`](../ai-worker/app/mantis_cli/mantis_oauth.py#L69) |
+| [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background; `local` mode verifies an MCP client's own results), callbacks to the backend, preview, revalidate, review assist, chat, local-execution kit | [`start_run`](../ai-worker/app/main.py#L197), [`_execute_run`](../ai-worker/app/main.py#L218), [`_wire`](../ai-worker/app/main.py#L122), [`local_kit`](../ai-worker/app/main.py#L574), [`revalidate_record`](../ai-worker/app/main.py#L602) |
+| [agents/local.py](../ai-worker/agents/local.py) | Local execution by an MCP client (planning/13 §8.3): its classification and extraction replace the model calls, everything else runs as usual; the kit with the pipeline's prompts and schemas | [`LocalResultModels`](../ai-worker/agents/local.py#L60), [`kit`](../ai-worker/agents/local.py#L88) |
+| [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` / `-logout` (Mantis OAuth device flow, OS credential store), `-r` (documents into a new run or `-in` an existing one, executed through the app with the account's saved Run settings), `-runs` (the account's runs), `-tel` (KPIs of a run's executions), `-simple -auth/-r/-logout` (standalone, GitHub Copilot only) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L110), [`cmd_auth`](../ai-worker/app/mantis_cli/commands.py#L166), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L320), [`cmd_runs`](../ai-worker/app/mantis_cli/commands.py#L514), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L541), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L444), [`MantisAuth`](../ai-worker/app/mantis_cli/mantis_oauth.py#L69) |
 | [app/devtools.py](../ai-worker/app/devtools.py) | Developer commands (formerly `cae`): `run` (case deliverable), `eval`, `schema`, `check` | [`run`](../ai-worker/app/devtools.py#L37), [`eval`](../ai-worker/app/devtools.py#L113) |
 | [core/pipeline.py](../ai-worker/core/pipeline.py) | LangGraph graph, stage nodes, events, cancellation | [`RunConfig`](../ai-worker/core/pipeline.py#L63), [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110), [`process`](../ai-worker/core/pipeline.py#L351), [`RunCancelled`](../ai-worker/core/pipeline.py#L45) |
 | [core/runner.py](../ai-worker/core/runner.py) | Expands inputs (ZIPs), runs documents in order, writes outputs | [`collect_inputs`](../ai-worker/core/runner.py#L25), [`run_batch`](../ai-worker/core/runner.py#L35) |
@@ -598,7 +612,7 @@ flowchart TD
 | Review assistant | [`/v1/reviews/assist`](../ai-worker/app/main.py#L352) → [`assist`](../ai-worker/agents/review_agent.py#L101) (Copilot, structured answer) → [`sanitize`](../ai-worker/agents/review_agent.py#L75) (only known fields with parseable values) → the UI shows the proposal; applying it goes through revalidation |
 | Chat | [`/v1/chat`](../ai-worker/app/main.py#L324) → [`ChatAgent.stream`](../ai-worker/agents/chat_agent.py#L65) over compact records ([`RecordQuery`](../ai-worker/agents/chat_agent.py#L27)) → SSE back through the backend |
 | CLI (case deliverable) | `uv run python -m app.devtools run` → [`run`](../ai-worker/app/devtools.py#L37) → [`run_batch`](../ai-worker/core/runner.py#L35) → [output/](../output); `uv run python -m app.devtools eval` → [`eval`](../ai-worker/app/devtools.py#L113) → [tests/eval/evaluate.py](../ai-worker/tests/eval/evaluate.py) |
-| `mantis` command | `mantis -r` → [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L213) → [AppClient](../ai-worker/app/mantis_cli/app_client.py) → `/api/me/settings`, `/api/documents`, `/api/golden-sets`, `/api/runs` (same as the UI); `mantis -simple -r` → [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L312) → [`run_batch`](../ai-worker/core/runner.py#L35) in-process; the app is found through [CliDiscovery](../backend/Cae.Backend/Infrastructure/CliDiscovery.cs) (`~/.mantis/app.json`) |
+| `mantis` command | `mantis -r` → [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L320) → [AppClient](../ai-worker/app/mantis_cli/app_client.py) → `/api/me/settings`, `/api/runs` (create or find), `/api/runs/{id}/documents`, `/api/golden-sets` (`runId`), `/api/runs/{id}/executions`, `/api/executions/{id}` (same as the UI); `mantis -simple -r` → [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L444) → [`run_batch`](../ai-worker/core/runner.py#L35) in-process; the app is found through [CliDiscovery](../backend/Cae.Backend/Infrastructure/CliDiscovery.cs) (`~/.mantis/app.json`) |
 
 ### 3.6 Tests
 

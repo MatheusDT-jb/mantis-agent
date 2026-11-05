@@ -115,8 +115,8 @@ public class TelemetryTests
 
         var golden = new GoldenSet { Name = "g" };
         var doc = new Document { FileName = "07.pdf" };
-        var run = new Run { ShortId = "abc", GoldenSetId = golden.Id, StartedAt = T0, CreatedAt = T0 };
-        run.Documents.Add(new RunDocument { RunId = run.Id, DocumentId = doc.Id, FileName = "07.pdf" });
+        var run = new Execution { ShortId = "abc", GoldenSetId = golden.Id, StartedAt = T0, CreatedAt = T0 };
+        run.Documents.Add(new ExecutionDocument { ExecutionId = run.Id, DocumentId = doc.Id, FileName = "07.pdf" });
         db.AddRange(golden, doc, run);
         await db.SaveChangesAsync();
 
@@ -136,7 +136,7 @@ public class TelemetryTests
             new JsonObject { ["type"] = "document", ["document"] = "07.pdf", ["decision"] = "APPROVED_WITH_NOTES", ["at"] = T0.AddSeconds(41).ToString("O") }
         ), CancellationToken.None);
 
-        var record = new Cae.Data.Record { RunId = run.Id, RecordId = "07#1" };
+        var record = new Cae.Data.Record { ExecutionId = run.Id, RecordId = "07#1" };
         RunService.FillSummary(record, JsonNode.Parse("""
             {"document": {"file_name": "07.pdf"}, "classification": {"event_type": "JCP"},
              "routing": {"decision": "APPROVED_WITH_NOTES", "document_confidence": 0.95},
@@ -147,7 +147,7 @@ public class TelemetryTests
         await db.SaveChangesAsync();
 
         Assert.Equal(1, await db.AiUsages.CountAsync());
-        var rd = await db.RunDocuments.SingleAsync();
+        var rd = await db.ExecutionDocuments.SingleAsync();
         Assert.Equal(T0.AddSeconds(1), rd.StartedAt);
         Assert.Equal(T0.AddSeconds(41), rd.FinishedAt);
 

@@ -20,10 +20,15 @@ interface UiState {
   selectedDocs: Set<string>
   toggleDoc: (id: string) => void
   setSelectedDocs: (ids: string[]) => void
-  goldenSetId?: string
-  setGoldenSetId: (id?: string) => void
+  /** The selected run (a container of documents, planning/13); remembered by the browser. */
   currentRunId?: string
   setCurrentRunId: (id?: string) => void
+  /** The execution picked in the Executions selector (undefined: the run's latest). */
+  executionId?: string
+  setExecutionId: (id?: string) => void
+  /** The execution the dashboard, chat and reviews show (the picked one or the latest). */
+  viewedExecutionId?: string
+  setViewedExecutionId: (id?: string) => void
   rightTab: RightTab
   setRightTab: (t: RightTab) => void
   completionRunId?: string
@@ -75,13 +80,14 @@ export const useUi = create<UiState>((set) => ({
       return { selectedDocs: next }
     }),
   setSelectedDocs: (ids) => set({ selectedDocs: new Set(ids) }),
-  setGoldenSetId: (goldenSetId) => set({ goldenSetId }),
   currentRunId: localStorage.getItem('cae.currentRun') ?? undefined,
   setCurrentRunId: (currentRunId) => {
     if (currentRunId) localStorage.setItem('cae.currentRun', currentRunId)
     else localStorage.removeItem('cae.currentRun')
-    set({ currentRunId })
+    set((s) => (s.currentRunId === currentRunId ? {} : { currentRunId, executionId: undefined, selectedDocs: new Set() }))
   },
+  setExecutionId: (executionId) => set({ executionId }),
+  setViewedExecutionId: (viewedExecutionId) => set({ viewedExecutionId }),
   rightTab: 'dashboard',
   setRightTab: (rightTab) => set({ rightTab }),
   setCompletionRunId: (completionRunId) => set({ completionRunId }),

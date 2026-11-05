@@ -21,32 +21,53 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     public Task Broadcast(Guid runId, string method, object payload) =>
         hub.Clients.Group($"run:{runId}").SendAsync(method, payload);
 
-    /// <summary>What a run is started with, whatever the interface (web UI, REST, MCP).</summary>
+    /// <summary>What an execution is started with, whatever the interface (web UI, REST, MCP, CLI).</summary>
     public sealed record RunSpec(
-        IReadOnlyList<Document> Documents, GoldenSet Golden, string PolicyProfile, string Mode, bool UseCopilot,
+        Run Run, IReadOnlyList<Document> Documents, GoldenSet Golden, string PolicyProfile, string Mode, bool UseCopilot,
         Dictionary<string, string> Models, string? StartedBy, string Source = "ui", string? Investigator = null,
-        string? ClientInfoJson = null, string? ClientModel = null);
+        string? ClientInfoJson = null, string? ClientModel = null, Dictionary<string, JsonObject>? LocalResults = null);
 
-    /// <summary>Creates the run (documents, step grid) and dispatches it to the worker. Shared by REST and MCP.</summary>
-    public async Task<Run> StartAsync(RunSpec spec, string? githubToken, string callbackUrl, Audit audit, CancellationToken ct)
+    /// <summary>Statuses during which a run can't be executed again (planning/13 §5).</summary>
+    public static readonly string[] ActiveStatuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Finalizing, RunStatus.AwaitingClient];
+
+    public sealed class ExecutionInProgressException(Guid executionId)
+        : InvalidOperationException("An execution of this run is still in progress: wait for it or cancel it first")
     {
-        var run = new Run
+        public Guid ExecutionId { get; } = executionId;
+    }
+
+    /// <summary>
+    /// Creates execution #n of a run (documents, step grid) and dispatches it to the worker. Shared by REST, MCP and
+    /// the CLI. Open reviews of older executions for the documents executed again are superseded (planning/13 E10).
+    /// </summary>
+    public async Task<Execution> StartAsync(RunSpec spec, string? githubToken, string callbackUrl, Audit audit, CancellationToken ct)
+    {
+        var container = spec.Run;
+        var active = await db.Executions.Where(e => e.RunId == container.Id && ActiveStatuses.Contains(e.Status))
+            .Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+        if (active is { } busy) throw new ExecutionInProgressException(busy);
+        var number = (await db.Executions.Where(e => e.RunId == container.Id).MaxAsync(e => (int?)e.Number, ct) ?? 0) + 1;
+        var run = new Execution
         {
             ShortId = Guid.NewGuid().ToString("N")[..10], GoldenSetId = spec.Golden.Id, StartedBy = spec.StartedBy,
+            RunId = container.Id, Number = number, OwnerId = container.OwnerId,
             UseCopilot = spec.UseCopilot, PolicyProfile = spec.PolicyProfile, PipelineMode = spec.Mode,
             ModelsJson = spec.Models.Count > 0 ? JsonSerializer.Serialize(spec.Models) : null,
             Source = spec.Source, Investigator = spec.Investigator, ClientInfoJson = spec.ClientInfoJson,
         };
         foreach (var d in spec.Documents)
         {
-            run.Documents.Add(new RunDocument { DocumentId = d.Id, FileName = d.FileName });
+            run.Documents.Add(new ExecutionDocument { DocumentId = d.Id, FileName = d.FileName });
             for (var i = 0; i < Stages.Length; i++)
-                run.Steps.Add(new RunStep { DocumentName = d.FileName, Stage = Stages[i], Order = i });
+                run.Steps.Add(new ExecutionStep { DocumentName = d.FileName, Stage = Stages[i], Order = i });
         }
-        db.Runs.Add(run);
-        audit.Add(spec.StartedBy ?? "anonymous", "run.create", "Run", run.Id.ToString(), new
+        db.Executions.Add(run);
+        container.LastExecutionId = run.Id;
+        container.UpdatedAt = DateTime.UtcNow;
+        var names = spec.Documents.Select(d => d.FileName).ToList();
+        audit.Add(spec.StartedBy ?? "anonymous", "execution.start", "Execution", run.Id.ToString(), new
         {
-            documents = spec.Documents.Count, golden = spec.Golden.Name, useCopilot = spec.UseCopilot, mode = spec.Mode,
+            run = container.Id, number, documents = spec.Documents.Count, golden = spec.Golden.Name, useCopilot = spec.UseCopilot, mode = spec.Mode,
             models = spec.Models, source = spec.Source, investigator = spec.Investigator,
         });
         await db.SaveChangesAsync(ct);
@@ -66,6 +87,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
                 models = spec.Models,
                 investigator = spec.Investigator,
                 client_model = spec.ClientModel,
+                local_results = spec.LocalResults,
             }, needsToken ? githubToken : null, ct);
             run.Status = RunStatus.Running;
             run.StartedAt = DateTime.UtcNow;
@@ -75,11 +97,19 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             run.Status = RunStatus.Failed;
             run.Message = $"AI worker unavailable: {e.Message}";
         }
+        if (run.Status == RunStatus.Running)
+        {
+            // Only an execution that really runs supersedes the open reviews of older ones (planning/13 E10).
+            var newId = run.Id;
+            var olderExecutions = db.Executions.Where(e => e.RunId == container.Id && e.Id != newId).Select(e => e.Id);
+            await db.ReviewTasks.Where(t => t.Status == ReviewStatus.Open && names.Contains(t.DocumentName) && olderExecutions.Contains(t.ExecutionId))
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, ReviewStatus.Superseded), ct);
+        }
         await db.SaveChangesAsync(ct);
         return run;
     }
 
-    public async Task ApplyEventsAsync(Run run, JsonArray events, CancellationToken ct)
+    public async Task ApplyEventsAsync(Execution run, JsonArray events, CancellationToken ct)
     {
         foreach (var node in events)
         {
@@ -117,7 +147,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             return;
         db.AiUsages.Add(new AiUsage
         {
-            RunId = runId,
+            ExecutionId = runId,
             DocumentName = e["document"]?.GetValue<string>(),
             Purpose = e["purpose"]?.GetValue<string>() ?? "investigate",
             Provider = e["provider"]?.GetValue<string>() ?? "copilot",
@@ -142,17 +172,17 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         return v.TryGetValue<double>(out var d) ? (T)Convert.ChangeType(d, typeof(T)) : default;
     }
 
-    private async Task ApplyStep(Run run, JsonObject e, CancellationToken ct)
+    private async Task ApplyStep(Execution run, JsonObject e, CancellationToken ct)
     {
         var docName = e["document"]?.GetValue<string>() ?? "";
         var stage = e["stage"]?.GetValue<string>() ?? "";
         var status = e["status"]?.GetValue<string>() ?? "";
         var step = run.Steps.FirstOrDefault(s => s.DocumentName == docName && s.Stage == stage)
-                   ?? await db.RunSteps.FirstOrDefaultAsync(s => s.RunId == run.Id && s.DocumentName == docName && s.Stage == stage, ct);
+                   ?? await db.ExecutionSteps.FirstOrDefaultAsync(s => s.ExecutionId == run.Id && s.DocumentName == docName && s.Stage == stage, ct);
         if (step is null)
         {
-            step = new RunStep { RunId = run.Id, DocumentName = docName, Stage = stage, Order = Array.IndexOf(Stages, stage) };
-            db.RunSteps.Add(step);
+            step = new ExecutionStep { ExecutionId = run.Id, DocumentName = docName, Stage = stage, Order = Array.IndexOf(Stages, stage) };
+            db.ExecutionSteps.Add(step);
             run.Steps.Add(step);
         }
         var at = DateTime.TryParse(e["at"]?.GetValue<string>(), out var t) ? t.ToUniversalTime() : DateTime.UtcNow;
@@ -174,7 +204,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         if (rd is not null && rd.Status == "queued") rd.Status = "running";
     }
 
-    private async Task ApplyRunEvent(Run run, JsonObject e, CancellationToken ct)
+    private async Task ApplyRunEvent(Execution run, JsonObject e, CancellationToken ct)
     {
         var status = e["status"]?.GetValue<string>();
         switch (status)
@@ -205,11 +235,11 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         }
     }
 
-    public async Task<Record> UpsertRecordAsync(Run run, JsonObject payload, CancellationToken ct)
+    public async Task<Record> UpsertRecordAsync(Execution run, JsonObject payload, CancellationToken ct)
     {
         var recordId = payload["record_id"]!.GetValue<string>();
-        var rec = await db.Records.FirstOrDefaultAsync(r => r.RunId == run.Id && r.RecordId == recordId, ct);
-        if (rec is null) { rec = new Record { RunId = run.Id, RecordId = recordId }; db.Records.Add(rec); }
+        var rec = await db.Records.FirstOrDefaultAsync(r => r.ExecutionId == run.Id && r.RecordId == recordId, ct);
+        if (rec is null) { rec = new Record { ExecutionId = run.Id, RecordId = recordId }; db.Records.Add(rec); }
         else rec.Version++;
         FillSummary(rec, payload);
         if (rec.Decision == "HUMAN_REVIEW" && rec.ReviewState == "none")
@@ -217,7 +247,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             rec.ReviewState = "pending";
             db.ReviewTasks.Add(new ReviewTask
             {
-                RunId = run.Id, RecordRowId = rec.Id, RecordId = recordId, DocumentName = rec.DocumentName,
+                ExecutionId = run.Id, RecordRowId = rec.Id, RecordId = recordId, DocumentName = rec.DocumentName,
                 Priority = rec.Priority ?? "MEDIUM", ReasonsJson = payload["routing"]?["reasons"]?.ToJsonString() ?? "[]",
             });
         }
@@ -259,12 +289,12 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
 
     public async Task<Artifact> SaveArtifactAsync(Guid runId, string name, byte[] bytes, CancellationToken ct)
     {
-        var version = await db.Artifacts.CountAsync(a => a.RunId == runId && a.Name == name, ct) + 1;
+        var version = await db.Artifacts.CountAsync(a => a.ExecutionId == runId && a.Name == name, ct) + 1;
         var kind = name.StartsWith("exceptions_report") ? "exceptions" : name == "run_manifest.json" ? "manifest"
             : name.EndsWith(".json") ? "record" : "other";
         var art = new Artifact
         {
-            RunId = runId, Name = name, Kind = kind, Version = version, SizeBytes = bytes.Length,
+            ExecutionId = runId, Name = name, Kind = kind, Version = version, SizeBytes = bytes.Length,
             Sha256 = Hashing.Sha256Hex(bytes), BlobKey = $"runs/{runId:N}/artifacts/v{version}/{name}",
         };
         await blobs.PutAsync(art.BlobKey, new MemoryStream(bytes), name.EndsWith(".json") ? "application/json" : "text/plain", ct);
@@ -274,7 +304,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     }
 
     public async Task<List<Artifact>> LatestArtifactsAsync(Guid runId, CancellationToken ct) =>
-        (await db.Artifacts.Where(a => a.RunId == runId).ToListAsync(ct))
+        (await db.Artifacts.Where(a => a.ExecutionId == runId).ToListAsync(ct))
             .GroupBy(a => a.Name).Select(g => g.OrderByDescending(a => a.Version).First()).OrderBy(a => a.Name).ToList();
 
     public async Task<string> ReadArtifactTextAsync(Artifact a, CancellationToken ct)
@@ -285,11 +315,11 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     }
 
     /// <summary>After a human correction/decision: store the new record JSON and regenerate the exceptions report.</summary>
-    public async Task RegenerateOutputsAsync(Run run, Record rec, CancellationToken ct)
+    public async Task RegenerateOutputsAsync(Execution run, Record rec, CancellationToken ct)
     {
         var fileName = rec.RecordId.EndsWith("#1") ? rec.RecordId[..^2] + ".json" : rec.RecordId.Replace("#", "__") + ".json";
         await SaveArtifactAsync(run.Id, fileName, Encoding.UTF8.GetBytes(JsonNode.Parse(rec.PayloadJson)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true })), ct);
-        var records = await db.Records.Where(r => r.RunId == run.Id).OrderBy(r => r.DocumentName).Select(r => r.PayloadJson).ToListAsync(ct);
+        var records = await db.Records.Where(r => r.ExecutionId == run.Id).OrderBy(r => r.DocumentName).Select(r => r.PayloadJson).ToListAsync(ct);
         var golden = await db.GoldenSets.FindAsync([run.GoldenSetId], ct);
         var goldenRows = await db.GoldenRecords.CountAsync(r => r.GoldenSetId == run.GoldenSetId, ct);
         try
@@ -311,8 +341,8 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
 
     public async Task<object> SummaryAsync(Guid runId, CancellationToken ct)
     {
-        var records = await db.Records.Where(r => r.RunId == runId).ToListAsync(ct);
-        var openReviews = await db.ReviewTasks.CountAsync(t => t.RunId == runId && t.Status == ReviewStatus.Open, ct);
+        var records = await db.Records.Where(r => r.ExecutionId == runId).ToListAsync(ct);
+        var openReviews = await db.ReviewTasks.CountAsync(t => t.ExecutionId == runId && t.Status == ReviewStatus.Open, ct);
         return new
         {
             runId,
@@ -323,11 +353,11 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     }
 
     /// <summary>Deterministic end-of-run chat message: what is missing/uncertain and where to download everything.</summary>
-    public async Task PostCompletionMessageAsync(Run run, CancellationToken ct)
+    public async Task PostCompletionMessageAsync(Execution run, CancellationToken ct)
     {
-        var records = await db.Records.Where(r => r.RunId == run.Id).OrderBy(r => r.DocumentName).ToListAsync(ct);
+        var records = await db.Records.Where(r => r.ExecutionId == run.Id).OrderBy(r => r.DocumentName).ToListAsync(ct);
         var sb = new StringBuilder();
-        sb.AppendLine($"**Run `{run.ShortId}` finished** — {records.Count} record(s).");
+        sb.AppendLine($"**Execution #{run.Number} (`{run.ShortId}`) finished** — {records.Count} record(s).");
         sb.AppendLine();
         foreach (var g in records.GroupBy(r => r.Decision)) sb.AppendLine($"- **{g.Key}**: {g.Count()}");
         var review = records.Where(r => r.Decision == "HUMAN_REVIEW").ToList();
@@ -343,9 +373,9 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         }
         var withNotes = records.Where(r => r.Decision == "APPROVED_WITH_NOTES").Select(r => r.DocumentName).ToList();
         if (withNotes.Count > 0) sb.AppendLine().AppendLine($"Resolved by the investigation (approved with notes): {string.Join(", ", withNotes)}.");
-        sb.AppendLine().AppendLine($"Download everything: [all outputs (.zip)](/api/runs/{run.Id}/artifacts.zip) · [exceptions report](/api/runs/{run.Id}/artifacts/exceptions_report.md)");
+        sb.AppendLine().AppendLine($"Download everything: [all outputs (.zip)](/api/executions/{run.Id}/artifacts.zip) · [exceptions report](/api/executions/{run.Id}/artifacts/exceptions_report.md)");
         sb.AppendLine().AppendLine("Ask me anything about these documents, or tell me what to correct.");
-        db.ChatMessages.Add(new ChatMessage { RunId = run.Id, Role = "assistant", Content = sb.ToString(), Author = "system", MetaJson = "{\"kind\":\"completion\"}" });
+        db.ChatMessages.Add(new ChatMessage { ExecutionId = run.Id, Role = "assistant", Content = sb.ToString(), Author = "system", MetaJson = "{\"kind\":\"completion\"}" });
     }
 
     private static string Escape(string? s)

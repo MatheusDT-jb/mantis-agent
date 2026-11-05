@@ -1,48 +1,88 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
-import { useUi } from '../store'
 import { addStrings, t } from '../i18n'
 import { formatBytes } from '../hooks'
+import type { RunContainer } from '../types'
 
-addStrings('en', { 'golden.tooLarge': '{name}: {size} is over the {limit} limit for a golden-records CSV' })
-addStrings('pt', { 'golden.tooLarge': '{name}: {size} passa do limite de {limit} para um CSV de golden records' })
+addStrings('en', {
+  'golden.tooLarge': '{name}: {size} is over the {limit} limit for a golden-records CSV',
+  'golden.library': 'Golden records · library',
+  'golden.usedByRun': 'Used by this run',
+  'golden.viewing': 'Your library',
+  'golden.defaultStar': 'Default for new runs',
+  'golden.makeDefault': 'Make it the default for new runs',
+  'golden.useInRun': 'Use it in this run',
+  'golden.save': 'Save',
+  'golden.runsUsing': '{n} run(s)',
+})
+addStrings('pt', {
+  'golden.tooLarge': '{name}: {size} passa do limite de {limit} para um CSV de golden records',
+  'golden.library': 'Golden records · biblioteca',
+  'golden.usedByRun': 'Usado por este lote',
+  'golden.viewing': 'Sua biblioteca',
+  'golden.defaultStar': 'Padrão para novos lotes',
+  'golden.makeDefault': 'Tornar padrão para novos lotes',
+  'golden.useInRun': 'Usar neste lote',
+  'golden.save': 'Salvar',
+  'golden.runsUsing': '{n} lote(s)',
+})
 
-export default function GoldenPanel() {
+/**
+ * The account's golden-record library (planning/13 §6): the selector is the set the selected run validates against;
+ * a star marks the default for new runs. A new CSV is added as a version, optionally used in this run.
+ */
+export default function GoldenPanel({ container }: { container?: RunContainer }) {
   const qc = useQueryClient()
-  const { goldenSetId, setGoldenSetId } = useUi()
   const meQ = useQuery<{ authenticated: boolean }>({ queryKey: ['me'], queryFn: api.me })
   const signedIn = !!meQ.data?.authenticated
   const status = useQuery({ queryKey: ['status'], queryFn: api.status })
   const maxGolden = status.data?.limits?.maxGoldenBytes
   const [sizeError, setSizeError] = useState('')
   const sets = useQuery({ queryKey: ['golden-sets'], queryFn: api.goldenSets, enabled: signedIn })
-  const active = sets.data?.find((s) => s.id === goldenSetId) ?? sets.data?.find((s) => s.isActive)
-  const records = useQuery({ queryKey: ['golden', active?.id], queryFn: () => api.goldenRecords(active!.id), enabled: !!active && signedIn })
+  const [browsing, setBrowsing] = useState<string>()
+  const editable = !!container && !container.archivedAt
+  const fallback = sets.data?.find((s) => s.isActive) ?? sets.data?.[0]
+  const shownId = container ? container.golden?.id ?? fallback?.id : browsing ?? fallback?.id
+  const shown = sets.data?.find((s) => s.id === shownId)
+  const records = useQuery({ queryKey: ['golden', shown?.id], queryFn: () => api.goldenRecords(shown!.id), enabled: !!shown && signedIn })
   const [filter, setFilter] = useState('')
   const [validation, setValidation] = useState<{ file: File; valid: boolean; errors: string[]; rows: number } | null>(null)
   const [name, setName] = useState('')
+  const [useInRun, setUseInRun] = useState(true)
+  const [makeDefault, setMakeDefault] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!goldenSetId && active) setGoldenSetId(active.id)
-  }, [active, goldenSetId, setGoldenSetId])
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['golden-sets'] })
+    qc.invalidateQueries({ queryKey: ['runContainer', container?.id] })
+    qc.invalidateQueries({ queryKey: ['runs'] })
+  }
 
   const validate = useMutation({
     mutationFn: (file: File) => api.validateGolden(file).then((r) => ({ ...r, file })),
-    onSuccess: (r) => { setValidation(r); setName(r.file.name.replace(/\.csv$/i, '')) },
-  })
-  const upload = useMutation({
-    mutationFn: () => api.uploadGolden(validation!.file, name || validation!.file.name),
     onSuccess: (r) => {
-      setValidation(null)
-      setGoldenSetId(r.id)
-      qc.invalidateQueries({ queryKey: ['golden-sets'] })
+      setValidation(r)
+      setName(r.file.name.replace(/\.csv$/i, ''))
+      setUseInRun(editable)
+      setMakeDefault(!(sets.data ?? []).some((s) => s.isActive))
     },
   })
-  const activate = useMutation({
-    mutationFn: (id: string) => api.activateGolden(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['golden-sets'] }),
+  const upload = useMutation({
+    mutationFn: () => api.uploadGolden(validation!.file, name || validation!.file.name,
+      { runId: editable && useInRun ? container!.id : undefined, makeDefault }),
+    onSuccess: (r) => {
+      setValidation(null)
+      if (!container) setBrowsing(r.id)
+      refresh()
+    },
+  })
+  const pickForRun = useMutation({
+    mutationFn: (id: string) => api.updateRun(container!.id, { goldenSetId: id }),
+    onSuccess: refresh,
+  })
+  const makeDefaultM = useMutation({
+    mutationFn: (id: string) => api.makeDefaultGolden(id),
+    onSuccess: refresh,
   })
 
   const rows = useMemo(() => {
@@ -68,7 +108,7 @@ export default function GoldenPanel() {
   return (
     <div className="panel" data-tour="golden">
       <div className="panel-header">
-        <span className="title"><i className="codicon codicon-database" /> {t('golden.title')}</span>
+        <span className="title"><i className="codicon codicon-database" /> {t('golden.library')}</span>
         <button className="icon-btn" title={t('golden.uploadCsvTitle')} onClick={() => input.current?.click()}><i className="codicon codicon-cloud-upload" /></button>
         <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = '' }} />
       </div>
@@ -86,23 +126,34 @@ export default function GoldenPanel() {
             </div>
           )}
           {(sets.data?.length ?? 0) > 0 && (
-          <div className="row">
-            <select className="grow" value={active?.id ?? ''} onChange={(e) => setGoldenSetId(e.target.value)}>
-              {(sets.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · v{s.version} · {t('golden.rows', { n: s.rows })}{s.isActive ? ` · ${t('golden.active')}` : ''}
-                </option>
-              ))}
-            </select>
-            {active && !active.isActive && (
-              <button className="btn small" onClick={() => activate.mutate(active.id)}>{t('golden.setActive')}</button>
-            )}
-          </div>
+            <>
+              <label className="small muted">{container ? t('golden.usedByRun') : t('golden.viewing')}</label>
+              <div className="row">
+                <select className="grow" data-action="run-golden" value={shown?.id ?? ''} disabled={(!!container && !editable) || pickForRun.isPending}
+                  onChange={(e) => (container ? pickForRun.mutate(e.target.value) : setBrowsing(e.target.value))}>
+                  {container && !shown && <option value="">—</option>}
+                  {(sets.data ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.isActive ? '★ ' : ''}{s.name} · v{s.version} · {t('golden.rows', { n: s.rows })}{s.runs ? ` · ${t('golden.runsUsing', { n: s.runs })}` : ''}
+                    </option>
+                  ))}
+                </select>
+                {shown && (
+                  <button className="icon-btn" data-action="golden-default" disabled={shown.isActive || makeDefaultM.isPending}
+                    title={shown.isActive ? t('golden.defaultStar') : t('golden.makeDefault')} aria-label={t('golden.makeDefault')}
+                    onClick={() => makeDefaultM.mutate(shown.id)}>
+                    <i className={`codicon codicon-${shown.isActive ? 'star-full' : 'star-empty'}`} />
+                  </button>
+                )}
+              </div>
+            </>
           )}
-          {active && (
+          {pickForRun.error && <div className="error-text">{(pickForRun.error as Error).message}</div>}
+          {shown && (
             <div className="small muted">
-              {t('golden.usedFor')} SHA-256 <span className="mono">{active.sha256.slice(0, 12)}…</span>
-              {active.isDefault ? ` · ${t('golden.defaultSet')}` : ` · ${t('golden.uploadedBy', { user: active.uploadedBy })}`}
+              {t('golden.usedFor')} SHA-256 <span className="mono">{shown.sha256.slice(0, 12)}…</span>
+              {shown.isDefault ? ` · ${t('golden.defaultSet')}` : ` · ${t('golden.uploadedBy', { user: shown.uploadedBy })}`}
+              {shown.isActive ? ` · ★ ${t('golden.defaultStar')}` : ''}
             </div>
           )}
           {validation && (
@@ -113,11 +164,17 @@ export default function GoldenPanel() {
                 <span className="small muted">{t('golden.rows', { n: validation.rows })}</span>
               </div>
               {validation.valid ? (
-                <div className="row">
-                  <input type="text" className="grow" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('golden.setName')} />
-                  <button className="btn primary small" disabled={upload.isPending} onClick={() => upload.mutate()}>{t('golden.saveActivate')}</button>
-                  <button className="btn small" onClick={() => setValidation(null)}>{t('common.cancel')}</button>
-                </div>
+                <>
+                  <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('golden.setName')} />
+                  {editable && (
+                    <label className="row small"><input type="checkbox" checked={useInRun} onChange={(e) => setUseInRun(e.target.checked)} /> {t('golden.useInRun')}</label>
+                  )}
+                  <label className="row small"><input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} /> {t('golden.makeDefault')}</label>
+                  <div className="row">
+                    <button className="btn primary small" data-action="save-golden" disabled={upload.isPending} onClick={() => upload.mutate()}>{t('golden.save')}</button>
+                    <button className="btn small" onClick={() => setValidation(null)}>{t('common.cancel')}</button>
+                  </div>
+                </>
               ) : (
                 <>
                   <ul className="error-text" style={{ margin: 0, paddingLeft: 18 }}>
@@ -130,9 +187,9 @@ export default function GoldenPanel() {
             </div>
           )}
           {upload.error && <div className="error-text">{(upload.error as Error).message}</div>}
-          {active && <input type="text" placeholder={t('golden.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />}
+          {shown && <input type="text" placeholder={t('golden.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />}
         </div>
-        {active && (
+        {shown && (
         <table className="grid">
           <thead>
             <tr><th>{t('golden.colIssuer')}</th><th>Ticker</th><th>ISIN</th><th>{t('golden.colClass')}</th><th>{t('golden.colStatus')}</th></tr>
