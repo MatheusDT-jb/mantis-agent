@@ -1,0 +1,26 @@
+/** URL and label helpers of the account screens (kept apart from the components for React fast refresh). */
+
+/** Reset links look like `<app>/?reset=1&email=…&token=…` (backend AccountEmails.PasswordReset). */
+export function readResetParams(search = window.location.search): { email: string; token: string } | null {
+  const q = new URLSearchParams(search)
+  const email = q.get('email')
+  const token = q.get('token')
+  return q.get('reset') === '1' && email && token ? { email, token } : null
+}
+
+export function clearResetParams() {
+  const url = new URL(window.location.href)
+  for (const k of ['reset', 'email', 'token']) url.searchParams.delete(k)
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}
+
+/** `<app>/device?user_code=…`: the verification page of the device flow (planning/12 §4.2). */
+export function isDevicePage(pathname = window.location.pathname): boolean {
+  return pathname.replace(/\/+$/, '') === '/device'
+}
+
+/** Two initials for the avatar fallback: "Ana Souza" → "AS", "ana.souza@x.com" → "AS". */
+export function initials(label: string): string {
+  const words = label.split('@')[0].split(/[\s._-]+/).filter(Boolean)
+  return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase()
+}
