@@ -269,8 +269,9 @@ Também dá para montar um lote em várias chamadas e escolher **onde ele roda**
 - **remoto**: `execute-run` (todos, só os novos ou os escolhidos), o mesmo pipeline do servidor; ou
 - **local**: `get-local-execution-kit` (instruções, prompts e schemas das etapas de classificação e extração, campos,
   política e regras), `get-document` / `get-golden-records` para ler tudo, o modelo do próprio cliente faz o fluxo, e
-  `submit-local-results` envia os resultados. O servidor **verifica** (os valores precisam estar no documento guardado,
-  golden records e regras rodam de novo, a decisão é recalculada) e guarda como uma execução (selo *MCP · local*).
+  `submit-local-results` envia os resultados. O servidor **verifica** na hora (`/v1/records/verify` do worker: os valores precisam estar no documento guardado,
+  golden records e regras rodam de novo, a decisão é recalculada), guarda como uma execução (selo *MCP · local*) e
+  devolve, por documento, o que foi confirmado e o que mudou, e por quê.
 
 As demais ferramentas (`get-run-status`, `get-run-outputs`, `resolve-review`, …) recebem o `run_id` do lote e trabalham
 na última execução (ou na indicada em `execution_id`). Exemplo completo: `cd e2e && npm run mcp -- --token <token>`.

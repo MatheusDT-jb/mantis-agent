@@ -35,8 +35,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (!res.ok) {
     // The session ended (e.g. it expired or the server keys changed): let the app refresh who is signed in.
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('mantis:unauthorized'))
+    // rule refusals answer {error: code, message: text}; other endpoints {error: text}
     const msg =
       (res.status === 413 ? (data as { message?: string })?.message : undefined) ??
+      (data as { message?: string })?.message ??
       (data as { error?: string; detail?: string; title?: string })?.error ??
       (data as { detail?: string })?.detail ??
       (data as { title?: string })?.title ??

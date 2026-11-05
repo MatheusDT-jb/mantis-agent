@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type TelemetryFilter } from '../api'
 import { useUi } from '../store'
+import { parseUtc } from '../hooks'
 import type { TelemetryStat, TelemetrySummary, UsageTotals } from '../types'
 import { DecisionBadge, Modal } from './common'
 import { addStrings, locale, t } from '../i18n'
@@ -46,7 +47,7 @@ export default function TelemetryModal() {
           <option value="">{t('tele.allExecutions')}</option>
           {(runs.data ?? []).filter((r) => (!filter.source || r.source === filter.source) && (!filter.runId || r.runId === filter.runId)).map((r) => (
             <option key={r.id} value={r.id}>{t('tele.executionOption', {
-              run: r.runName ?? r.shortId, n: r.number ?? 1, date: new Date(r.createdAt).toLocaleString(locale()), docs: r.documents,
+              run: r.runName ?? r.shortId, n: r.number ?? 1, date: parseUtc(r.createdAt)?.toLocaleString(locale()), docs: r.documents,
             })}</option>
           ))}
         </select>
@@ -84,7 +85,7 @@ function Overview({ s }: { s: TelemetrySummary }) {
         </div>
       ) : (
         <div className="small muted">
-          {t('tele.usageSince', { date: new Date(u.since).toLocaleString(locale()), usd: usd(s.rates.usdPerAiCredit) })}
+          {t('tele.usageSince', { date: parseUtc(u.since)?.toLocaleString(locale()), usd: usd(s.rates.usdPerAiCredit) })}
         </div>
       )}
 

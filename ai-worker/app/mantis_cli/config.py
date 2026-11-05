@@ -17,7 +17,7 @@ ALLOWED_EXTENSIONS = {
     ".xls", ".ods", ".csv", ".tsv", ".pptx", ".ppt", ".odp", ".txt", ".md", ".markdown", ".html", ".htm", ".xml", ".json",
     ".eml", ".msg", ".zip",
 }
-MAX_DOCUMENT_BYTES = 50 * 1024 * 1024  # backend default (Cae:MaxUploadBytes); the app has the final word
+MAX_DOCUMENT_BYTES = 50 * 1024 * 1024  # offline ceiling; app runs also apply the app's limit from /api/status
 
 
 def home() -> Path:

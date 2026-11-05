@@ -111,6 +111,7 @@ public static class DemoEndpoints
                     await runs.SaveArtifactAsync(run.Id, Path.GetFileName(path), await File.ReadAllBytesAsync(path, ct), ct);
 
             await runs.ApplyEventsAsync(run, [new JsonObject { ["type"] = "run", ["run_id"] = run.Id.ToString(), ["status"] = "artifacts_ready" }], ct);
+            await runs.SupersedeOlderReviewsAsync(container.Id, run.Id, docs.Select(d => d.FileName).ToList(), ct);
             return Results.Ok(new { run.Id, run.ShortId, run.Number, runId = container.Id, goldenSetId = golden.Id, documentIds = docs.Select(d => d.Id) });
         }).RequireScope(Scopes.RunsWrite);
     }

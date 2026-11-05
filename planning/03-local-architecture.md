@@ -120,7 +120,7 @@ Only one environment of a checkout runs at a time: starting another profile firs
 | Backend → Frontend | **SignalR** hub `/hubs/runs` (group per run) | `runEvent` (step started / log / finished), `recordUpdated` (after a review), `runCompleted` (summary → completion pop-up) |
 | Frontend ⇄ Backend (chat) | `POST /api/runs/{id}/chat`, **Server-Sent Events** proxied from the worker | Streaming answers with tool-call chips |
 | Backend → Worker | HTTP, header `X-Internal-Key` (+ `X-GitHub-Token` per request, never stored by the worker) | `POST /v1/runs` (202), `/v1/runs/{id}/cancel`, `/v1/chat` (SSE), `/v1/reviews/assist`, `/v1/records/revalidate`, `/v1/reports`, `/v1/preview`, `/v1/auth/copilot-check`, `/health` |
-| Worker → Backend | HTTP callbacks `/internal/runs/{id}/events` (batched; step and **usage** events), `/records`, `/artifacts`; `GET /internal/documents/{id}/content` | Progress, AI usage, results and documents. The backend persists, then broadcasts |
+| Worker → Backend | HTTP callbacks `/internal/executions/{id}/events` (batched; step and **usage** events), `/records`, `/artifacts`; `GET /internal/documents/{id}/content` | Progress, AI usage, results and documents. The backend persists, then broadcasts |
 | Worker → Ollama | `/api/chat` with `format=<json schema>`, `logprobs` | Hybrid extraction |
 | Worker → GitHub Copilot | Copilot SDK (`CopilotClient(github_token=…)`), JSON-RPC to the bundled runtime | Copilot-only classification + extraction, investigation, chat, review assistant |
 
@@ -195,7 +195,7 @@ Interactive reference: `/scalar` (Development and Production-style).
 | Reviews | `GET /api/reviews?runId=&status=`, `POST /api/reviews/{id}/resolve` {action: approve \| correct \| reject, corrections[], justification}, `POST /api/reviews/{id}/assist` (review assistant proposal) |
 | Chat | `GET /api/runs/{id}/chat`, `POST /api/runs/{id}/chat` (SSE stream) |
 | Telemetry | `GET /api/telemetry/summary`, `GET /api/telemetry/documents`, `GET /api/telemetry/runs` (filters `from`, `to`, `runId`) |
-| Internal (worker only) | `POST /internal/runs/{id}/events`, `POST /internal/runs/{id}/records`, `POST /internal/runs/{id}/artifacts`, `GET /internal/documents/{id}/content` |
+| Internal (worker only) | `POST /internal/executions/{id}/events`, `POST /internal/executions/{id}/records`, `POST /internal/executions/{id}/artifacts`, `GET /internal/documents/{id}/content` |
 | Ops | `/health`, `/alive` |
 
 ## 6. Data model (EF Core, migrations tracked in git)

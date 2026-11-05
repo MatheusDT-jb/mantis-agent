@@ -64,13 +64,13 @@ public class RunsTests
     }
 
     private static Task CompleteAsync(ApiHost host, string executionId) =>
-        McpTests.Post(host, $"/internal/runs/{executionId}/events", new JsonObject
+        McpTests.Post(host, $"/internal/executions/{executionId}/events", new JsonObject
         {
             ["events"] = new JsonArray(new JsonObject { ["type"] = "run", ["status"] = "artifacts_ready" }),
         });
 
     private static Task RecordAsync(ApiHost host, string executionId, string document, string decision) =>
-        McpTests.Post(host, $"/internal/runs/{executionId}/records", new JsonObject
+        McpTests.Post(host, $"/internal/executions/{executionId}/records", new JsonObject
         {
             ["record_id"] = Path.GetFileNameWithoutExtension(document) + "#1",
             ["document"] = new JsonObject { ["file_name"] = document },
@@ -132,6 +132,12 @@ public class RunsTests
         Assert.Equal(3, third["number"]!.GetValue<int>());
         var superseded = (await c.GetFromJsonAsync<JsonArray>($"/api/reviews?runId={runId}"))!.Single()!;
         Assert.Equal("superseded", superseded["status"]!.GetValue<string>());
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            // the record leaves execution #1's review queue too
+            var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+            Assert.Equal("superseded", (await db.Records.SingleAsync(r => r.ExecutionId == Guid.Parse(e1))).ReviewState);
+        }
         var resolve = await c.PostAsJsonAsync($"/api/reviews/{superseded["id"]}/resolve", new { action = "approve", justification = "ok" });
         Assert.Equal(HttpStatusCode.Conflict, resolve.StatusCode);
         await CompleteAsync(host, third["id"]!.GetValue<string>());
@@ -175,6 +181,44 @@ public class RunsTests
     }
 
     [Fact]
+    public async Task A_review_refreshes_the_manifest_with_the_new_output_hashes()
+    {
+        var worker = new FakeWorker();
+        using var host = Host(worker);
+        using var c = await SignUpAsync(host, "ana@example.com");
+        await GoldenAsync(c);
+        var runId = await CreateRunAsync(c, "Manifest");
+        await UploadAsync(c, runId, ("a.txt", "AVISO A"));
+        var e1 = (await ExecuteAsync(c, runId))["id"]!.GetValue<string>();
+        await RecordAsync(host, e1, "a.txt", "HUMAN_REVIEW");
+        using (var internalClient = host.Client())
+        {
+            internalClient.DefaultRequestHeaders.Add("X-Internal-Key", "test-internal-key");
+            foreach (var (name, content) in new[] { ("a.json", "{\"v\":1}"), ("run_manifest.json", "{\"run_id\":\"x\",\"inputs\":[{\"file\":\"a.txt\"}],\"outputs\":[]}") })
+            {
+                var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(content)), "file", name } };
+                Assert.Equal(HttpStatusCode.OK, (await internalClient.PostAsync($"/internal/executions/{e1}/artifacts", form)).StatusCode);
+            }
+        }
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+        var runs = scope.ServiceProvider.GetRequiredService<RunService>();
+        var execution = await db.Executions.SingleAsync(e => e.Id == Guid.Parse(e1));
+        var record = await db.Records.SingleAsync(r => r.ExecutionId == execution.Id);
+        await runs.RegenerateOutputsAsync(execution, record, default);
+
+        var latest = await runs.LatestArtifactsAsync(execution.Id, default);
+        var manifest = JsonNode.Parse(await runs.ReadArtifactTextAsync(latest.Single(a => a.Name == "run_manifest.json"), default))!;
+        Assert.Equal(2, latest.Single(a => a.Name == "run_manifest.json").Version);
+        Assert.Equal("a.txt", manifest["inputs"]![0]!["file"]!.GetValue<string>()); // kept as the worker wrote it
+        var listed = manifest["outputs"]!.AsArray().ToDictionary(o => o!["file"]!.GetValue<string>(), o => o!["sha256"]!.GetValue<string>());
+        var recordFile = latest.Single(a => a.Name == "a.json");
+        Assert.Equal(2, recordFile.Version); // the reviewed record replaced the worker's file
+        Assert.Equal(recordFile.Sha256, listed["a.json"]);
+        Assert.DoesNotContain("run_manifest.json", listed.Keys);
+    }
+
+    [Fact]
     public async Task Accounts_only_see_their_own_runs_documents_golden_sets_and_executions()
     {
         var worker = new FakeWorker();
@@ -191,7 +235,7 @@ public class RunsTests
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/runs"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/runs?archived=true"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/golden-sets"))!);
-        Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>($"/api/golden-sets/{golden}/records"))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await bruno.GetAsync($"/api/golden-sets/{golden}/records")).StatusCode);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/reviews"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/telemetry/runs"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/telemetry/documents"))!);
@@ -347,8 +391,9 @@ public class RunsTests
         var kit = await McpTests.Call(c, "get-local-execution-kit", new JsonObject { ["run_id"] = runId });
         Assert.Equal(2, kit["run"]!["documents"]!.AsArray().Count);
 
-        // Local execution #3: the client's results go through the server pipeline (mode local, no investigation).
+        // Local execution #3: verified synchronously by the worker's /v1/records/verify, stored like any execution.
         var extraction = new JsonObject { ["issuer_name"] = new JsonObject { ["value"] = "BANCO", ["confidence"] = 0.99 } };
+        var runsBefore = worker.Calls.Count(x => x.Path == "/v1/runs");
         var local = await McpTests.Call(c, "submit-local-results", new JsonObject
         {
             ["run_id"] = runId,
@@ -357,26 +402,35 @@ public class RunsTests
                 {
                     ["document_id"] = docA, ["classification"] = new JsonObject { ["event_type"] = "JCP", ["confidence"] = 0.9, ["reason"] = "JCP" },
                     ["extraction"] = extraction, ["usage"] = new JsonObject { ["input_tokens"] = 10, ["output_tokens"] = 5 },
+                    ["proposed_decision"] = "AUTO_APPROVED",
                 },
                 new JsonObject { ["document_id"] = Guid.NewGuid().ToString(), ["classification"] = new JsonObject(), ["extraction"] = new JsonObject() }),
             ["client"] = new JsonObject { ["model"] = "local-model", ["label"] = "laptop" },
-            ["options"] = new JsonObject { ["wait_seconds"] = 0 },
         });
-        Assert.Equal(3, local["execution_number"]!.GetValue<int>());
+        Assert.Equal((3, "completed"), (local["execution_number"]!.GetValue<int>(), local["status"]!.GetValue<string>()));
         Assert.Single(local["rejected_results"]!.AsArray());
         Assert.Equal(["b.md"], local["not_executed"]!.AsArray().Select(n => n!.GetValue<string>()));
-        var body = worker.Calls.Last(x => x.Path == "/v1/runs").Body!;
-        Assert.Equal(("local", "none"), (body["pipeline_mode"]!.GetValue<string>(), body["investigator"]!.GetValue<string>()));
-        Assert.Equal("JCP", body["local_results"]!["a.md"]!["classification"]!["event_type"]!.GetValue<string>());
-        Assert.Equal("local-model", body["local_results"]!["a.md"]!["model"]!.GetValue<string>());
-        Assert.Null(body["local_results"]!["b.md"]);
+        Assert.Equal("HUMAN_REVIEW", local["verification"]![0]!["decision"]!.GetValue<string>());
+        Assert.Equal("HUMAN_REVIEW", local["records"]![0]!["decision"]!.GetValue<string>());
+        Assert.Contains(local["outputs"]!.AsArray(), f => f!["path"]!.GetValue<string>() == "output/run_manifest.json");
+        Assert.Equal(runsBefore, worker.Calls.Count(x => x.Path == "/v1/runs")); // no pipeline run: a verification
+        var body = worker.Calls.Single(x => x.Path == "/v1/records/verify").Body!;
+        Assert.Equal(local["execution_id"]!.GetValue<string>(), body["run_id"]!.GetValue<string>());
+        Assert.Equal("JCP", body["results"]!["a.md"]!["classification"]!["event_type"]!.GetValue<string>());
+        Assert.Equal(("local-model", "AUTO_APPROVED"), (body["results"]!["a.md"]!["model"]!.GetValue<string>(),
+            body["results"]!["a.md"]!["proposed_decision"]!.GetValue<string>()));
+        Assert.Null(body["results"]!["b.md"]);
+        Assert.Equal(["a.md"], body["documents"]!.AsArray().Select(d => d!["file_name"]!.GetValue<string>()));
         using (var scope = host.Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
-            var exec = await db.Executions.SingleAsync(e => e.Id == Guid.Parse(local["execution_id"]!.GetValue<string>()));
-            Assert.Equal(("mcp-local", "local"), (exec.Source, exec.PipelineMode));
+            var exec = await db.Executions.Include(e => e.Documents).SingleAsync(e => e.Id == Guid.Parse(local["execution_id"]!.GetValue<string>()));
+            Assert.Equal(("mcp-local", "local", RunStatus.Completed), (exec.Source, exec.PipelineMode, exec.Status));
+            Assert.Equal(("done", "HUMAN_REVIEW"), (exec.Documents.Single().Status, exec.Documents.Single().Decision));
+            Assert.True(await db.ReviewTasks.AnyAsync(t => t.ExecutionId == exec.Id && t.Status == ReviewStatus.Open));
+            Assert.True(await db.AiUsages.AnyAsync(u => u.ExecutionId == exec.Id && u.Provider == "mcp-client"));
+            Assert.Equal(2, await db.Artifacts.CountAsync(a => a.ExecutionId == exec.Id));
         }
-        await CompleteAsync(host, local["execution_id"]!.GetValue<string>());
 
         // Archive hides the run from list-runs and blocks changes until restored.
         await McpTests.Call(c, "archive-run", new JsonObject { ["run_id"] = runId });

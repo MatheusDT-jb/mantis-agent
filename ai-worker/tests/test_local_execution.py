@@ -1,8 +1,13 @@
 """Local execution by an MCP client (planning/13 §8.3): the client's results go through the server pipeline in place of
-the model calls — grounded, checked against golden records and rules, routed by the server — never trusted as such."""
+the model calls — grounded, checked against golden records and rules, routed by the server — never trusted as such.
+`POST /v1/records/verify` does it synchronously and says what was confirmed and what changed."""
 
 import asyncio
 import base64
+import hashlib
+import json
+
+import httpx
 
 from agents.copilot_pipeline import CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, EXTRACT_FULL_SYSTEM, EXTRACT_SCHEMA
 from agents.local import LocalResultModels, kit
@@ -62,13 +67,81 @@ def test_kit_uses_the_pipeline_prompts_and_schemas():
     assert set(EXTRACT) <= set(k["fields"])
 
 
-def test_kit_and_local_run_endpoints(api):  # noqa: F811
+def _serve_documents(monkeypatch, files: dict[str, bytes]) -> list[str]:
+    """The backend's /internal/documents/{id}/content, answered in-process for the worker's downloads."""
+    real = httpx.AsyncClient
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers.get("x-internal-key", ""))
+        doc_id = req.url.path.split("/")[-2]
+        return httpx.Response(200, content=files[doc_id]) if doc_id in files else httpx.Response(404)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return seen
+
+
+def _verify_body(results: dict) -> dict:
+    return {"run_id": "exec-1", "documents": [{"id": "d1", "file_name": DOC.name, "url": "/internal/documents/d1/content"}],
+            "results": results, "golden_csv": GOLDEN_CSV, "callback_url": "http://backend"}
+
+
+def test_verify_endpoint_returns_verified_records_outputs_and_what_changed(api, monkeypatch):  # noqa: F811
+    client, h = api
+    seen = _serve_documents(monkeypatch, {"d1": DOC.read_bytes()})
+    fake = _extract_answer(0.99)
+    fake["gross_amount_per_share"] = {"value": "R$ 9,9900000000", "confidence": 1.0}  # not in the notice
+    r = client.post("/v1/records/verify", headers=h, json=_verify_body({
+        DOC.name: {"classification": CLASSIFY, "extraction": fake, "model": "local-llm", "proposed_decision": "AUTO_APPROVED",
+                   "usage": {"input_tokens": 700, "output_tokens": 40}},
+        "missing.pdf": {"classification": CLASSIFY, "extraction": {}}}))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert seen == ["k"]  # documents downloaded from the backend with the internal key
+    rec = body["records"][0]
+    assert rec["run"]["run_id"] == "exec-1" and rec["fields"]["gross_amount_per_share"]["value"] != "9.9900000000"
+    v = body["verification"][0]
+    assert v["decision"] == rec["routing"]["decision"] != "AUTO_APPROVED"
+    assert any(f["field"] == "gross_amount_per_share" and f["outcome"] == "rejected" for f in v["fields"])
+    assert any(f["field"] == "isin" and f["outcome"] == "confirmed" and f["quote"] for f in v["fields"])
+    assert any("dropped: gross_amount_per_share" in c for c in v["changes"])
+    assert any(c.startswith("decision AUTO_APPROVED →") for c in v["changes"])
+    assert body["unused_results"] == ["missing.pdf"]
+    names = {f["name"] for f in body["files"]}
+    assert {"exceptions_report.md", "exceptions_report.csv", "run_manifest.json"} <= names and len(names) == 4
+    manifest = json.loads(next(f["content"] for f in body["files"] if f["name"] == "run_manifest.json"))
+    record_file = next(f for f in body["files"] if f["name"].endswith(".json") and f["name"] != "run_manifest.json")
+    listed = {o["file"]: o["sha256"] for o in manifest["outputs"]}
+    assert listed[record_file["name"]] == hashlib.sha256(record_file["content"].encode()).hexdigest()
+    types = {e["type"] for e in body["events"]}
+    assert {"run", "step", "document", "usage"} <= types and len({e["event_id"] for e in body["events"]}) == len(body["events"])
+
+
+def test_verify_endpoint_rejects_empty_or_invalid_input(api, monkeypatch):  # noqa: F811
+    client, h = api
+    _serve_documents(monkeypatch, {})
+    assert client.post("/v1/records/verify", headers=h, json=_verify_body({})).status_code == 422
+    bad = _verify_body({DOC.name: {"classification": CLASSIFY, "extraction": {}}})
+    assert client.post("/v1/records/verify", headers=h, json={**bad, "golden_csv": "nope"}).status_code == 422
+    assert client.post("/v1/records/verify", headers=h, json=bad).status_code == 502  # the document can't be downloaded
+    assert client.post("/v1/records/verify", json=bad).status_code == 401
+
+
+def test_kit_and_preview_endpoints(api):  # noqa: F811
     client, h = api
     r = client.post("/v1/kit", headers=h, json={"policy_profile": "case"})
     assert r.status_code == 200 and r.json()["version"] == "local-kit.v1"
     assert client.post("/v1/kit", headers=h, json={"policy_profile": "nope"}).status_code == 422
-    run = {"run_id": "x", "documents": [], "golden_csv": GOLDEN_CSV, "callback_url": "http://localhost", "pipeline_mode": "local"}
-    assert client.post("/v1/runs", headers=h, json=run).status_code == 422  # local mode needs local_results
     text = base64.b64encode(b"AVISO\nlinha dois").decode()
     parts = client.post("/v1/preview", headers=h, json={"file_name": "a.txt", "content_b64": text}).json()["parts"]
     assert "linha dois" in parts[0]["page_texts"][0]["text"]
+
+
+def test_verify_reports_a_kept_event_type_the_wording_contradicts(api, monkeypatch):  # noqa: F811
+    client, h = api
+    _serve_documents(monkeypatch, {"d1": DOC.read_bytes()})
+    wrong = {"event_type": "DIVIDENDO", "confidence": 0.95, "reason": "guess"}
+    r = client.post("/v1/records/verify", headers=h, json=_verify_body({DOC.name: {"classification": wrong, "extraction": _extract_answer()}}))
+    v = r.json()["verification"][0]
+    assert v["decision"] != "AUTO_APPROVED"
+    assert any("wording points to JCP" in c for c in v["changes"]) or v["event_type"] == "JCP", v

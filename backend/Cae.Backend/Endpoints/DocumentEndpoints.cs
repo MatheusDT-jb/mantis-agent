@@ -139,8 +139,9 @@ public static class GoldenEndpoints
                 })
                 .ToListAsync(ct))).RequireScope(Scopes.GoldenRead);
 
-        // Golden columns are encrypted: sorted in memory (a set has at most a few thousand rows).
+        // Golden columns are encrypted: sorted in memory (a set has at most a few thousand rows). Another account's set is a 404.
         g.MapGet("/{id:guid}/records", async (Guid id, CaeDbContext db, CancellationToken ct) =>
+            !await db.GoldenSets.AnyAsync(s => s.Id == id, ct) ? Results.NotFound() :
             Results.Ok((await db.GoldenRecords.Where(r => r.GoldenSetId == id).ToListAsync(ct)).OrderBy(r => r.Emissor, StringComparer.CurrentCulture)
                 .Select(r => new { r.Emissor, r.Cnpj, r.Isin, r.Ticker, r.Classe, r.SegmentoListagem, r.Status })))
             .RequireScope(Scopes.GoldenRead);

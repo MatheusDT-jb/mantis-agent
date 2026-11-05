@@ -215,7 +215,7 @@ public class Record
     public string Decision { get; set; } = "";
     public string? Priority { get; set; }
     public double DocumentConfidence { get; set; }
-    public string ReviewState { get; set; } = "none"; // none | pending | approved_by_human | rejected_by_human
+    public string ReviewState { get; set; } = "none"; // none | pending | approved_by_human | rejected_by_human | superseded
     /// <summary>Applicable fields (NOT_APPLICABLE excluded). Confident/uncertain follow planning/06-telemetry.md §2.</summary>
     public int FieldsTotal { get; set; }
     public int FieldsConfident { get; set; }

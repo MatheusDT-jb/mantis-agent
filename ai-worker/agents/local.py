@@ -1,10 +1,11 @@
-"""Local execution by an MCP client (planning/13 §8.3).
+"""Local execution by an MCP client (planning/13 §8.3), verified by the worker's `POST /v1/records/verify`.
 
 The client's own model does the AI steps of the whole workflow (classification and extraction) and sends the results.
-They are not trusted: the server runs them through the normal pipeline in place of the model calls, so each document is
-parsed again from the stored file, every value must be found verbatim in it (grounding), the golden-record match and the
-rules run as usual, self-reported confidences are capped like any client answer, and the decision is the server's
-router's. There is no investigation: whatever the rules can't confirm goes to human review.
+They are not trusted: the verification runs the normal pipeline with them in place of the model calls, so each document
+is parsed again from the stored file, every value must be found in it (grounding), the golden-record match and the rules
+run as usual, self-reported confidences are capped like any client answer, and the decision is the server's router's.
+There is no investigation: whatever the rules can't confirm goes to human review. `verification_report` tells the client
+what was confirmed and what changed, and why.
 
 `kit()` gives the client the same instructions, prompts and schemas the pipeline uses, built from the same modules, so the
 local workflow can't drift from the server one.
@@ -83,6 +84,51 @@ class LocalResultModels:
         r = self._result(doc, "extraction")
         model = r.get("model") or self.extract_model or AGENT
         return extraction_from_answer(r["extraction"], model), _usage(r, model)
+
+
+def verification_report(record, proposal: dict[str, Any]) -> dict[str, Any]:
+    """What the server kept of a client's proposal for one document, and why (returned by submit-local-results)."""
+    proposed_type = (proposal.get("classification") or {}).get("event_type")
+    fields: list[dict[str, Any]] = []
+    for key, item in (proposal.get("extraction") or {}).items():
+        sent = item.get("value") if isinstance(item, dict) else None
+        if not isinstance(sent, str) or not sent.strip():
+            continue
+        f = record.fields.get(key)
+        if f is None or f.status == "NOT_APPLICABLE":
+            fields.append({"field": key, "sent": sent, "outcome": "not_applicable",
+                           "why": f"not a field of a {record.classification.event_type if record.classification else 'this'} notice"})
+        elif f.status in ("EXTRACTED", "INFERRED", "DECLARED_PENDING") and f.evidence:
+            ev = f.evidence[0]
+            fields.append({"field": key, "sent": sent, "outcome": "confirmed", "value": f.value, "page": ev.page,
+                           "quote": ev.quote, "confidence": f.confidence.final, "needs_review": f.needs_review,
+                           "why": f.review_reason})
+        else:
+            fields.append({"field": key, "sent": sent, "outcome": "rejected", "status": f.status,
+                           "why": f.review_reason or "not found in the document"})
+    changes = []
+    final_type = record.classification.event_type if record.classification else None
+    if proposed_type and final_type and proposed_type != final_type:
+        changes.append(f"event type {proposed_type} → {final_type} (the body of the notice says otherwise)")
+    keyword_type = record.classification.keyword_label if record.classification else None
+    if final_type and keyword_type and keyword_type != final_type:
+        changes.append(f"event type {final_type} kept from your answer, but the notice's wording points to {keyword_type}: "
+                       "the classification is flagged for review")
+    rejected = [f["field"] for f in fields if f["outcome"] == "rejected"]
+    if rejected:
+        changes.append(f"not found in the document, dropped: {', '.join(rejected)}")
+    proposed_decision = proposal.get("proposed_decision")
+    if proposed_decision and proposed_decision != record.routing.decision:
+        changes.append(f"decision {proposed_decision} → {record.routing.decision}: "
+                       + "; ".join(r.message for r in record.routing.reasons[:4]))
+    return {
+        "document": record.document.file_name, "record_id": record.record_id,
+        "proposed": {"event_type": proposed_type, "decision": proposed_decision},
+        "event_type": final_type, "decision": record.routing.decision, "confidence": record.routing.document_confidence,
+        "reasons": [{"code": r.code, "message": r.message} for r in record.routing.reasons],
+        "confirmed": sum(1 for f in fields if f["outcome"] == "confirmed"), "rejected": len(rejected),
+        "fields": fields, "changes": changes,
+    }
 
 
 def kit(policy_profile: str = "case") -> dict[str, Any]:

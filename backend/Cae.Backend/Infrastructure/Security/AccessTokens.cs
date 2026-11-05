@@ -129,7 +129,7 @@ public sealed class AccessTokenHandler(IOptionsMonitor<AuthenticationSchemeOptio
         var header = Request.Headers.Authorization.ToString();
         if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
         var token = header[7..].Trim();
-        if (!AccessTokenFormat.IsWellFormed(token)) return Fail("The token is not a Mantis access token (cae_pat_…)");
+        if (!AccessTokenFormat.IsWellFormed(token)) return Fail("The token is not a Mantis access token (cae_pat_...)");
 
         var db = Context.RequestServices.GetRequiredService<CaeDbContext>();
         var hash = AccessTokenFormat.Hash(token);
@@ -184,6 +184,10 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
 {
     private readonly AuthorizationMiddlewareResultHandler _default = new();
 
+    /// <summary>Header values must be printable ASCII: anything else would fail the whole response (HTTP 500).</summary>
+    private static string HeaderText(string s) =>
+        new(s.Select(c => c is >= ' ' and <= '~' && c != '"' && c != '\\' ? c : c == '…' ? '.' : '?').ToArray());
+
     public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult result)
     {
         if (result.Challenged)
@@ -192,7 +196,7 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             context.Response.Headers.WWWAuthenticate = error is null
                 ? "Bearer realm=\"mantis\""
-                : $"Bearer realm=\"mantis\", error=\"invalid_token\", error_description=\"{error}\"";
+                : $"Bearer realm=\"mantis\", error=\"invalid_token\", error_description=\"{HeaderText(error)}\"";
             await context.Response.WriteAsJsonAsync(new
             {
                 error = error is null ? "unauthorized" : "invalid_token",

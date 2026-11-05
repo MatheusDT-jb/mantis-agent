@@ -118,13 +118,15 @@ class AppClient:
         raise AppError(f"No run of yours matches '{ref}' (archived runs don't count). See `mantis -runs`.")
 
     # ------------------------------------------------------------------ pipeline
-    def upload_documents(self, run_id: str, files: list[Path]) -> list[dict]:
-        """Uploads into the run in batches; returns one result per file ({id, fileName, duplicate} or {fileName, error})."""
+    def upload_documents(self, run_id: str, files: list[Path], max_files: int = 10) -> list[dict]:
+        """Uploads into the run in batches of at most `max_files` (the app's limit per upload); returns one result
+        per file ({id, fileName, duplicate} or {fileName, error})."""
         results: list[dict] = []
         batch: list[Path] = []
         size = 0
         for f in files + [None]:  # type: ignore[list-item]
-            if f is not None and (not batch or size + f.stat().st_size <= UPLOAD_BATCH_BYTES):
+            if f is not None and (not batch or (len(batch) < max_files
+                                                and size + f.stat().st_size <= UPLOAD_BATCH_BYTES)):
                 batch.append(f)
                 size += f.stat().st_size
                 continue

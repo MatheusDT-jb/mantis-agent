@@ -106,6 +106,37 @@ def test_collect_documents_errors(tmp_path):
         commands.collect_documents([str(tmp_path / "x.exe")])
 
 
+def test_app_limit_skips_large_files_and_stops_when_none_fit(tmp_path):
+    small, big = tmp_path / "small.pdf", tmp_path / "big.pdf"
+    small.write_bytes(b"%PDF" + b"0" * 100)
+    big.write_bytes(b"%PDF" + b"0" * 2000)
+    limits = {"maxDocumentBytes": 1000}
+    assert commands.within_app_limit([small, big], limits) == [small]
+    assert commands.within_app_limit([big], {}) == [big]  # an app without limits: the local check stands
+    with pytest.raises(commands.CliError) as e:
+        commands.within_app_limit([big], limits)
+    assert e.value.code == 2
+
+
+def test_upload_documents_respects_the_files_per_upload_limit(tmp_path):
+    files = []
+    for i in range(23):
+        f = tmp_path / f"n{i:02}.pdf"
+        f.write_bytes(b"%PDF")
+        files.append(f)
+    batches: list[int] = []
+
+    def fake(req: httpx.Request) -> httpx.Response:
+        names = [n for n in req.content.split(b'filename="')[1:]]
+        batches.append(len(names))
+        return httpx.Response(200, json=[{"id": f"d{len(batches)}-{i}", "fileName": "x"} for i in range(len(names))])
+
+    client = AppClient(AppLocation("http://app", "test"), transport=httpx.MockTransport(fake))
+    results = client.upload_documents("run-1", files, max_files=10)
+    assert batches == [10, 10, 3]
+    assert len(results) == 23
+
+
 def test_relative_paths_resolve_against_the_current_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("notices").mkdir()

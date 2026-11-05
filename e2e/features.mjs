@@ -5,17 +5,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { RESULTS, Suite, sleep, waitFor, click, signIn } from './lib.mjs'
+import { RESULTS, Suite, sleep, waitFor, click, signIn, E2E_ACCOUNT } from './lib.mjs'
+
+// E2E_EMAIL: a fresh account for a re-run on the same environment
+const ACCOUNT = process.env.E2E_EMAIL ? { ...E2E_ACCOUNT, email: process.env.E2E_EMAIL } : E2E_ACCOUNT
 
 const BASE = process.env.BASE_URL
 if (!BASE) throw new Error('Set BASE_URL to the frontend URL')
 fs.rmSync(path.join(RESULTS, '3-features.json'), { force: true })
-const suite = new Suite('3-features', 'New features (welcome tour, English/Portuguese, review status, job rows)')
+const suite = new Suite('3-features', 'Welcome tour, English/Portuguese, review status, job rows', { area: 'Application' })
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 // a fresh profile in a Brazilian browser: the app must open in Portuguese and show the welcome tour
 const context = await browser.newContext({ viewport: { width: 1600, height: 940 }, locale: 'pt-BR' })
-await signIn(context, BASE)
+await signIn(context, BASE, ACCOUNT)
 const page = await context.newPage()
 page.setDefaultTimeout(20_000)
 

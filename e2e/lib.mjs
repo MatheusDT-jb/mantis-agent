@@ -8,8 +8,22 @@ export const REPO = path.resolve(ROOT, '..')
 export const RESULTS = path.join(ROOT, 'results')
 export const SHOTS = path.join(RESULTS, 'shots')
 
+/** The three parts of the report (planning: web application, the mantis command line, the MCP server). */
+export const AREAS = ['Application', 'CLI', 'MCP']
+
+/** Tokens, codes and passwords never reach the results or the report. */
+export function redact(text) {
+  return String(text ?? '')
+    .replace(/cae_pat_[A-Za-z0-9_-]+/g, 'cae_pat_••••')
+    .replace(/github_pat_[A-Za-z0-9_]+/g, 'github_pat_••••')
+    .replace(/\bgh[opsu]_[A-Za-z0-9]{20,}/g, 'gh?_••••')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g, '$1••••')
+    .replace(/("(?:access_token|refresh_token|id_token|device_code|password|token|content_base64|data_b64)"\s*:\s*")[^"]{8,}"/g, '$1••••"')
+}
+
 export class Suite {
-  constructor(id, title) {
+  /** `area`: Application | CLI | MCP (the report's top-level sections). */
+  constructor(id, title, { area = 'Application' } = {}) {
     this.id = id
     this.file = path.join(RESULTS, `${id}.json`)
     fs.mkdirSync(SHOTS, { recursive: true })
@@ -17,6 +31,7 @@ export class Suite {
       ? JSON.parse(fs.readFileSync(this.file, 'utf8'))
       : { id, title, startedAt: new Date().toISOString(), sections: [] }
     this.data.title = title
+    this.data.area = area
     this.section = null
     // Next screenshot index = highest one already used (sections can be replaced, so counting steps could collide)
     this.n = Math.max(0, ...this.data.sections.flatMap((s) => s.steps.map((x) => Number((x.screenshot ?? '').match(/-(\d+)\.jpg$/)?.[1] ?? 0))))
@@ -30,8 +45,9 @@ export class Suite {
   }
 
   /**
-   * Run one step. `fn` receives a context with `check(cond, msg)` (hard), `warn(cond, msg)` (soft) and `note(msg)`.
-   * A screenshot of `page` is taken after the step (or `shot: false` / `shot: locator`).
+   * Run one step. `fn` receives a context with `check(cond, msg)` (hard), `warn(cond, msg)` (soft), `note(msg)` and
+   * `capture(kind, title, content)` (kind: terminal | json | text; a transcript shown in the report, secrets redacted).
+   * A screenshot of `page` is taken after the step (`page` null or `shot: false`: none; `shot: locator`: that element).
    */
   async step(page, name, fn, { shot = true, fullPage = false } = {}) {
     const step = { name, status: 'pass', notes: [], startedAt: new Date().toISOString() }
@@ -40,13 +56,17 @@ export class Suite {
     const ctx = {
       check: (cond, msg) => { if (!cond) throw new Error(msg) },
       warn: (cond, msg) => { if (!cond) { step.status = step.status === 'fail' ? 'fail' : 'warn'; step.notes.push(`⚠ ${msg}`) } },
-      note: (msg) => step.notes.push(String(msg)),
+      note: (msg) => step.notes.push(redact(msg)),
+      capture: (kind, title, content) => {
+        const text = redact(typeof content === 'string' ? content : JSON.stringify(content, null, 2))
+        ;(step.captures ??= []).push({ kind, title, content: text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (${text.length - 20_000} more characters)` : text })
+      },
     }
     try {
       await fn(ctx)
     } catch (e) {
       step.status = 'fail'
-      step.error = (e && e.message ? e.message : String(e)).split('\n').slice(0, 6).join('\n')
+      step.error = redact((e && e.message ? e.message : String(e)).split('\n').slice(0, 6).join('\n'))
     }
     step.durationMs = Date.now() - t0
     if (shot && page) {
@@ -107,6 +127,9 @@ export const press = (locator) => locator.dispatchEvent('click')
 
 /** The Mantis account the suites use: created on first use. */
 export const E2E_ACCOUNT = { name: 'E2E Tester', email: 'e2e@mantis.test', password: 'mantis end to end test account' }
+
+/** Visible Edge by default (the suites were written to be watched); HEADLESS=1 runs it in the background. */
+export const HEADLESS = process.env.HEADLESS === '1'
 
 /**
  * Every screen needs a Mantis account (planning/12): signs in through the API in `context`, so the browser pages of

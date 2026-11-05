@@ -335,7 +335,7 @@ public static class RunEndpoints
             return d is null ? Results.NotFound() : Results.File(await blobs.OpenReadAsync(d.BlobKey, ct), d.ContentType, d.FileName);
         });
 
-        g.MapPost("/runs/{id:guid}/events", async (Guid id, JsonObject body, CaeDbContext db, RunService runs, CancellationToken ct) =>
+        g.MapPost("/executions/{id:guid}/events", async (Guid id, JsonObject body, CaeDbContext db, RunService runs, CancellationToken ct) =>
         {
             var gate = RunService.LockFor(id);
             await gate.WaitAsync(ct);
@@ -349,7 +349,7 @@ public static class RunEndpoints
             finally { gate.Release(); }
         });
 
-        g.MapPost("/runs/{id:guid}/records", async (Guid id, JsonObject payload, CaeDbContext db, RunService runs, CancellationToken ct) =>
+        g.MapPost("/executions/{id:guid}/records", async (Guid id, JsonObject payload, CaeDbContext db, RunService runs, CancellationToken ct) =>
         {
             var gate = RunService.LockFor(id);
             await gate.WaitAsync(ct);
@@ -363,7 +363,7 @@ public static class RunEndpoints
             finally { gate.Release(); }
         });
 
-        g.MapPost("/runs/{id:guid}/artifacts", async (Guid id, HttpRequest request, RunService runs, CancellationToken ct) =>
+        g.MapPost("/executions/{id:guid}/artifacts", async (Guid id, HttpRequest request, RunService runs, CancellationToken ct) =>
         {
             var form = await request.ReadFormAsync(ct);
             foreach (var f in form.Files)
@@ -376,7 +376,7 @@ public static class RunEndpoints
         }).DisableAntiforgery();
 
         // Documents paused on a step delegated to the MCP client (planning/11 §3).
-        g.MapPost("/runs/{id:guid}/delegations", async (Guid id, JsonObject body, CaeDbContext db, DelegationService delegations, CancellationToken ct) =>
+        g.MapPost("/executions/{id:guid}/delegations", async (Guid id, JsonObject body, CaeDbContext db, DelegationService delegations, CancellationToken ct) =>
         {
             var gate = RunService.LockFor(id);
             await gate.WaitAsync(ct);

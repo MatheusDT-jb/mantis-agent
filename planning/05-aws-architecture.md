@@ -17,7 +17,7 @@
 | Backend API + SignalR | `dotnet run` / container | **ECS Fargate** behind an **internal ALB** (WebSockets, SSE) exposed through a **CloudFront VPC origin**. **ElastiCache (Valkey)** as SignalR backplane when tasks > 1 |
 | AI worker | uvicorn / container | **ECS Fargate**, autoscaling on SQS queue depth. Image in **ECR** with RapidOCR models (and Laya weights for the Hybrid stack) baked in |
 | Job dispatch | HTTP `POST /v1/runs` | **SQS** `runs-jobs` (+ DLQ) |
-| Progress + usage events | HTTP callback `/internal/runs/{id}/events` | **SQS** `runs-events` (+ DLQ) consumed by the backend → SignalR |
+| Progress + usage events | HTTP callback `/internal/executions/{id}/events` | **SQS** `runs-events` (+ DLQ) consumed by the backend → SignalR |
 | Synchronous worker calls | HTTP: chat (SSE), review assistant, preview text, revalidate, model list | **ECS Service Connect** (backend → worker), same endpoints |
 | Cancel | HTTP `POST /v1/runs/{id}/cancel` → in-memory flag | Cancel flag on the run in **Aurora**, checked by the worker before every stage (same `RunCancelled` guard) |
 | Database | SQLite / PostgreSQL | **Aurora PostgreSQL Serverless v2** (same EF Core Npgsql migrations, run by a one-off **migrator** ECS task) |

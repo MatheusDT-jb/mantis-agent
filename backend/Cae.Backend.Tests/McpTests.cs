@@ -34,6 +34,7 @@ public sealed class FakeWorker : HttpMessageHandler
                 ["result"] = new JsonArray(new JsonObject { ["page"] = 1, ["line"] = 4, ["text"] = "Valor bruto R$ 0,10" }),
             },
             "/v1/kit" => new JsonObject { ["version"] = "local-kit.v1", ["steps"] = new JsonArray("classify", "extract") },
+            "/v1/records/verify" => Verify(body!),
             "/v1/preview" => new JsonObject
             {
                 ["parts"] = new JsonArray(new JsonObject
@@ -71,6 +72,36 @@ public sealed class FakeWorker : HttpMessageHandler
             ["events"] = events,
             ["record"] = Record(recordId, skipped ? "HUMAN_REVIEW" : ResumeDecision),
         };
+    }
+
+    /// <summary>The worker's local-execution verification: every document with a result becomes a HUMAN_REVIEW record.</summary>
+    private static JsonObject Verify(JsonNode body)
+    {
+        var execution = body["run_id"]!.GetValue<string>();
+        var records = new JsonArray();
+        var events = new JsonArray(new JsonObject { ["type"] = "run", ["status"] = "running", ["event_id"] = $"{execution}-v0" });
+        var verification = new JsonArray();
+        var files = new JsonArray();
+        foreach (var d in body["documents"]!.AsArray())
+        {
+            var name = d!["file_name"]!.GetValue<string>();
+            if (body["results"]![name] is null) continue;
+            var stem = Path.GetFileNameWithoutExtension(name);
+            var rec = Record(stem + "#1", "HUMAN_REVIEW");
+            rec["document"]!["file_name"] = name;
+            records.Add(rec);
+            events.Add(new JsonObject { ["type"] = "document", ["document"] = name, ["decision"] = "HUMAN_REVIEW", ["event_id"] = $"{execution}-{stem}" });
+            events.Add(new JsonObject
+            {
+                ["type"] = "usage", ["provider"] = "mcp-client", ["purpose"] = "local", ["document"] = name, ["input_tokens"] = 10,
+                ["event_id"] = $"{execution}-{stem}-u",
+            });
+            verification.Add(new JsonObject { ["document"] = name, ["decision"] = "HUMAN_REVIEW", ["changes"] = new JsonArray("dropped: gross") });
+            files.Add(new JsonObject { ["name"] = stem + ".json", ["content"] = rec.ToJsonString() });
+        }
+        events.Add(new JsonObject { ["type"] = "run", ["status"] = "completed", ["event_id"] = $"{execution}-v9" });
+        files.Add(new JsonObject { ["name"] = "run_manifest.json", ["content"] = "{}" });
+        return new JsonObject { ["records"] = records, ["events"] = events, ["files"] = files, ["verification"] = verification };
     }
 
     public static JsonObject Record(string recordId, string decision) => new()
@@ -127,11 +158,18 @@ public class McpTests
         },
     };
 
-    internal static string GoldenCsv()
+    internal static string GoldenCsv() => File.ReadAllText(Path.Combine(RepoRoot(), "golden_records", "golden records.csv"));
+
+    /// <summary>The repository root: from the build output, or from this source file when the build output is elsewhere (--artifacts-path).</summary>
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "golden_records"))) dir = dir.Parent;
-        return File.ReadAllText(Path.Combine(dir!.FullName, "golden_records", "golden records.csv"));
+        DirectoryInfo? Find(string start)
+        {
+            var dir = new DirectoryInfo(start);
+            while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "golden_records"))) dir = dir.Parent;
+            return dir;
+        }
+        return (Find(AppContext.BaseDirectory) ?? Find(Path.GetDirectoryName(source)!))!.FullName;
     }
 
     private static ApiHost Host(FakeWorker worker) => new(services: s =>
@@ -267,7 +305,7 @@ public class McpTests
         }
 
         // The worker pauses the document on the investigation.
-        await Post(host, $"/internal/runs/{runId}/events", new JsonObject
+        await Post(host, $"/internal/executions/{runId}/events", new JsonObject
         {
             ["events"] = new JsonArray(new JsonObject
             {
@@ -275,7 +313,7 @@ public class McpTests
                 ["message"] = "investigate delegated to the MCP client", ["at"] = DateTime.UtcNow.ToString("O"),
             }),
         });
-        await Post(host, $"/internal/runs/{runId}/delegations", Delegations());
+        await Post(host, $"/internal/executions/{runId}/delegations", Delegations());
 
         var status = await Call(c, "get-run-status", new JsonObject { ["run_id"] = runId });
         Assert.Equal("awaiting_client", status["status"]!.GetValue<string>());
@@ -369,7 +407,7 @@ public class McpTests
         using var c = host.Client(token);
 
         var runId = await StartRun(c);
-        await Post(host, $"/internal/runs/{runId}/delegations", Delegations());
+        await Post(host, $"/internal/executions/{runId}/delegations", Delegations());
         var taskId = (await Call(c, "get-run-status", new JsonObject { ["run_id"] = runId }))["documents"]![0]!["task_id"]!.GetValue<string>();
         var skipped = await Call(c, "skip-task", new JsonObject { ["run_id"] = runId, ["task_id"] = taskId, ["reason"] = "can't read the scan" });
         Assert.Equal("skipped", skipped["task_outcome"]!["task_status"]!.GetValue<string>());
@@ -377,7 +415,7 @@ public class McpTests
         Assert.Contains("skipped the task: can't read the scan", worker.Calls.Last(x => x.Path.EndsWith("/resume")).Body!["skipped_reason"]!.GetValue<string>());
 
         var run2 = await StartRun(c);
-        await Post(host, $"/internal/runs/{run2}/delegations", Delegations());
+        await Post(host, $"/internal/executions/{run2}/delegations", Delegations());
         var cancelled = await Call(c, "cancel-run", new JsonObject { ["run_id"] = run2 });
         Assert.Equal("cancelled", cancelled["status"]!.GetValue<string>());
         var after = await Call(c, "get-run-status", new JsonObject { ["run_id"] = run2 });
