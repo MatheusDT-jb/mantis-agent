@@ -1,78 +1,78 @@
 flowchart LR
-    IN(["Notice<br/>(any format)"]):::start --> S1
+    IN(["Aviso<br/>(qualquer formato)"]):::start --> S1
 
-    subgraph S1["① INTAKE & PARSE — core/parsing/registry.py"]
+    subgraph S1["① ENTRADA E LEITURA — core/parsing/registry.py"]
         direction TB
-        a1["<b>SHA-256</b> on upload<br/>duplicates detected"] --> a2["Limits: ≤ 50 MB ·<br/>ZIP ≤ 200 entries / 200 MB<br/><b>magic-byte</b> format sniffing"]
-        a2 --> a3{"Source?"}
-        a3 -- "native PDF" --> a4["<b>pypdfium2</b><br/>text + per-character boxes"]
-        a3 -- "scan / image" --> a5["<b>RapidOCR</b><br/>weak lines re-OCR'd ·<br/>confidence per line"]
-        a3 -- "Office · e-mail ·<br/>HTML · ZIP" --> a6["format parsers<br/>ZIP / attachments expanded"]
-        a4 --> a7["<b>ParsedDocument</b><br/>pages · lines · boxes · OCR quality"]
+        a1["<b>SHA-256</b> no upload<br/>duplicatas detectadas"] --> a2["Limites: ≤ 50 MB ·<br/>ZIP ≤ 200 arquivos / 200 MB<br/>formato por <b>magic bytes</b>"]
+        a2 --> a3{"Origem?"}
+        a3 -- "PDF nativo" --> a4["<b>pypdfium2</b><br/>texto + caixa por caractere"]
+        a3 -- "scan / imagem" --> a5["<b>RapidOCR</b><br/>linhas fracas relidas ·<br/>confiança por linha"]
+        a3 -- "Office · e-mail ·<br/>HTML · ZIP" --> a6["leitores por formato<br/>ZIP / anexos expandidos"]
+        a4 --> a7["<b>ParsedDocument</b><br/>páginas · linhas · caixas · qualidade do OCR"]
         a5 --> a7
         a6 --> a7
     end
 
-    subgraph S2["② CLASSIFY — core/classify.py"]
+    subgraph S2["② CLASSIFICAÇÃO — core/classify.py"]
         direction TB
-        b1{"Pipeline<br/>mode?"}
-        b1 -- "Hybrid" --> b2["<b>Laya</b> decision model<br/>temperature-calibrated p(type)"]
-        b1 -- "Copilot only" --> b3["<b>Copilot</b> classifies<br/>model chosen per step"]
-        b2 --> b4["<b>Second opinion in code</b><br/>keyword + legal markers, title × body<br/>JCP markers beat a 'Dividendos' title"]
+        b1{"Modo do<br/>pipeline?"}
+        b1 -- "Híbrido" --> b2["Modelo de decisão <b>Laya</b><br/>p(tipo) calibrada por temperatura"]
+        b1 -- "Só Copilot" --> b3["<b>Copilot</b> classifica<br/>modelo escolhido por etapa"]
+        b2 --> b4["<b>Segunda opinião no código</b><br/>palavras-chave + marcadores legais, título × corpo<br/>marcadores de JCP vencem um título 'Dividendos'"]
         b3 --> b4
-        b4 --> b5["Disagreement or title ≠ body<br/>→ lower confidence · CL-002"]
+        b4 --> b5["Divergência ou título ≠ corpo<br/>→ confiança menor · CL-002"]
     end
 
-    subgraph S3["③ EXTRACT & GROUND — core/extract.py · grounding.py"]
+    subgraph S3["③ EXTRAÇÃO E EVIDÊNCIA — core/extract.py · grounding.py"]
         direction TB
-        c1["Hybrid: <b>Llama via Ollama</b><br/>verbatim values, JSON schema<br/>+ token <b>logprobs</b> per value"]
-        c2["Copilot only: <b>Copilot</b><br/>self-confidence capped at 0.90"]
-        c1 --> c3["Focused 2nd pass<br/>re-asks uncertain or<br/>unparseable fields"]
+        c1["Híbrido: <b>Llama via Ollama</b><br/>valores literais, JSON schema<br/>+ <b>logprobs</b> por valor"]
+        c2["Só Copilot: <b>Copilot</b><br/>autoconfiança limitada a 0,90"]
+        c1 --> c3["2ª passada focada<br/>pergunta de novo campos incertos<br/>ou que não puderam ser lidos"]
         c2 --> c3
-        c3 --> c4["<b>Normalize in code</b><br/>dates · Decimal · rates · ratios"]
-        c4 --> c5{"Value found<br/>in the source?"}
-        c5 -- "yes" --> c6["<b>Evidence</b><br/>page · quote · char span ·<br/>bbox · OCR confidence"]
-        c5 -- "no" --> c7["not EXTRACTED<br/>confidence capped at 0.30"]
+        c3 --> c4["<b>Normalização no código</b><br/>datas · Decimal · alíquotas · proporções"]
+        c4 --> c5{"Valor encontrado<br/>no documento?"}
+        c5 -- "sim" --> c6["<b>Evidência</b><br/>página · trecho · posição ·<br/>caixa · confiança do OCR"]
+        c5 -- "não" --> c7["não é EXTRACTED<br/>confiança limitada a 0,30"]
     end
 
-    subgraph S4["④ VALIDATE — core/rules/engine.py · confidence.py"]
+    subgraph S4["④ VALIDAÇÃO — core/rules/engine.py · confidence.py"]
         direction TB
-        d1["<b>~30 deterministic rules</b><br/>GR golden · ID identifiers ·<br/>DT dates on the B3 calendar ·<br/>AM amounts · RT ratios · CL class"]
-        d1 --> d2["<b>Golden records</b><br/>issuer · ISIN · ticker · CNPJ<br/>exact / fuzzy match"]
-        d2 --> d3["<b>Confidence fusion</b><br/>min(rule cap, c_llm × c_evidence × c_ocr)<br/>+ cross-field bonus"]
-        d3 --> d4{"Triggers?<br/>low confidence · rule issue ·<br/>conflict · OCR · golden mismatch"}
+        d1["<b>~30 regras determinísticas</b><br/>GR golden · ID identificadores ·<br/>DT datas no calendário da B3 ·<br/>AM valores · RT proporções · CL classe"]
+        d1 --> d2["<b>Golden records</b><br/>emissor · ISIN · ticker · CNPJ<br/>match exato / aproximado"]
+        d2 --> d3["<b>Fusão de confiança</b><br/>min(teto da regra, c_llm × c_evidência × c_ocr)<br/>+ bônus entre campos"]
+        d3 --> d4{"Gatilhos?<br/>confiança baixa · problema em regra ·<br/>conflito · OCR · divergência no golden"}
     end
 
-    subgraph S5["⑤ INVESTIGATE — agents/copilot_investigator.py"]
+    subgraph S5["⑤ INVESTIGAÇÃO — agents/copilot_investigator.py"]
         direction TB
-        e1["<b>Copilot SDK</b> session<br/>only our tools · shell / file tools off<br/>scanned pages attached as images"]
-        e1 --> e2["Calls: search_document · page_text ·<br/>golden lookup · check dates / amounts ·<br/>B3 calendar · validate ISIN / CNPJ"]
-        e2 --> e3["<b>Quotes re-verified by code</b><br/>can raise confidence,<br/>never clear a blocking rule"]
+        e1["Sessão do <b>Copilot SDK</b><br/>só as nossas ferramentas · shell / arquivos desligados<br/>páginas escaneadas anexadas como imagem"]
+        e1 --> e2["Chama: search_document · page_text ·<br/>consulta ao golden · checa datas / valores ·<br/>calendário B3 · valida ISIN / CNPJ"]
+        e2 --> e3["<b>Trechos reconferidos pelo código</b><br/>pode subir a confiança,<br/>nunca libera uma regra bloqueante"]
     end
 
-    subgraph S6["⑥ DECIDE — core/routing.py · config/policy.yaml"]
+    subgraph S6["⑥ DECISÃO — core/routing.py · config/policy.yaml"]
         direction TB
-        f1["<b>Review reasons</b><br/>blocking / major rule ·<br/>required field &lt; 0.90 · pending value ·<br/>classification &lt; 0.90 · not a notice"]
-        f1 --> f2["<b>Decision</b><br/>any reason → HUMAN_REVIEW (worst priority)<br/>investigated, no reason → WITH NOTES<br/>otherwise → AUTO_APPROVED"]
+        f1["<b>Motivos de revisão</b><br/>regra bloqueante / grave ·<br/>campo obrigatório &lt; 0,90 · valor pendente ·<br/>classificação &lt; 0,90 · não é um aviso"]
+        f1 --> f2["<b>Decisão</b><br/>algum motivo → HUMAN_REVIEW (pior prioridade)<br/>investigado, sem motivo → WITH NOTES<br/>senão → AUTO_APPROVED"]
     end
 
-    subgraph S7["⑦ OUTPUT — core/report.py · backend"]
+    subgraph S7["⑦ SAÍDA — core/report.py · backend"]
         direction TB
-        g1["<b>JSON per document</b><br/>fields · evidence · confidence breakdown ·<br/>rules · investigation trace · routing"]
-        g1 --> g2["exceptions_report .md / .csv<br/>run_manifest with SHA-256"]
-        g2 --> g3[("Database + files<br/>runs · records · review queue")]:::store
+        g1["<b>JSON por documento</b><br/>campos · evidências · composição da confiança ·<br/>regras · trilha da investigação · roteamento"]
+        g1 --> g2["exceptions_report .md / .csv<br/>run_manifest com SHA-256"]
+        g2 --> g3[("Banco + arquivos<br/>execuções · registros · fila de revisão")]:::store
     end
 
     S1 --> S2 --> S3 --> S4
-    S4 -- "triggers" --> S5
-    S4 -- "no triggers" --> S6
+    S4 -- "gatilhos" --> S5
+    S4 -- "sem gatilhos" --> S6
     S5 --> S6
     S6 --> S7
-    S7 -- "decision" --> o1(["AUTO_APPROVED"]):::ok
+    S7 -- "decisão" --> o1(["AUTO_APPROVED"]):::ok
     S7 --> o2(["APPROVED_WITH_NOTES"]):::notes
-    S7 --> o3(["HUMAN_REVIEW<br/>→ review queue"]):::review
+    S7 --> o3(["HUMAN_REVIEW<br/>→ fila de revisão"]):::review
 
-    S1 -. "document failure" .-> X["<b>FAILURE PATH</b><br/>unsupported · unreadable · too large<br/>→ REJECTED with the reason<br/>model unavailable · pipeline error<br/>→ HUMAN_REVIEW"]:::fail
+    S1 -. "falha do documento" .-> X["<b>CAMINHO DE FALHA</b><br/>sem suporte · ilegível · grande demais<br/>→ REJECTED com o motivo<br/>modelo indisponível · erro no pipeline<br/>→ HUMAN_REVIEW"]:::fail
     S2 -.-> X
     S3 -.-> X
 

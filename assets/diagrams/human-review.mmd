@@ -1,42 +1,42 @@
 flowchart LR
-    HR(["HUMAN_REVIEW<br/>priority + reasons"]):::review --> Q
+    HR(["HUMAN_REVIEW<br/>prioridade + motivos"]):::review --> Q
 
-    subgraph Q["① REVIEW QUEUE — ReviewModal.tsx"]
+    subgraph Q["① FILA DE REVISÃO — ReviewModal.tsx"]
         direction TB
-        q1["<b>Resolve</b> tab<br/>each problem in plain language<br/>DT-004 → 'payment is before the record date'"]
-        q1 --> q2["Operator types the fix<br/>'the correct payment date is 17/07/2026'"]
-        q2 --> q3["<b>Review assistant</b> (Copilot)<br/>returns a proposal only:<br/>known fields, parseable values"]
-        q3 --> q4["<b>Details</b> tab<br/>field by field with evidence:<br/>correct · approve · reject"]
+        q1["Aba <b>Resolver</b><br/>cada problema em linguagem simples<br/>DT-004 → 'o pagamento é anterior à data ex'"]
+        q1 --> q2["O operador escreve a correção<br/>'a data de pagamento correta é 17/07/2026'"]
+        q2 --> q3["<b>Assistente de revisão</b> (Copilot)<br/>só devolve uma proposta:<br/>campos conhecidos, valores válidos"]
+        q3 --> q4["Aba <b>Detalhes</b><br/>campo a campo, com a evidência:<br/>corrigir · aprovar · rejeitar"]
     end
 
-    subgraph R["② RESOLVE — POST /api/reviews/{id}/resolve"]
+    subgraph R["② RESOLUÇÃO — POST /api/reviews/{id}/resolve"]
         direction TB
-        r0["Justification required<br/>(every action)"] --> r1{"Action?"}
-        r1 -- "correct" --> r2["Correction rows<br/>old → new value + justification"]
-        r1 -- "approve / reject" --> r3["Task resolved by the operator"]
+        r0["Justificativa obrigatória<br/>(em toda ação)"] --> r1{"Ação?"}
+        r1 -- "corrigir" --> r2["Registros de correção<br/>valor antigo → novo + justificativa"]
+        r1 -- "aprovar / rejeitar" --> r3["Tarefa resolvida pelo operador"]
     end
 
-    subgraph V["③ REVALIDATE — core/revalidate.py"]
+    subgraph V["③ REVALIDAÇÃO — core/revalidate.py"]
         direction TB
-        v1["Parse the new value as its type<br/>(invalid → refused with the reason)"]
-        v1 --> v2["<b>Rules + routing run again</b><br/>a blocking rule still blocks"]
-        v2 --> v3{"Still<br/>HUMAN_REVIEW?"}
-        v3 -- "yes" --> v4["Task stays open<br/>with the new reasons"]
-        v3 -- "no" --> v5["Task resolved: corrected<br/>record, JSON and reports regenerated"]
+        v1["Lê o novo valor conforme o tipo<br/>(inválido → recusado com o motivo)"]
+        v1 --> v2["<b>Regras + roteamento rodam de novo</b><br/>regra bloqueante continua bloqueando"]
+        v2 --> v3{"Ainda<br/>HUMAN_REVIEW?"}
+        v3 -- "sim" --> v4["Tarefa continua aberta<br/>com os novos motivos"]
+        v3 -- "não" --> v5["Tarefa resolvida: corrigida<br/>registro, JSON e relatórios regerados"]
     end
 
-    subgraph T["④ TRAIL"]
+    subgraph T["④ TRILHA"]
         direction TB
-        t1[("Audit events<br/>who · when · what changed")]:::store
-        t1 --> t2["SignalR recordUpdated<br/>dashboard updates live"]
+        t1[("Eventos de auditoria<br/>quem · quando · o que mudou")]:::store
+        t1 --> t2["SignalR recordUpdated<br/>o painel atualiza ao vivo"]
     end
 
-    Q -- "apply / submit" --> R
-    R -- "correct" --> V
-    R -- "approve / reject" --> T
+    Q -- "aplicar / enviar" --> R
+    R -- "corrigir" --> V
+    R -- "aprovar / rejeitar" --> T
     V --> T
-    T --> a1(["Human review · approved"]):::ok
-    T --> a2(["Human review · rejected"]):::fail
+    T --> a1(["Revisão humana · aprovado"]):::ok
+    T --> a2(["Revisão humana · rejeitado"]):::fail
 
     classDef review fill:#fff4d6,stroke:#bf8700,color:#7d4e00
     classDef store fill:#fff3b0,stroke:#c9a400,color:#3d3200
