@@ -5,13 +5,33 @@ import { useUi } from '../store'
 import { formatBytes } from '../hooks'
 import { fileIcon } from './common'
 import DocumentPreview from './DocumentPreview'
-import { t } from '../i18n'
+import { addStrings, t } from '../i18n'
+
+addStrings('en', {
+  'gate.signIn': 'Sign in (column on the right) to see and upload documents.',
+  'gate.signInGolden': 'Sign in to see the golden records.',
+  'docs.maxSize': 'Up to {size} per document',
+  'docs.tooLarge': '{name}: {size} is over the {limit} limit (not uploaded)',
+  'docs.tooMany': 'At most {n} documents per upload: upload the rest separately',
+})
+addStrings('pt', {
+  'gate.signIn': 'Entre (coluna à direita) para ver e enviar documentos.',
+  'gate.signInGolden': 'Entre para ver os golden records.',
+  'docs.maxSize': 'Até {size} por documento',
+  'docs.tooLarge': '{name}: {size} passa do limite de {limit} (não enviado)',
+  'docs.tooMany': 'No máximo {n} documentos por envio: envie o restante separadamente',
+})
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.docx,.doc,.rtf,.odt,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.pptx,.ppt,.odp,.txt,.md,.markdown,.html,.htm,.xml,.json,.eml,.msg,.zip'
 
 export default function DocumentsPanel() {
   const qc = useQueryClient()
-  const docs = useQuery({ queryKey: ['documents'], queryFn: api.documents })
+  const meQ = useQuery<{ authenticated: boolean }>({ queryKey: ['me'], queryFn: api.me })
+  const signedIn = !!meQ.data?.authenticated
+  const docs = useQuery({ queryKey: ['documents'], queryFn: api.documents, enabled: signedIn })
+  const status = useQuery({ queryKey: ['status'], queryFn: api.status })
+  const maxBytes = status.data?.limits?.maxDocumentBytes
+  const maxFiles = status.data?.limits?.maxDocumentsPerUpload ?? 10
   const { selectedDocs, toggleDoc, setSelectedDocs, goldenSetId, setCurrentRunId, setRightTab, policyProfile, useCopilot,
     pipelineMode, models, setSettingsOpen, previewDocId, setPreviewDocId } = useUi()
   const me = qc.getQueryData<{ authenticated: boolean; copilot?: { ok: boolean } | null }>(['me'])
@@ -23,7 +43,7 @@ export default function DocumentsPanel() {
   const upload = useMutation({
     mutationFn: (files: File[]) => api.upload(files),
     onSuccess: (res) => {
-      setErrors(res.filter((r) => r.error).map((r) => `${r.fileName}: ${r.error}`))
+      setErrors((prev) => [...prev, ...res.filter((r) => r.error).map((r) => `${r.fileName}: ${r.error}`)])
       const ids = res.filter((r) => r.id).map((r) => r.id!)
       setSelectedDocs([...selectedDocs, ...ids])
       qc.invalidateQueries({ queryKey: ['documents'] })
@@ -51,13 +71,29 @@ export default function DocumentsPanel() {
     onError: (e: Error) => setErrors([e.message]),
   })
 
+  // Oversized files are refused here, before any upload (the server checks again).
   const onFiles = (list: FileList | null) => {
-    if (list && list.length) upload.mutate(Array.from(list))
+    if (!list || !list.length) return
+    const files = Array.from(list)
+    const tooBig = maxBytes ? files.filter((f) => f.size > maxBytes) : []
+    const ok = files.filter((f) => !tooBig.includes(f))
+    const errs = tooBig.map((f) => t('docs.tooLarge', { name: f.name, size: formatBytes(f.size), limit: formatBytes(maxBytes!) }))
+    if (ok.length > maxFiles) errs.push(t('docs.tooMany', { n: maxFiles }))
+    setErrors(errs)
+    if (ok.length) upload.mutate(ok.slice(0, maxFiles))
   }
   const all = docs.data ?? []
   const canCopilot = !!me?.authenticated && !!me?.copilot?.ok
   const previewing = previewDocId ? all.find((d) => d.id === previewDocId) : undefined
   if (previewing) return <DocumentPreview doc={previewing} onClose={closePreview} />
+  if (meQ.data && !signedIn) {
+    return (
+      <div className="panel" data-tour="documents">
+        <div className="panel-header"><span className="title"><i className="codicon codicon-files" /> {t('docs.title')}</span></div>
+        <div className="panel-body"><div className="empty" data-testid="sign-in-gate"><i className="codicon codicon-lock" />{t('gate.signIn')}</div></div>
+      </div>
+    )
+  }
 
   return (
     <div className="panel" data-tour="documents">
@@ -80,6 +116,7 @@ export default function DocumentsPanel() {
           <i className={`codicon codicon-${upload.isPending ? 'loading spin' : 'cloud-upload'}`} />
           <div><strong>{t('docs.dropHere')}</strong> {t('docs.orBrowse')}</div>
           <div className="small">{t('docs.formats')}</div>
+          {maxBytes && <div className="small muted" data-testid="max-size">{t('docs.maxSize', { size: formatBytes(maxBytes) })}</div>}
           <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
         </div>
         {errors.map((e) => <div key={e} className="error-text" style={{ padding: '0 12px' }}>{e}</div>)}

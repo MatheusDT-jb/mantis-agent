@@ -15,7 +15,7 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 | 7 | [Laya as the classifier](./07-laya-pipeline.md) | Laya becomes the classifier (Llama keeps extraction); probe results that ruled out Laya for field extraction |
 | 8 | [Pipeline modes and model selection](./08-pipeline-modes.md) | Hybrid (Laya + Ollama + Copilot) vs Copilot-only mode, a model chooser per LLM step, diagrams and evaluation |
 | 9 | [Code guide](./09-code-guide.md) | The codebase at a macro level, per service (frontend, backend, AI worker): folder-structure diagrams with design decisions, every file and key symbol as a clickable link, flowcharts of the main workflows, and "where do I change…?" |
-| 10 | [Security hardening](./10-security.md) | **Plan**: encryption at rest (documents, golden records, output JSONs), per-user access tokens and the MCP server hosting, document size limit; current findings, phases and decisions |
+| 10 | [Security hardening](./10-security.md) | **Implemented** (S0–S3): encryption at rest (documents, golden records, output JSONs), per-user access tokens and the MCP server hosting, document size limit; current findings, phases and decisions |
 | 11 | [MCP interface](./11-mcp-interface.md) | **Planned.** Run the whole workflow from any MCP client (`execute-workflow`), storing everything like a normal run; AI steps are handed to the client's own provider as delegated tasks (results + instructions + schema), images, local outputs, telemetry tool; uses the access tokens from 10 (security plan); phases M0–M6 |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):

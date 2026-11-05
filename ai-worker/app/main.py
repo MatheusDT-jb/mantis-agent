@@ -17,6 +17,7 @@ import base64
 import json
 import logging
 import os
+import secrets
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
@@ -40,7 +41,12 @@ log = logging.getLogger("cae.worker")
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("RapidOCR").setLevel(logging.WARNING)
 
-INTERNAL_KEY = os.environ.get("CAE_INTERNAL_KEY", "dev-internal-key")
+INTERNAL_KEY = os.environ.get("CAE_INTERNAL_KEY") or ""
+if not INTERNAL_KEY:
+    # No shared key (F7): accept nothing rather than a well-known default. The AppHost always sets CAE_INTERNAL_KEY.
+    INTERNAL_KEY = secrets.token_hex(32)
+    log.warning("CAE_INTERNAL_KEY is not set: the worker generated a random key, so the backend can't call it")
+MAX_DOCUMENT_BYTES = int(os.environ.get("CAE_MAX_DOCUMENT_BYTES", str(20 * 1024 * 1024)))
 RUN_LOCK = asyncio.Semaphore(int(os.environ.get("CAE_MAX_CONCURRENT_RUNS", "1")))
 CANCELLED: set[str] = set()
 ACTIVE: dict[str, str] = {}
@@ -66,7 +72,7 @@ app = FastAPI(title="Mantis AI Worker", version="1.0.0", lifespan=lifespan)
 
 
 def _auth(key: str | None) -> None:
-    if key != INTERNAL_KEY:
+    if key is None or not secrets.compare_digest(key, INTERNAL_KEY):
         raise HTTPException(status_code=401, detail="invalid internal key")
 
 
@@ -247,6 +253,8 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
             finally:
                 ACTIVE.pop(req.run_id, None)
                 CANCELLED.discard(req.run_id)
+                # Downloaded documents and output JSONs are plaintext copies: never leave them in the temp folder (F6).
+                shutil.rmtree(work, ignore_errors=True)
 
 
 class ReportsRequest(BaseModel):
@@ -267,6 +275,8 @@ async def preview(req: PreviewRequest, x_internal_key: str | None = Header(None)
     _auth(x_internal_key)
     from core.parsing.registry import UnsupportedDocument, expand, parse_file
 
+    if len(req.content_b64) // 4 * 3 > MAX_DOCUMENT_BYTES + 3:  # checked before decoding
+        raise HTTPException(413, f"Document is larger than the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB limit")
     try:
         raw = base64.b64decode(req.content_b64, validate=True)
     except ValueError as e:
@@ -306,8 +316,11 @@ async def reports(req: ReportsRequest, x_internal_key: str | None = Header(None)
 
     recs = [CorporateActionRecord.model_validate(r) for r in req.records]
     out = Path(tempfile.mkdtemp(prefix="cae_rep_"))
-    md, csv_path = write_exceptions(recs, out, req.run_id, req.golden_summary)
-    return {"md": md.read_text(encoding="utf-8"), "csv": csv_path.read_text(encoding="utf-8")}
+    try:
+        md, csv_path = write_exceptions(recs, out, req.run_id, req.golden_summary)
+        return {"md": md.read_text(encoding="utf-8"), "csv": csv_path.read_text(encoding="utf-8")}
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
 
 
 @app.post("/v1/records/revalidate")

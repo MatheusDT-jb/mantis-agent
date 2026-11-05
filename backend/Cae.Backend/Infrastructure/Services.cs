@@ -55,7 +55,7 @@ public static class Seeder
         if (opts.SeedGoldenRecords) await SeedGoldenAsync(db, opts, env, log, ct);
         else log.LogInformation("Golden records seed disabled (no-data environment)");
         if (opts.SeedSampleDocuments)
-            await SeedDocumentsAsync(db, scope.ServiceProvider.GetRequiredService<IBlobStore>(), opts, env, log, ct);
+            await SeedDocumentsAsync(db, scope.ServiceProvider.GetRequiredService<DocumentService>(), opts, env, log, ct);
     }
 
     private static async Task SeedGoldenAsync(CaeDbContext db, CaeOptions opts, IWebHostEnvironment env, ILogger log, CancellationToken ct)
@@ -75,31 +75,26 @@ public static class Seeder
     }
 
     /// <summary>Uploads the sample notices once. Deleted documents count too, so removing them in the UI is permanent.</summary>
-    private static async Task SeedDocumentsAsync(CaeDbContext db, IBlobStore blobs, CaeOptions opts, IWebHostEnvironment env,
+    private static async Task SeedDocumentsAsync(CaeDbContext db, DocumentService docs, CaeOptions opts, IWebHostEnvironment env,
         ILogger log, CancellationToken ct)
     {
         if (await db.Documents.AnyAsync(ct)) return;
         var dir = Path.GetFullPath(Path.Combine(env.ContentRootPath, opts.SampleDocumentsPath));
         if (!Directory.Exists(dir)) { log.LogWarning("Sample documents folder not found at {Path}", dir); return; }
-        var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
         var count = 0;
         foreach (var path in Directory.EnumerateFiles(dir).Order())
         {
             var name = Path.GetFileName(path);
-            var ext = Path.GetExtension(name);
-            if (!Endpoints.DocumentEndpoints.AllowedExtensions.Contains(ext)) continue;
-            var bytes = await File.ReadAllBytesAsync(path, ct);
-            if (bytes.Length == 0 || bytes.Length > opts.MaxUploadBytes) continue;
-            var sha = Hashing.Sha256Hex(bytes);
-            var doc = new Document
+            if (!Endpoints.DocumentEndpoints.AllowedExtensions.Contains(Path.GetExtension(name))) continue;
+            var size = new FileInfo(path).Length;
+            if (size == 0) continue;
+            if (size > opts.MaxDocumentBytes)
             {
-                FileName = name, Sha256 = sha, SizeBytes = bytes.Length, UploadedBy = "seed",
-                ContentType = types.TryGetContentType(name, out var ctype) ? ctype : "application/octet-stream",
-            };
-            doc.BlobKey = $"documents/{doc.Id:N}/{sha}{ext.ToLowerInvariant()}";
-            await blobs.PutAsync(doc.BlobKey, new MemoryStream(bytes), doc.ContentType, ct);
-            db.Documents.Add(doc);
-            count++;
+                log.LogWarning("Sample document {Name} skipped: {Size} bytes is over the {Limit}-byte document limit", name, size, opts.MaxDocumentBytes);
+                continue;
+            }
+            await using var fs = File.OpenRead(path);
+            if (!(await docs.StoreAsync(fs, name, null, "seed", ct)).Duplicate) count++;
         }
         await db.SaveChangesAsync(ct);
         log.LogInformation("Seeded {Count} sample documents from {Path}", count, dir);

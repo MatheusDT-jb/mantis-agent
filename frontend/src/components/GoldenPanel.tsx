@@ -2,14 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
-import { t } from '../i18n'
+import { addStrings, t } from '../i18n'
+import { formatBytes } from '../hooks'
+
+addStrings('en', { 'golden.tooLarge': '{name}: {size} is over the {limit} limit for a golden-records CSV' })
+addStrings('pt', { 'golden.tooLarge': '{name}: {size} passa do limite de {limit} para um CSV de golden records' })
 
 export default function GoldenPanel() {
   const qc = useQueryClient()
   const { goldenSetId, setGoldenSetId } = useUi()
-  const sets = useQuery({ queryKey: ['golden-sets'], queryFn: api.goldenSets })
+  const meQ = useQuery<{ authenticated: boolean }>({ queryKey: ['me'], queryFn: api.me })
+  const signedIn = !!meQ.data?.authenticated
+  const status = useQuery({ queryKey: ['status'], queryFn: api.status })
+  const maxGolden = status.data?.limits?.maxGoldenBytes
+  const [sizeError, setSizeError] = useState('')
+  const sets = useQuery({ queryKey: ['golden-sets'], queryFn: api.goldenSets, enabled: signedIn })
   const active = sets.data?.find((s) => s.id === goldenSetId) ?? sets.data?.find((s) => s.isActive)
-  const records = useQuery({ queryKey: ['golden', active?.id], queryFn: () => api.goldenRecords(active!.id), enabled: !!active })
+  const records = useQuery({ queryKey: ['golden', active?.id], queryFn: () => api.goldenRecords(active!.id), enabled: !!active && signedIn })
   const [filter, setFilter] = useState('')
   const [validation, setValidation] = useState<{ file: File; valid: boolean; errors: string[]; rows: number } | null>(null)
   const [name, setName] = useState('')
@@ -41,15 +50,31 @@ export default function GoldenPanel() {
     return (records.data ?? []).filter((r) => !f || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(f)))
   }, [records.data, filter])
 
+  const pick = (f: File) => {
+    if (maxGolden && f.size > maxGolden) { setSizeError(t('golden.tooLarge', { name: f.name, size: formatBytes(f.size), limit: formatBytes(maxGolden) })); return }
+    setSizeError('')
+    validate.mutate(f)
+  }
+
+  if (meQ.data && !signedIn) {
+    return (
+      <div className="panel" data-tour="golden">
+        <div className="panel-header"><span className="title"><i className="codicon codicon-database" /> {t('golden.title')}</span></div>
+        <div className="panel-body"><div className="empty"><i className="codicon codicon-lock" />{t('gate.signInGolden')}</div></div>
+      </div>
+    )
+  }
+
   return (
     <div className="panel" data-tour="golden">
       <div className="panel-header">
         <span className="title"><i className="codicon codicon-database" /> {t('golden.title')}</span>
         <button className="icon-btn" title={t('golden.uploadCsvTitle')} onClick={() => input.current?.click()}><i className="codicon codicon-cloud-upload" /></button>
-        <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) validate.mutate(f); e.target.value = '' }} />
+        <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = '' }} />
       </div>
       <div className="panel-body">
         <div className="col" style={{ padding: 10 }}>
+          {sizeError && <div className="error-text">{sizeError}</div>}
           {sets.data && sets.data.length === 0 && !validation && (
             <div className="empty cta">
               <i className="codicon codicon-database" />

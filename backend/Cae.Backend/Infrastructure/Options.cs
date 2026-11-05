@@ -10,7 +10,8 @@ public class CaeOptions
     public string ModelsProfile { get; set; } = "Local";
     public string DbProvider { get; set; } = "Sqlite";
     public string DataDirectory { get; set; } = "../../data";
-    public string InternalKey { get; set; } = "dev-internal-key";
+    /// <summary>Shared secret for backend ↔ worker calls. Set by the AppHost; empty outside Development stops the startup (F7).</summary>
+    public string InternalKey { get; set; } = "";
     /// <summary>Base URL the worker uses to call back into this backend (internal network).</summary>
     public string? InternalBaseUrl { get; set; }
     public string GoldenSeedPath { get; set; } = "../../golden_records/golden records.csv";
@@ -19,8 +20,18 @@ public class CaeOptions
     /// <summary>Seed the sample notices from <see cref="SampleDocumentsPath"/> once, on a database that never had documents.</summary>
     public bool SeedSampleDocuments { get; set; }
     public string SampleDocumentsPath { get; set; } = "../../documents";
-    public long MaxUploadBytes { get; set; } = 50 * 1024 * 1024;
+    /// <summary>Largest accepted document (planning/10 §3, D1). Same value is passed to the worker (CAE_MAX_DOCUMENT_BYTES).</summary>
+    public long MaxDocumentBytes { get; set; } = 20 * 1024 * 1024;
+    /// <summary>Files per upload request; with <see cref="MaxDocumentBytes"/> it sets the request size limit.</summary>
+    public int MaxDocumentsPerUpload { get; set; } = 10;
+    public long MaxGoldenBytes { get; set; } = 5 * 1024 * 1024;
+    public int MaxGoldenRows { get; set; } = 50_000;
     public string DefaultPolicyProfile { get; set; } = "case";
+    /// <summary>Mark the session cookie Secure (on behind TLS, e.g. AWS). Plain-HTTP local environments keep it off.</summary>
+    public bool SecureCookies { get; set; }
+    public Security.EncryptionOptions Encryption { get; set; } = new();
+
+    public long MaxUploadRequestBytes => MaxDocumentBytes * MaxDocumentsPerUpload + 1024 * 1024;
 }
 
 public class BlobOptions

@@ -111,14 +111,15 @@ public static class Extensions
         // Health endpoints are exposed in every environment: services only listen on the internal network (Aspire/containers),
         // and the Production-style mode relies on them for container health checks.
         {
-            // All health checks must pass for app to be considered ready to accept traffic after starting
-            app.MapHealthChecks(HealthEndpointPath);
+            // All health checks must pass for app to be considered ready to accept traffic after starting.
+            // Anonymous: probes carry no credentials, and the backend requires authentication everywhere else.
+            app.MapHealthChecks(HealthEndpointPath).AllowAnonymous();
 
             // Only health checks tagged with the "live" tag must pass for app to be considered alive
             app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
             {
                 Predicate = r => r.Tags.Contains("live")
-            });
+            }).AllowAnonymous();
         }
 
         return app;

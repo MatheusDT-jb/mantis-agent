@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { api, ApiError } from './api'
@@ -13,6 +13,7 @@ import SettingsModal from './components/SettingsModal'
 import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
 import Tour from './components/Tour'
+import AccessTokensModal from './components/AccessTokensModal'
 import { StatusIcon } from './components/common'
 import { MantisMark } from './components/MantisMark'
 import { t } from './i18n'
@@ -34,7 +35,16 @@ export default function App() {
 
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: 15000 })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId })
+  const signedIn = !!me.data?.authenticated
+  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId && signedIn })
+  const [tokensOpen, setTokensOpen] = useState(false)
+
+  // Every API call needs a signed-in user: when one comes back 401, refresh who is signed in (the panels follow).
+  useEffect(() => {
+    const onUnauthorized = () => qc.invalidateQueries({ queryKey: ['me'] })
+    window.addEventListener('mantis:unauthorized', onUnauthorized)
+    return () => window.removeEventListener('mantis:unauthorized', onUnauthorized)
+  }, [qc])
   const setCurrentRunId = useUi((s) => s.setCurrentRunId)
 
   // A run remembered by the browser may not exist anymore (e.g. the "no data" environment is wiped at every start).
@@ -81,7 +91,7 @@ export default function App() {
         <button className="icon-btn" title={t('header.tour')} aria-label={t('header.tour')} onClick={() => setTourOpen(true)} data-tour="tour">
           <i className="codicon codicon-question" />
         </button>
-        <button className="icon-btn" title={t('header.telemetry')} onClick={() => setTelemetryOpen(true)} data-tour="telemetry">
+        <button className="icon-btn" title={t('header.telemetry')} onClick={() => setTelemetryOpen(true)} data-tour="telemetry" disabled={!signedIn}>
           <i className="codicon codicon-graph" />
         </button>
         <button className="icon-btn" title={t('header.theme')} onClick={toggleTheme}>
@@ -90,6 +100,11 @@ export default function App() {
         <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title={t('header.api')}>
           <i className="codicon codicon-plug" />
         </a>
+        {signedIn && (
+          <button className="icon-btn" title={t('tokens.title')} aria-label={t('tokens.title')} data-action="access-tokens" onClick={() => setTokensOpen(true)}>
+            <i className="codicon codicon-key" />
+          </button>
+        )}
         {me.data?.authenticated ? (
           <div className="user">
             {me.data.avatarUrl && <img src={me.data.avatarUrl} alt="" />}
@@ -135,7 +150,8 @@ export default function App() {
       <SettingsModal />
       <RecordModal />
       <TelemetryModal />
-      <Tour />
+      {signedIn && <Tour />}
+      {tokensOpen && <AccessTokensModal onClose={() => setTokensOpen(false)} />}
     </div>
   )
 }

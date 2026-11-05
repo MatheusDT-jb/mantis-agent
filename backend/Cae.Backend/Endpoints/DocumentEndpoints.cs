@@ -1,9 +1,12 @@
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace Cae.Backend.Endpoints;
 
@@ -26,49 +29,58 @@ public static class DocumentEndpoints
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/documents").WithTags("Documents");
+        var opts = app.ServiceProvider.GetRequiredService<IOptions<CaeOptions>>().Value;
 
         g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Documents.Where(d => !d.Deleted).OrderByDescending(d => d.CreatedAt)
-                .Select(d => new { d.Id, d.FileName, d.Sha256, d.ContentType, d.SizeBytes, d.CreatedAt, d.UploadedBy })
-                .ToListAsync(ct)));
+            Results.Ok((await db.Documents.Where(d => !d.Deleted).OrderByDescending(d => d.CreatedAt).ToListAsync(ct))
+                .Select(d => new { d.Id, d.FileName, d.Sha256, d.ContentType, d.SizeBytes, d.CreatedAt, d.UploadedBy })))
+            .RequireScope(Scopes.DocumentsRead);
 
-        g.MapPost("/", async (HttpRequest request, CaeDbContext db, IBlobStore blobs, CurrentUser cu, Audit audit,
-            IOptions<CaeOptions> opts, CancellationToken ct) =>
+        // Streams each file part straight to the (encrypting) blob store: nothing is buffered whole, and an oversized
+        // request is rejected from its Content-Length before any byte is read (planning/10 §3).
+        g.MapPost("/", async (HttpRequest request, DocumentService docs, CaeDbContext db, CurrentUser cu, IOptions<CaeOptions> o,
+            CancellationToken ct) =>
         {
-            if (!request.HasFormContentType) return Results.BadRequest(new { error = "multipart/form-data expected" });
-            var form = await request.ReadFormAsync(ct);
+            var limits = o.Value;
+            if (request.ContentLength is long total && total > limits.MaxUploadRequestBytes)
+                return TooLarge(limits.MaxDocumentBytes, total, $"The upload is {FileTooLargeException.SizeText(total)}; the limit is "
+                    + $"{FileTooLargeException.SizeText(limits.MaxDocumentBytes)} per document and {limits.MaxDocumentsPerUpload} documents per upload");
+            if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var media) || !media.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "multipart/form-data expected" });
+            var reader = new MultipartReader(HeaderUtilities.RemoveQuotes(media.Boundary).Value!, request.Body);
             var results = new List<object>();
-            foreach (var file in form.Files)
+            var files = 0;
+            var tooLarge = 0;
+            MultipartSection? section;
+            while ((section = await reader.ReadNextSectionAsync(ct)) is not null)
             {
-                var name = Path.GetFileName(file.FileName);
-                var ext = Path.GetExtension(name);
-                if (!AllowedExtensions.Contains(ext)) { results.Add(new { fileName = name, error = $"Extension {ext} not supported" }); continue; }
-                if (file.Length == 0) { results.Add(new { fileName = name, error = "Empty file" }); continue; }
-                if (file.Length > opts.Value.MaxUploadBytes) { results.Add(new { fileName = name, error = "File too large" }); continue; }
-                using var ms = new MemoryStream();
-                await file.CopyToAsync(ms, ct);
-                var bytes = ms.ToArray();
-                var sha = Hashing.Sha256Hex(bytes);
-                var existing = await db.Documents.FirstOrDefaultAsync(d => d.Sha256 == sha && !d.Deleted, ct);
-                if (existing is not null)
+                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var cd) || !cd.IsFileDisposition()) continue;
+                var name = Path.GetFileName(HeaderUtilities.RemoveQuotes(cd.FileNameStar.HasValue ? cd.FileNameStar : cd.FileName).Value ?? "");
+                if (++files > limits.MaxDocumentsPerUpload)
                 {
-                    results.Add(new { existing.Id, existing.FileName, existing.Sha256, existing.SizeBytes, duplicate = true });
+                    results.Add(new { fileName = name, code = "TOO_MANY_FILES", error = $"At most {limits.MaxDocumentsPerUpload} documents per upload" });
                     continue;
                 }
-                var doc = new Document
+                try
                 {
-                    FileName = name, Sha256 = sha, SizeBytes = bytes.Length, UploadedBy = cu.Login,
-                    ContentType = string.IsNullOrEmpty(file.ContentType) ? "application/octet-stream" : file.ContentType,
-                };
-                doc.BlobKey = $"documents/{doc.Id:N}/{sha}{ext.ToLowerInvariant()}";
-                await blobs.PutAsync(doc.BlobKey, new MemoryStream(bytes), doc.ContentType, ct);
-                db.Documents.Add(doc);
-                audit.Add(cu.Login, "document.upload", "Document", doc.Id.ToString(), new { name, sha, bytes.Length });
-                results.Add(new { doc.Id, doc.FileName, doc.Sha256, doc.SizeBytes, duplicate = false });
+                    var r = await docs.StoreAsync(section.Body, name, section.ContentType, cu.Login, ct);
+                    results.Add(new { r.Document.Id, r.Document.FileName, r.Document.Sha256, r.Document.SizeBytes, duplicate = r.Duplicate });
+                }
+                catch (FileTooLargeException e)
+                {
+                    tooLarge++;
+                    results.Add(new { fileName = name, code = "FILE_TOO_LARGE", error = $"Larger than the {FileTooLargeException.SizeText(e.LimitBytes)} limit", limitBytes = e.LimitBytes });
+                }
+                catch (DocumentRejectedException e)
+                {
+                    results.Add(new { fileName = name, code = e.Code, error = e.Message });
+                }
             }
             await db.SaveChangesAsync(ct);
+            if (files == 1 && tooLarge == 1)
+                return TooLarge(limits.MaxDocumentBytes, null, $"Larger than the {FileTooLargeException.SizeText(limits.MaxDocumentBytes)} limit");
             return Results.Ok(results);
-        }).DisableAntiforgery();
+        }).DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(opts.MaxUploadRequestBytes)).RequireScope(Scopes.DocumentsWrite);
 
         g.MapGet("/{id:guid}/content", async (Guid id, bool? inline, HttpContext http, CaeDbContext db, IBlobStore blobs, CancellationToken ct) =>
         {
@@ -84,7 +96,7 @@ public static class DocumentEndpoints
                 return Results.File(await blobs.OpenReadAsync(d.BlobKey, ct), inlineType, enableRangeProcessing: true);
             }
             return Results.File(await blobs.OpenReadAsync(d.BlobKey, ct), d.ContentType, d.FileName, enableRangeProcessing: true);
-        });
+        }).RequireScope(Scopes.DocumentsRead);
 
         // Text the agent reads (OCR included), for the preview of formats the browser can't display (docx, xlsx, eml, tiff…).
         g.MapGet("/{id:guid}/text", async (Guid id, CaeDbContext db, IBlobStore blobs, WorkerClient worker, IMemoryCache cache,
@@ -107,7 +119,7 @@ public static class DocumentEndpoints
             {
                 return Results.Json(new { error = "The AI worker is not reachable; extracted text is unavailable" }, statusCode: 503);
             }
-        });
+        }).RequireScope(Scopes.DocumentsRead);
 
         g.MapDelete("/{id:guid}", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
@@ -117,8 +129,11 @@ public static class DocumentEndpoints
             audit.Add(cu.Login, "document.delete", "Document", id.ToString());
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
-        });
+        }).RequireScope(Scopes.DocumentsWrite);
     }
+
+    public static IResult TooLarge(long limitBytes, long? sizeBytes, string message) =>
+        Results.Json(new { error = "FILE_TOO_LARGE", message, limitBytes, sizeBytes }, statusCode: StatusCodes.Status413PayloadTooLarge);
 }
 
 public static class GoldenEndpoints
@@ -130,45 +145,33 @@ public static class GoldenEndpoints
         g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
             Results.Ok(await db.GoldenSets.OrderByDescending(s => s.CreatedAt)
                 .Select(s => new { s.Id, s.Name, s.Version, s.Sha256, s.IsDefault, s.IsActive, s.UploadedBy, s.CreatedAt, rows = s.Records.Count })
-                .ToListAsync(ct)));
+                .ToListAsync(ct))).RequireScope(Scopes.GoldenRead);
 
+        // Golden columns are encrypted: sorted in memory (a set has at most a few thousand rows).
         g.MapGet("/{id:guid}/records", async (Guid id, CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.GoldenRecords.Where(r => r.GoldenSetId == id).OrderBy(r => r.Emissor)
-                .Select(r => new { r.Emissor, r.Cnpj, r.Isin, r.Ticker, r.Classe, r.SegmentoListagem, r.Status }).ToListAsync(ct)));
+            Results.Ok((await db.GoldenRecords.Where(r => r.GoldenSetId == id).ToListAsync(ct)).OrderBy(r => r.Emissor, StringComparer.CurrentCulture)
+                .Select(r => new { r.Emissor, r.Cnpj, r.Isin, r.Ticker, r.Classe, r.SegmentoListagem, r.Status })))
+            .RequireScope(Scopes.GoldenRead);
 
-        g.MapPost("/validate", async (HttpRequest request, CancellationToken ct) =>
+        g.MapPost("/validate", async (HttpRequest request, IOptions<CaeOptions> o, CancellationToken ct) =>
         {
-            var form = await request.ReadFormAsync(ct);
-            var file = form.Files.FirstOrDefault();
-            if (file is null) return Results.BadRequest(new { error = "file required" });
-            using var ms = new MemoryStream();
-            await file.CopyToAsync(ms, ct);
-            var parsed = GoldenCsv.Parse(ms.ToArray());
+            var (bytes, error) = await ReadCsvAsync(request, o.Value, ct);
+            if (error is not null) return error;
+            var parsed = Parse(bytes!, o.Value);
             return Results.Ok(new { valid = parsed.Errors.Count == 0, errors = parsed.Errors, rows = parsed.Records.Count });
-        }).DisableAntiforgery();
+        }).DisableAntiforgery().RequireScope(Scopes.GoldenRead);
 
-        g.MapPost("/", async (HttpRequest request, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
+        g.MapPost("/", async (HttpRequest request, CaeDbContext db, CurrentUser cu, Audit audit, IOptions<CaeOptions> o, CancellationToken ct) =>
         {
-            var form = await request.ReadFormAsync(ct);
-            var file = form.Files.FirstOrDefault();
-            if (file is null) return Results.BadRequest(new { error = "file required" });
-            using var ms = new MemoryStream();
-            await file.CopyToAsync(ms, ct);
-            var parsed = GoldenCsv.Parse(ms.ToArray());
+            var (bytes, error) = await ReadCsvAsync(request, o.Value, ct);
+            if (error is not null) return error;
+            var parsed = Parse(bytes!, o.Value);
             if (parsed.Errors.Count > 0) return Results.UnprocessableEntity(new { valid = false, errors = parsed.Errors });
-            var name = form["name"].FirstOrDefault() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(file.FileName);
-            var version = await db.GoldenSets.CountAsync(s => s.Name == name, ct) + 1;
-            await db.GoldenSets.Where(s => s.IsActive).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false), ct);
-            var set = new GoldenSet
-            {
-                Name = name, Version = version, Sha256 = parsed.Sha256, CsvContent = parsed.Csv, IsActive = true,
-                UploadedBy = cu.Login, Records = parsed.Records,
-            };
-            db.GoldenSets.Add(set);
-            audit.Add(cu.Login, "golden.upload", "GoldenSet", set.Id.ToString(), new { name, version, rows = parsed.Records.Count });
-            await db.SaveChangesAsync(ct);
+            var form = await request.ReadFormAsync(ct);
+            var name = form["name"].FirstOrDefault() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(form.Files[0].FileName);
+            var set = await GoldenService.AddAsync(db, audit, parsed, name, cu.Login, activate: true, ct);
             return Results.Ok(new { set.Id, set.Name, set.Version, rows = parsed.Records.Count, valid = true });
-        }).DisableAntiforgery();
+        }).DisableAntiforgery().RequireScope(Scopes.GoldenWrite);
 
         g.MapPost("/{id:guid}/activate", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
@@ -177,6 +180,56 @@ public static class GoldenEndpoints
             audit.Add(cu.Login, "golden.activate", "GoldenSet", id.ToString());
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { id, active = true });
-        });
+        }).RequireScope(Scopes.GoldenWrite);
+    }
+
+    private static async Task<(byte[]? Bytes, IResult? Error)> ReadCsvAsync(HttpRequest request, CaeOptions o, CancellationToken ct)
+    {
+        if (request.ContentLength is long len && len > o.MaxGoldenBytes + 64 * 1024)
+            return (null, DocumentEndpoints.TooLarge(o.MaxGoldenBytes, len, $"Golden records CSV larger than the {FileTooLargeException.SizeText(o.MaxGoldenBytes)} limit"));
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files.FirstOrDefault();
+        if (file is null) return (null, Results.BadRequest(new { error = "file required" }));
+        if (file.Length > o.MaxGoldenBytes)
+            return (null, DocumentEndpoints.TooLarge(o.MaxGoldenBytes, file.Length, $"Golden records CSV larger than the {FileTooLargeException.SizeText(o.MaxGoldenBytes)} limit"));
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        return (ms.ToArray(), null);
+    }
+
+    /// <summary>Parses and checks the row limit (planning/10 §3.9).</summary>
+    public static GoldenCsv.Result Parse(byte[] bytes, CaeOptions o)
+    {
+        var parsed = GoldenCsv.Parse(bytes);
+        if (parsed.Records.Count > o.MaxGoldenRows)
+            parsed.Errors.Insert(0, $"Too many rows: {parsed.Records.Count} (limit {o.MaxGoldenRows})");
+        return parsed;
+    }
+}
+
+/// <summary>Golden-record sets, shared by the REST API, the demo and MCP.</summary>
+public static class GoldenService
+{
+    /// <summary>Adds a new version of a set (or returns the existing one with the same content and name).</summary>
+    public static async Task<GoldenSet> AddAsync(CaeDbContext db, Audit audit, GoldenCsv.Result parsed, string name, string by,
+        bool activate, CancellationToken ct)
+    {
+        var same = await db.GoldenSets.FirstOrDefaultAsync(s => s.Name == name && s.Sha256 == parsed.Sha256, ct);
+        if (same is not null)
+        {
+            if (activate && !same.IsActive) await db.GoldenSets.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, x => x.Id == same.Id), ct);
+            return same;
+        }
+        var version = await db.GoldenSets.CountAsync(s => s.Name == name, ct) + 1;
+        if (activate) await db.GoldenSets.Where(s => s.IsActive).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false), ct);
+        var set = new GoldenSet
+        {
+            Name = name, Version = version, Sha256 = parsed.Sha256, CsvContent = parsed.Csv, IsActive = activate,
+            UploadedBy = by, Records = parsed.Records,
+        };
+        db.GoldenSets.Add(set);
+        audit.Add(by, "golden.upload", "GoldenSet", set.Id.ToString(), new { name, version, rows = parsed.Records.Count, activate });
+        await db.SaveChangesAsync(ct);
+        return set;
     }
 }
