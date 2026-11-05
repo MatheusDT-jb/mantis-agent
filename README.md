@@ -185,3 +185,4 @@ documents/ golden_records/ enunciado/   Inputs provided by the case
 - `ai-worker`: `uv run pytest` (rules, normalizers, Laya calibration maths, telemetry usage capture) and `uv run cae eval` (8-document labeled set).
 - Backend: `dotnet test backend/Cae.Backend.Tests` (telemetry: field-quality buckets, cost/timing maths, worker `usage` events → `AiUsages` rows → summary, on in-memory SQLite).
 - Backend/frontend: `dotnet build`, `npm run build` (type-check); end-to-end verified through the UI (upload → run → dashboard → review correction → revalidation → regenerated artifacts).
+- End-to-end (Playwright, Edge): [`e2e/`](./e2e/README.md) drives the whole app — application, environment switches and the new features (welcome tour with the demo run, English/Portuguese, resolved-review status, clickable job rows) — into one HTML report with a screenshot per step: [e2e/report/e2e-report.html](./e2e/report/e2e-report.html).

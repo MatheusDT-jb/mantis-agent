@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { ROOT, REPO, Suite, sleep, waitFor, click, press } from './lib.mjs'
+import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 if (!BASE) throw new Error('Set BASE_URL to the frontend URL')
@@ -19,6 +19,7 @@ const ctx = await chromium.launchPersistentContext(path.join(ROOT, '.profile'), 
   channel: 'msedge', headless: false, viewport: { width: 1600, height: 940 }, acceptDownloads: true,
 })
 const page = ctx.pages()[0] ?? (await ctx.newPage())
+await englishNoTour(ctx)
 page.setDefaultTimeout(20_000)
 
 const api = async (p) => {
@@ -309,8 +310,10 @@ await suite.step(page, 'Step details: Copilot investigation of the scanned notic
 })
 await click(page.locator('.step-details button[aria-label="Close"]'))
 await suite.step(page, 'Record viewer (fields, confidence breakdown, evidence)', async () => {
+  // a row click opens its Route details; every details panel has "Open result" (the Result column is a plain badge)
   const row = page.locator('table.matrix tbody tr', { hasText: '03_siderurgica' })
-  await click(row.locator('button[title="Open record"], button[title="Resolve this review"]').first())
+  await click(row.locator('td.doc'))
+  await click(page.locator('.step-details [data-tour="open-result"]'))
   await page.locator('.modal').waitFor()
   await sleep(1200)
 })

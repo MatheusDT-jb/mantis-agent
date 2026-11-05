@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { REPO, ROOT, RESULTS, Suite, sleep, waitFor, click, press } from './lib.mjs'
+import { REPO, ROOT, RESULTS, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 const phase = process.argv[2]
@@ -22,6 +22,7 @@ const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2))
 const suite = new Suite('2-env', 'Environment up/down (start scripts, persistence, Production-style)')
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const page = await browser.newPage({ viewport: { width: 1600, height: 940 } })
+await englishNoTour(page.context())
 page.setDefaultTimeout(20_000)
 const api = async (p) => {
   const r = await page.request.get(new URL(p, BASE).toString())

@@ -5,13 +5,14 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
-import { ROOT, REPO, Suite, sleep, waitFor, click, press } from './lib.mjs'
+import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 const MAIN_RUN = process.env.MAIN_RUN
 const suite = new Suite('1-app', 'Application test (Development · no data)')
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const context = await browser.newContext({ viewport: { width: 1600, height: 940 } })
+await englishNoTour(context)
 const page = await context.newPage()
 page.setDefaultTimeout(20_000)
 
