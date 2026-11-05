@@ -270,7 +270,7 @@ VS Code-like workspace, **blue** internal theme, resizable 3 columns, dark mode,
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
-│ CA Corporate Actions Agent · Asset Servicing     Run 1a2b ● running      📊 ◐ 🔌  👤 octocat │
+│ CA Mantis · Asset Servicing                      Run 1a2b ● running      📊 ◐ 🔌  👤 octocat │
 ├────────────────────────┬──────────────────────────┬───────────────────────────────────────────┤
 │ DOCUMENTS              │ GOLDEN RECORDS           │ COPILOT                  [Dashboard|Chat] │
 │ Drop notices here      │ default set (v1) ▾       │ signed out: Device Flow code / PAT        │

@@ -1,7 +1,7 @@
 [project]
 name = "cae-worker"
 version = "1.0.0"
-description = "Corporate Actions Agent — AI worker (parsing, Llama extraction, Laya decisions, validation, Copilot investigation, routing, reports)"
+description = "Mantis — AI worker (parsing, Llama extraction, Laya decisions, validation, Copilot investigation, routing, reports)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

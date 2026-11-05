@@ -19,7 +19,7 @@ from core.pipeline import RunConfig
 from core.policy import load_policy
 from core.runner import run_batch
 
-app = typer.Typer(add_completion=False, help="Corporate Actions Agent — AI worker CLI")
+app = typer.Typer(add_completion=False, help="Mantis — AI worker CLI")
 console = Console()
 ROOT = Path(__file__).resolve().parents[2]
 

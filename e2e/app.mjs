@@ -1,4 +1,4 @@
-// Full UI test of the Corporate Actions Agent (Development environment, "No data" profile).
+// Full UI test of Mantis (Development environment, "No data" profile).
 // Usage: BASE_URL=http://localhost:<frontend port> node app.mjs
 // Opens a visible Edge window, waits for the user to sign in to Copilot, then exercises every feature.
 import fs from 'node:fs'

@@ -2,7 +2,7 @@
   "name": "cae-e2e",
   "private": true,
   "type": "module",
-  "description": "End-to-end test of the whole Corporate Actions Agent (Playwright) with an HTML report",
+  "description": "End-to-end test of Mantis (Playwright) with an HTML report",
   "scripts": {
     "app": "node app.mjs",
     "env": "node env.mjs",

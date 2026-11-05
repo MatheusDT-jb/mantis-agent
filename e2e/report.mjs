@@ -55,7 +55,7 @@ for (const s of suites) {
 }
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Corporate Actions Agent — end-to-end test report</title>
+<title>Mantis — end-to-end test report</title>
 <style>
 :root{--bg:#f3f6fb;--panel:#fff;--border:#d5deea;--text:#1b2430;--muted:#5d6b7e;--primary:#1f6feb;--ok:#1a7f37;--okbg:#dcf5e3;--warn:#9a6700;--warnbg:#fff4d6;--bad:#cf222e;--badbg:#ffe3e5}
 *{box-sizing:border-box}body{margin:0;font:14px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
@@ -80,7 +80,7 @@ section h3{margin:0 0 4px;font-size:17px}.desc{margin:0 0 10px;color:var(--muted
 .notes{margin:6px 0;color:var(--muted);font-size:13px}.shot img{display:block;max-width:100%;border:1px solid var(--border);border-radius:6px;margin-top:8px;cursor:zoom-in}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#lightbox img{max-width:96vw;max-height:94vh}
 </style></head><body>
-<div class="top"><h1>Corporate Actions Agent — end-to-end test report</h1>
+<div class="top"><h1>Mantis — end-to-end test report</h1>
 <p>Playwright (Microsoft Edge) · ${esc(new Date(started).toLocaleString())} → ${esc(new Date(finished).toLocaleString())} · ${all.length} steps · ${all.filter((x) => x.screenshot).length} screenshots</p>
 <div class="kpis"><div class="kpi pass"><b>${count('pass')}</b>passed</div><div class="kpi warn"><b>${count('warn')}</b>warnings</div><div class="kpi resolved"><b>${resolvedCount}</b>failed, then resolved</div><div class="kpi fail"><b>${count('fail')}</b>open failures</div></div></div>
 <div class="layout"><nav><ul>${toc}</ul></nav><main>${body}</main></div>

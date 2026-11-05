@@ -7,7 +7,7 @@ $ports += 8088
 foreach ($port in ($ports | Sort-Object -Unique)) {
     try {
         $r = Invoke-WebRequest "http://localhost:$port/" -UseBasicParsing -TimeoutSec 3
-        if ($r.Content -match 'Corporate Actions Agent') { "http://localhost:$port"; exit 0 }
+        if ($r.Content -match '<title>(Mantis|Corporate Actions Agent)</title>') { "http://localhost:$port"; exit 0 }
     } catch { }
 }
 exit 1

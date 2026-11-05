@@ -1,6 +1,6 @@
 # Architecture
 
-A short guide to what each part of the **Corporate Actions Agent** does, locally and on AWS. Detailed planning lives in [planning/](./planning/README.md).
+A short guide to what each part of **Mantis** does, locally and on AWS. Detailed planning lives in [planning/](./planning/README.md).
 
 ## What the system does
 

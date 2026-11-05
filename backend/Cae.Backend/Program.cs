@@ -37,7 +37,12 @@ builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 builder.Services.AddSignalR();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
+{
+    doc.Info.Title = "Mantis API";
+    doc.Info.Description = "Mantis: auditable reading of corporate-action notices (documents, golden records, runs, reviews, chat, telemetry).";
+    return Task.CompletedTask;
+}));
 builder.Services.AddProblemDetails();
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 210 * 1024 * 1024);
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 210 * 1024 * 1024);
@@ -92,7 +97,7 @@ app.Use(async (ctx, next) =>
 });
 
 app.MapOpenApi();
-app.MapScalarApiReference("/scalar");
+app.MapScalarApiReference("/scalar", o => o.WithTitle("Mantis API"));
 app.MapDefaultEndpoints();
 app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, CancellationToken ct) =>
     Results.Ok(new { mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider, blob = app.Configuration["Blob:Provider"] ?? "FileSystem", worker = await worker.HealthAsync(ct) }));
