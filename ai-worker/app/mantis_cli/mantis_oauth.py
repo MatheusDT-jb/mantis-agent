@@ -12,8 +12,10 @@ from . import credentials, device_flow
 from .device_flow import AuthError, DeviceCode
 
 CLIENT_ID = "mantis-cli"
-SCOPES = ("openid offline_access documents:read documents:write golden:read golden:write runs:read runs:write "
-          "reviews:write telemetry:read")
+# Everything `mantis -r` and `-tel` do, plus `copilot`: a run with the account's Copilot settings uses the linked GitHub
+# account server-side, which tokens may only do with that scope (planning/10 D11).
+SCOPES = ("offline_access documents:read documents:write golden:read golden:write runs:read runs:write "
+          "reviews:write telemetry:read copilot")
 DEVICE_PATH = "/oauth/device"
 TOKEN_PATH = "/oauth/token"
 REVOKE_PATH = "/oauth/revoke"

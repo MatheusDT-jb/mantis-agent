@@ -104,3 +104,26 @@ export const englishNoTour = (context) => context.addInitScript(() => {
 /** Click without Playwright's stability wait (the status bar polls and re-renders the header continuously). */
 export const click = (locator) => locator.click({ force: true, timeout: 10_000 })
 export const press = (locator) => locator.dispatchEvent('click')
+
+/** The Mantis account the suites use: created on first use. */
+export const E2E_ACCOUNT = { name: 'E2E Tester', email: 'e2e@mantis.test', password: 'mantis end to end test account' }
+
+/**
+ * Every screen needs a Mantis account (planning/12): signs in through the API in `context`, so the browser pages of
+ * that context share the session cookie. The account is created the first time.
+ */
+export async function signIn(context, base, account = E2E_ACCOUNT) {
+  const headers = { 'X-CAE-Client': 'web' }
+  const url = (p) => new URL(p, base).toString()
+  let r = await context.request.post(url('/api/auth/login'), { headers, data: { email: account.email, password: account.password } })
+  if (r.status() === 401) r = await context.request.post(url('/api/auth/signup'), { headers, data: { ...account, lang: 'en' } })
+  if (!r.ok()) throw new Error(`e2e sign-in failed: ${r.status()} ${await r.text()}`)
+  return r.json()
+}
+
+/** Links GitHub (Copilot) to the signed-in account with a fine-grained token. */
+export const linkGitHub = (context, base, token) =>
+  context.request.post(new URL('/api/github/pat', base).toString(), { headers: { 'X-CAE-Client': 'web' }, data: { token } })
+
+export const unlinkGitHub = (context, base) =>
+  context.request.post(new URL('/api/github/unlink', base).toString(), { headers: { 'X-CAE-Client': 'web' } })
