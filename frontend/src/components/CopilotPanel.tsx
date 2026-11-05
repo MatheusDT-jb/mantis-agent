@@ -5,6 +5,7 @@ import { useUi } from '../store'
 import type { Me, RunDetail } from '../types'
 import Dashboard from './Dashboard'
 import Chat from './Chat'
+import { t } from '../i18n'
 
 export default function CopilotPanel({ me, run }: { me?: Me; run?: RunDetail }) {
   const { rightTab, setRightTab } = useUi()
@@ -19,13 +20,13 @@ export default function CopilotPanel({ me, run }: { me?: Me; run?: RunDetail }) 
           <>
             <div className="tabs" role="tablist">
               <button className={`tab ${rightTab === 'dashboard' ? 'active' : ''}`} onClick={() => setRightTab('dashboard')}>
-                <i className="codicon codicon-dashboard" /> Dashboard
+                <i className="codicon codicon-dashboard" /> {t('copilot.tabDashboard')}
               </button>
               <button className={`tab ${rightTab === 'chat' ? 'active' : ''}`} onClick={() => setRightTab('chat')}>
-                <i className="codicon codicon-comment-discussion" /> Chat
+                <i className="codicon codicon-comment-discussion" /> {t('copilot.tabChat')}
               </button>
             </div>
-            <button className="icon-btn" title={`Sign out (${me.login})`} onClick={() => logout.mutate()}><i className="codicon codicon-sign-out" /></button>
+            <button className="icon-btn" title={t('copilot.signOut', { login: me.login })} onClick={() => logout.mutate()}><i className="codicon codicon-sign-out" /></button>
           </>
         )}
       </div>
@@ -35,7 +36,7 @@ export default function CopilotPanel({ me, run }: { me?: Me; run?: RunDetail }) 
             <AuthCard />
             {run && (
               <div style={{ borderTop: '1px solid var(--border)' }}>
-                <div className="section-title"><i className="codicon codicon-info" /> You can still follow runs without Copilot</div>
+                <div className="section-title"><i className="codicon codicon-info" /> {t('copilot.followWithout')}</div>
                 <Dashboard run={run} />
               </div>
             )}
@@ -60,10 +61,10 @@ function CopilotStatusBar({ me }: { me: Me }) {
   return (
     <div className="card" style={{ margin: 10, borderColor: 'var(--warning)' }}>
       <div className="row"><i className="codicon codicon-warning" style={{ color: 'var(--warning)' }} />
-        <strong className="grow">Signed in as {me.login}, but Copilot is not available</strong>
-        <button className="btn small" onClick={() => recheck.mutate()} disabled={recheck.isPending}>Re-check</button>
+        <strong className="grow">{t('copilot.signedInUnavailable', { login: me.login })}</strong>
+        <button className="btn small" onClick={() => recheck.mutate()} disabled={recheck.isPending}>{t('copilot.recheck')}</button>
       </div>
-      <div className="small muted">{me.copilot?.detail ?? 'Not checked yet'} — runs still work; uncertain items go straight to human review.</div>
+      <div className="small muted">{t('copilot.runsStillWork', { detail: me.copilot?.detail ?? t('copilot.notChecked') })}</div>
     </div>
   )
 }
@@ -134,44 +135,44 @@ function AuthCard() {
   const deviceEnabled = config.data?.deviceFlowEnabled
   return (
     <div className="auth-card">
-      <h3><i className="codicon codicon-github" /> Sign in to GitHub Copilot</h3>
+      <h3><i className="codicon codicon-github" /> {t('copilot.signInTitle')}</h3>
       <div className="small muted">
-        Copilot investigates low-confidence extractions with validation tools and powers the chat. Your token is encrypted at rest and never sent to the browser.
+        {t('copilot.signInIntro')}
       </div>
       {flow ? (
         <div className="col">
-          <div className="small">1. Copy this code</div>
+          <div className="small">{t('copilot.copyThisCode')}</div>
           <div className="user-code">{flow.userCode}</div>
           <div className="row">
-            <button className="btn small" onClick={() => navigator.clipboard.writeText(flow.userCode)}><i className="codicon codicon-copy" /> Copy code</button>
-            <a className="btn small primary" href={flow.verificationUri} target="_blank" rel="noreferrer"><i className="codicon codicon-link-external" /> 2. Open {flow.verificationUri.replace('https://', '')}</a>
+            <button className="btn small" onClick={() => navigator.clipboard.writeText(flow.userCode)}><i className="codicon codicon-copy" /> {t('copilot.copyCode')}</button>
+            <a className="btn small primary" href={flow.verificationUri} target="_blank" rel="noreferrer"><i className="codicon codicon-link-external" /> {t('copilot.open', { url: flow.verificationUri.replace('https://', '') })}</a>
           </div>
           <div className="row small muted">
-            <i className="codicon codicon-loading spin" /> Waiting for authorization{state === 'slow_down' ? ' (slowing down)' : ''}… expires in {Math.max(0, Math.round((flow.expiresAt - now) / 1000))}s
+            <i className="codicon codicon-loading spin" /> {t('copilot.waiting', { slow: state === 'slow_down' ? t('copilot.slowingDown') : '', s: Math.max(0, Math.round((flow.expiresAt - now) / 1000)) })}
             <span className="grow" />
-            <button className="btn small" onClick={() => setFlow(null)}>Cancel</button>
+            <button className="btn small" onClick={() => setFlow(null)}>{t('common.cancel')}</button>
           </div>
         </div>
       ) : (
         <button className="btn primary block" disabled={!deviceEnabled || start.isPending} onClick={() => start.mutate()}
-          title={deviceEnabled ? '' : 'Device Flow needs a GitHub OAuth App client id (GitHub:ClientId). Use a PAT meanwhile.'}>
-          <i className="codicon codicon-github" /> Sign in with GitHub (device code)
+          title={deviceEnabled ? '' : t('copilot.deviceNeedsClientId')}>
+          <i className="codicon codicon-github" /> {t('copilot.signInDevice')}
         </button>
       )}
       {!deviceEnabled && config.isSuccess && (
-        <div className="small muted"><i className="codicon codicon-info" /> Device Flow is not configured on the server (missing OAuth App client id). Use a Personal Access Token below.</div>
+        <div className="small muted"><i className="codicon codicon-info" /> {t('copilot.deviceNotConfigured')}</div>
       )}
       <div>
         <button className="btn small" onClick={() => setShowPat(!showPat)}>
-          <i className={`codicon codicon-chevron-${showPat || !deviceEnabled ? 'down' : 'right'}`} /> Use a Personal Access Token instead
+          <i className={`codicon codicon-chevron-${showPat || !deviceEnabled ? 'down' : 'right'}`} /> {t('copilot.usePat')}
         </button>
       </div>
       {(showPat || !deviceEnabled) && (
         <form className="col" onSubmit={(e) => { e.preventDefault(); patLogin.mutate() }}>
-          <input type="password" placeholder="github_pat_… (fine-grained, with Copilot Requests permission)" value={pat}
+          <input type="password" placeholder={t('copilot.patPlaceholder')} value={pat}
             onChange={(e) => setPat(e.target.value)} autoComplete="off" />
           <button className="btn" type="submit" disabled={!pat || patLogin.isPending}>
-            <i className={`codicon codicon-${patLogin.isPending ? 'loading spin' : 'key'}`} /> Sign in with token
+            <i className={`codicon codicon-${patLogin.isPending ? 'loading spin' : 'key'}`} /> {t('copilot.signInToken')}
           </button>
         </form>
       )}

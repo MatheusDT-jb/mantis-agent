@@ -23,4 +23,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- Welcome tour: fictional notices, golden records and the recorded demo run (ai-worker/tests/demo/*). -->
+  <ItemGroup>
+    <Content Remove="Demo\**\*" />
+    <Content Include="Demo\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

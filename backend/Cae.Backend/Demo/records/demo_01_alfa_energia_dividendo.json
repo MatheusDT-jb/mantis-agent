@@ -1,0 +1,1251 @@
+{
+  "schema_version": "1.2.0",
+  "record_id": "demo_01_alfa_energia_dividendo#1",
+  "document": {
+    "file_name": "demo_01_alfa_energia_dividendo.pdf",
+    "sha256": "25de2ab94d0d293dc9309ad37f633d8cd59462c903e1d5de71a7bacc799d9e94",
+    "mime_type": "application/pdf",
+    "size_bytes": 2979,
+    "pages": 1,
+    "source_kind": "NATIVE_PDF",
+    "parser": "pypdfium2",
+    "ocr_mean_confidence": null,
+    "text_chars": 1217
+  },
+  "run": {
+    "run_id": "demo",
+    "processed_at": "2026-11-04T22:49:18.655122+00:00",
+    "pipeline_version": "1.1.0",
+    "policy_profile": "case",
+    "pipeline_mode": "hybrid",
+    "models": {
+      "classifier": "convaiinnovations/laya:multilingual",
+      "extractor": "llama3.1:8b@ollama",
+      "investigator": "copilot:claude-sonnet-5.5"
+    },
+    "golden_records": {
+      "source": "golden_records.csv",
+      "sha256": "ba84a518a16ab856f8a596be7d7a830eeef6d2f9db2e9b7068a2eef2db5d9484",
+      "rows": 5
+    }
+  },
+  "classification": {
+    "event_type": "DIVIDENDO",
+    "event_subtype": null,
+    "declared_type_in_title": "DIVIDENDO",
+    "conflict": false,
+    "confidence": 0.9975,
+    "classifier": "laya:multilingual",
+    "llm_label": null,
+    "llm_probability": null,
+    "keyword_label": "DIVIDENDO",
+    "keyword_scores": {
+      "DIVIDENDO": 3.5
+    },
+    "laya_label": "DIVIDENDO",
+    "laya_probability": 0.9975,
+    "laya_probabilities": {
+      "DIVIDENDO": 0.9975,
+      "JCP": 0.0003,
+      "BONIFICACAO": 0.0003,
+      "GRUPAMENTO": 0.0003
+    },
+    "alternatives": [
+      {
+        "event_type": "DIVIDENDO",
+        "p": 0.9975
+      },
+      {
+        "event_type": "JCP",
+        "p": 0.0003
+      },
+      {
+        "event_type": "BONIFICACAO",
+        "p": 0.0003
+      },
+      {
+        "event_type": "GRUPAMENTO",
+        "p": 0.0003
+      }
+    ],
+    "multi_event_suspected": false,
+    "justification": "Laya → DIVIDENDO (calibrated p=1.00, p(DIVIDENDO)=1.00, T=2.5); keyword classifier → DIVIDENDO (scores {'DIVIDENDO': 3.5}); body markers agree",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "Dividendos",
+        "char_span": [
+          135,
+          145
+        ],
+        "bbox": [
+          382.5,
+          125.4,
+          440.4,
+          133.3
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      },
+      {
+        "page": 1,
+        "quote": "dividendos",
+        "char_span": [
+          346,
+          356
+        ],
+        "bbox": [
+          491.6,
+          165.0,
+          536.3,
+          171.9
+        ],
+        "match": "EXACT",
+        "ocr_confidence": null
+      }
+    ],
+    "tax_treatment_note": "Since 2026 (Lei 15.270/2025) dividends are subject to 10% IRRF only on the portion above R$ 50,000/month per beneficiary from the same payer: net per share is holder-dependent."
+  },
+  "fields": {
+    "issuer_name": {
+      "value": "ALFA ENERGIA RENOVÁVEL S.A.",
+      "raw_text": "ALFA ENERGIA RENOVÁVEL S.A.",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9976,
+        "min_token_p": 0.975,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "ALFA ENERGIA RENOVÁVEL S.A.",
+          "char_span": [
+            0,
+            27
+          ],
+          "bbox": [
+            184.1,
+            58.2,
+            410.2,
+            71.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-007"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "issuer_cnpj": {
+      "value": "11.222.333/0001-81",
+      "raw_text": "11.222.333/0001-81",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9989,
+        "min_token_p": 0.9903,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Companhia Aberta | CNPJ/ME nº 11.222.333/0001-81 | NIRE 35.300.000.101",
+          "char_span": [
+            58,
+            76
+          ],
+          "bbox": [
+            280.0,
+            81.7,
+            353.6,
+            88.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-004",
+        "ID-001"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "isin": {
+      "value": "BRALFAACNOR2",
+      "raw_text": "BRALFAACNOR2",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.996,
+        "min_token_p": 0.9728,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação ALFA3 (ISIN BRALFAACNOR2)",
+          "char_span": [
+            1105,
+            1117
+          ],
+          "bbox": [
+            379.7,
+            388.9,
+            451.0,
+            395.5
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-002",
+        "GR-006",
+        "ID-002",
+        "ID-003"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ticker": {
+      "value": "ALFA3",
+      "raw_text": "ALFA3",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 1.0,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Código de negociação ALFA3 (ISIN BRALFAACNOR2)",
+          "char_span": [
+            1093,
+            1098
+          ],
+          "bbox": [
+            326.0,
+            389.0,
+            353.1,
+            395.5
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-001",
+        "GR-003",
+        "ID-003",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "share_class": {
+      "value": "ON",
+      "raw_text": "ON",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.976,
+        "min_token_p": 0.976,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "AVISO AOS ACIONISTAS — Pagamento de Dividendos",
+          "char_span": [
+            112,
+            114
+          ],
+          "bbox": [
+            237.9,
+            125.2,
+            253.0,
+            133.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ordinária (ON) R$ 0,3850000000",
+          "char_span": [
+            922,
+            924
+          ],
+          "bbox": [
+            197.3,
+            292.5,
+            209.7,
+            299.2
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "GR-005",
+        "ID-004"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_body": {
+      "value": "RCA",
+      "raw_text": "Conselho de Administração",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9995,
+        "llm": 0.9995,
+        "min_token_p": 0.9965,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Conselho de Administração, em reunião realizada em 03 de agosto de 2026, aprovou a distribuição de dividendos",
+          "char_span": [
+            247,
+            272
+          ],
+          "bbox": [
+            57.2,
+            164.9,
+            172.5,
+            173.6
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "approval_date": {
+      "value": "2026-08-03",
+      "raw_text": "03/08/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 0.9984,
+        "min_token_p": 0.9936,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de aprovação (RCA) 03/08/2026",
+          "char_span": [
+            966,
+            976
+          ],
+          "bbox": [
+            326.4,
+            311.8,
+            370.6,
+            318.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-006",
+        "DT-007",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "record_date": {
+      "value": "2026-08-17",
+      "raw_text": "17/08/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9966,
+        "llm": 0.9466,
+        "min_token_p": 0.7203,
+        "weakest_token_alternative": "'17' (alt 'data')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data-base (“data com”) 17/08/2026",
+          "char_span": [
+            1000,
+            1010
+          ],
+          "bbox": [
+            327.0,
+            331.1,
+            370.6,
+            337.7
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-001",
+        "DT-002",
+        "DT-003",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ex_date": {
+      "value": "2026-08-18",
+      "raw_text": "18/08/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 1.0,
+        "llm": 1.0,
+        "min_token_p": 0.9999,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.05,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data “ex-dividendos” 18/08/2026",
+          "char_span": [
+            1032,
+            1042
+          ],
+          "bbox": [
+            327.0,
+            350.3,
+            370.6,
+            357.0
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-002",
+        "DT-003",
+        "DT-004",
+        "DT-008"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "payment_date": {
+      "value": "2026-09-04",
+      "raw_text": "04/09/2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9999,
+        "llm": 0.9999,
+        "min_token_p": 0.9993,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Data de pagamento 04/09/2026",
+          "char_span": [
+            1061,
+            1071
+          ],
+          "bbox": [
+            326.4,
+            369.6,
+            370.6,
+            376.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-004",
+        "DT-005"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "gross_amount_per_share": {
+      "value": "0.3850000000",
+      "raw_text": "R$ 0,3850000000",
+      "status": "EXTRACTED",
+      "unit": "BRL/share",
+      "derivation": null,
+      "confidence": {
+        "final": 0.9997,
+        "llm": 0.9997,
+        "min_token_p": 0.9985,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ordinária (ON) R$ 0,3850000000",
+          "char_span": [
+            926,
+            941
+          ],
+          "bbox": [
+            326.7,
+            292.0,
+            397.1,
+            300.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "AM-004"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "net_amount_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "MISSING",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": 0.9708,
+        "min_token_p": 0.9708,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "withholding_tax_rate": {
+      "value": "0.1",
+      "raw_text": "10%",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.9862,
+        "llm": 0.9862,
+        "min_token_p": 0.9743,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Os dividendos estão sujeitos à retenção de Imposto de Renda na Fonte (IRRF) à alíquota de 10% apenas sobre a",
+          "char_span": [
+            753,
+            756
+          ],
+          "bbox": [
+            451.1,
+            231.2,
+            468.5,
+            238.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "currency": {
+      "value": "BRL",
+      "raw_text": "R$ 0,3850000000",
+      "status": "INFERRED",
+      "unit": null,
+      "derivation": "Currency symbol in gross_amount_per_share 'R$ 0,3850000000'",
+      "confidence": {
+        "final": 0.97,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Valor bruto por ação ordinária (ON) R$ 0,3850000000",
+          "char_span": [
+            926,
+            941
+          ],
+          "bbox": [
+            326.7,
+            292.0,
+            397.1,
+            300.3
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "CY-001"
+      ],
+      "annotations": [],
+      "required": true,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "ratio": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "cost_basis_per_share": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "credit_date": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "first_trading_date_adjusted": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "fraction_adjustment_period": {
+      "value": null,
+      "raw_text": null,
+      "status": "NOT_APPLICABLE",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.0,
+        "llm": null,
+        "min_token_p": null,
+        "weakest_token_alternative": null,
+        "evidence": null,
+        "ocr": null,
+        "rules": null,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [],
+      "rules_applied": [],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    },
+    "notice_date": {
+      "value": "2026-08-03",
+      "raw_text": "03 de agosto de 2026",
+      "status": "EXTRACTED",
+      "unit": null,
+      "derivation": null,
+      "confidence": {
+        "final": 0.8781,
+        "llm": 0.8781,
+        "min_token_p": 0.5677,
+        "weakest_token_alternative": "'03' (alt 'S')",
+        "evidence": 1.0,
+        "ocr": null,
+        "rules": 1.0,
+        "cross": 0.0,
+        "investigation": null
+      },
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "Conselho de Administração, em reunião realizada em 03 de agosto de 2026, aprovou a distribuição de dividendos",
+          "char_span": [
+            298,
+            318
+          ],
+          "bbox": [
+            285.7,
+            164.9,
+            376.8,
+            173.8
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        },
+        {
+          "page": 1,
+          "quote": "São Paulo (SP), 03 de agosto de 2026.",
+          "char_span": [
+            1135,
+            1155
+          ],
+          "bbox": [
+            133.5,
+            430.6,
+            224.6,
+            439.4
+          ],
+          "match": "EXACT",
+          "ocr_confidence": null
+        }
+      ],
+      "rules_applied": [
+        "DT-007"
+      ],
+      "annotations": [],
+      "required": false,
+      "needs_review": false,
+      "review_reason": null
+    }
+  },
+  "validation": {
+    "golden_record": {
+      "status": "MATCH",
+      "matched_by": "ISIN",
+      "record": {
+        "emissor": "Alfa Energia Renovável S.A.",
+        "cnpj": "11.222.333/0001-81",
+        "isin": "BRALFAACNOR2",
+        "ticker": "ALFA3",
+        "classe": "ON",
+        "segmento_listagem": "Novo Mercado",
+        "status": "ativo"
+      },
+      "checks": [
+        {
+          "rule_id": "GR-001",
+          "description": "Issuer found in golden records",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "issuer_name",
+            "isin",
+            "ticker"
+          ],
+          "details": "Matched by ISIN (score 1.0)"
+        },
+        {
+          "rule_id": "GR-002",
+          "description": "ISIN matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "isin"
+          ],
+          "details": "BRALFAACNOR2 == BRALFAACNOR2"
+        },
+        {
+          "rule_id": "GR-003",
+          "description": "Ticker matches golden record",
+          "result": "PASS",
+          "severity": "BLOCKING",
+          "fields": [
+            "ticker"
+          ],
+          "details": "ALFA3 == ALFA3"
+        },
+        {
+          "rule_id": "GR-004",
+          "description": "CNPJ matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "issuer_cnpj"
+          ],
+          "details": "11.222.333/0001-81 == 11.222.333/0001-81"
+        },
+        {
+          "rule_id": "GR-005",
+          "description": "Share class matches golden record",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "share_class"
+          ],
+          "details": "ON == ON"
+        },
+        {
+          "rule_id": "GR-006",
+          "description": "Golden record status is active",
+          "result": "PASS",
+          "severity": "MAJOR",
+          "fields": [
+            "isin"
+          ],
+          "details": "golden status = ativo"
+        },
+        {
+          "rule_id": "GR-007",
+          "description": "Issuer name similar to golden record",
+          "result": "PASS",
+          "severity": "MINOR",
+          "fields": [
+            "issuer_name"
+          ],
+          "details": "similarity 1.00 between 'ALFA ENERGIA RENOVÁVEL S.A.' and 'Alfa Energia Renovável S.A.'"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "rule_id": "ID-001",
+        "description": "CNPJ check digits valid",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "issuer_cnpj"
+        ],
+        "details": "CNPJ 11.222.333/0001-81 check digits valid"
+      },
+      {
+        "rule_id": "ID-002",
+        "description": "ISIN check digit (ISO 6166) valid",
+        "result": "FAIL",
+        "severity": "MINOR",
+        "fields": [
+          "isin"
+        ],
+        "details": "ISIN BRALFAACNOR2 check digit INVALID (expected for the synthetic batch)"
+      },
+      {
+        "rule_id": "ID-003",
+        "description": "ISIN issuer code consistent with ticker root",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "isin",
+          "ticker"
+        ],
+        "details": "ISIN issuer code ALFA vs ticker root ALFA"
+      },
+      {
+        "rule_id": "ID-004",
+        "description": "Share class consistent with ticker suffix (3=ON, 4=PN, 11=UNIT)",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "share_class",
+          "ticker"
+        ],
+        "details": "Ticker suffix implies ON; document class is ON"
+      },
+      {
+        "rule_id": "DT-001",
+        "description": "approval_date ≤ record_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "approval_date",
+          "record_date"
+        ],
+        "details": "approval 2026-08-03 ≤ record 2026-08-17"
+      },
+      {
+        "rule_id": "DT-002",
+        "description": "record_date < ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "record 2026-08-17 < ex 2026-08-18"
+      },
+      {
+        "rule_id": "DT-003",
+        "description": "ex_date is the next B3 trading day after record_date",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date",
+          "ex_date"
+        ],
+        "details": "next trading day after 2026-08-17 (Mon) is 2026-08-18 (Tue); ex_date = 2026-08-18 (Tue)"
+      },
+      {
+        "rule_id": "DT-005",
+        "description": "payment_date present for cash events",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date"
+        ],
+        "details": "payment_date = 2026-09-04"
+      },
+      {
+        "rule_id": "DT-004",
+        "description": "payment_date ≥ ex_date",
+        "result": "PASS",
+        "severity": "BLOCKING",
+        "fields": [
+          "payment_date",
+          "ex_date"
+        ],
+        "details": "payment 2026-09-04 ≥ ex 2026-08-18"
+      },
+      {
+        "rule_id": "DT-006",
+        "description": "approval_date on a business day",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-08-03 (Mon)"
+      },
+      {
+        "rule_id": "DT-007",
+        "description": "notice_date ≥ approval_date",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "notice_date",
+          "approval_date"
+        ],
+        "details": "notice 2026-08-03 vs approval 2026-08-03"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "approval_date"
+        ],
+        "details": "approval_date 2026-08-03 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "record_date"
+        ],
+        "details": "record_date 2026-08-17 confirmed by body text"
+      },
+      {
+        "rule_id": "DT-008",
+        "description": "Dates in body text agree with extracted dates",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "ex_date"
+        ],
+        "details": "ex_date 2026-08-18 confirmed by body text"
+      },
+      {
+        "rule_id": "AM-003",
+        "description": "Dividend: no fixed per-share net (holder-dependent IRRF since 2026)",
+        "result": "PASS",
+        "severity": "MINOR",
+        "fields": [
+          "net_amount_per_share"
+        ],
+        "details": "No per-share net stated (correct for 2026+ dividends)"
+      },
+      {
+        "rule_id": "AM-004",
+        "description": "Amount per share within sanity range",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "gross_amount_per_share"
+        ],
+        "details": "gross_amount_per_share = 0.3850000000 within (0, 100]"
+      },
+      {
+        "rule_id": "CY-001",
+        "description": "Currency is BRL",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "currency"
+        ],
+        "details": "currency BRL"
+      },
+      {
+        "rule_id": "CL-002",
+        "description": "Title-declared type equals body-classified type",
+        "result": "PASS",
+        "severity": "MAJOR",
+        "fields": [
+          "event_type"
+        ],
+        "details": "title declares DIVIDENDO; body classified as DIVIDENDO"
+      }
+    ]
+  },
+  "investigation": {
+    "triggered": false,
+    "trigger_reasons": [],
+    "agent": null,
+    "model": null,
+    "tool_calls": [],
+    "verdicts": [],
+    "classification_verdict": null,
+    "summary": null,
+    "error": null
+  },
+  "routing": {
+    "decision": "AUTO_APPROVED",
+    "priority": null,
+    "reasons": [],
+    "notes": [
+      "ID-002 ISIN check digit (ISO 6166) valid: ISIN BRALFAACNOR2 check digit INVALID (expected for the synthetic batch)",
+      "Optional field notice_date has low confidence (0.88)"
+    ],
+    "justification": "All required fields ≥ 0.9 (document confidence 0.97), grounded in the source, golden record matched and no blocking/major rule issues. Notes: ID-002 ISIN check digit (ISO 6166) valid: ISIN BRALFAACNOR2 check digit INVALID (expected for the synthetic batch) | Optional field notice_date has low confidence (0.88)",
+    "document_confidence": 0.97
+  },
+  "audit": {
+    "prompt_versions": {
+      "classify": "classify.v2-laya",
+      "laya": "laya.event_type.v1",
+      "extract": "extract.v1",
+      "investigate": "investigate.v1"
+    },
+    "timings_ms": {
+      "parse": 38,
+      "classify_laya": 502,
+      "classify": 8499,
+      "extract": 12490,
+      "validate": 156,
+      "route": 0
+    },
+    "trace_id": null,
+    "warnings": [],
+    "llm_usage": [
+      {
+        "provider": "laya",
+        "model": "convaiinnovations/laya:multilingual",
+        "purpose": "classify",
+        "calls": 1,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "premium_requests": 0.0,
+        "ai_credits": 0.0,
+        "duration_ms": 502
+      },
+      {
+        "provider": "ollama",
+        "model": "llama3.1:8b",
+        "purpose": "extract",
+        "calls": 1,
+        "input_tokens": 1090,
+        "output_tokens": 228,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "premium_requests": 0.0,
+        "ai_credits": 0.0,
+        "duration_ms": 12487
+      }
+    ]
+  }
+}

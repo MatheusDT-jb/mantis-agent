@@ -5,13 +5,9 @@ import remarkGfm from 'remark-gfm'
 import { api, streamChat } from '../api'
 import { useUi } from '../store'
 import type { ChatMessage, Proposal, RunDetail } from '../types'
+import { t } from '../i18n'
 
-const SUGGESTIONS = [
-  'Which documents need human review and why?',
-  'Summarize the missing or uncertain data per document.',
-  'Why was document 03 classified as JCP?',
-  'Explain the confidence of the payment date of the scanned notice.',
-]
+const SUGGESTION_KEYS = ['chat.suggestReview', 'chat.suggestMissing', 'chat.suggestJcp', 'chat.suggestScanned']
 
 export default function Chat({ run }: { run?: RunDetail }) {
   const qc = useQueryClient()
@@ -28,7 +24,7 @@ export default function Chat({ run }: { run?: RunDetail }) {
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
   }, [history.data, pending?.content])
 
-  if (!run) return <div className="empty"><i className="codicon codicon-comment-discussion" />Start or select a run to chat about its documents.</div>
+  if (!run) return <div className="empty"><i className="codicon codicon-comment-discussion" />{t('chat.noRun')}</div>
 
   const messages: ChatMessage[] = (history.data ?? []).map((m) => ({
     ...m,
@@ -66,7 +62,7 @@ export default function Chat({ run }: { run?: RunDetail }) {
         {messages.length === 0 && !pending && (
           <div className="empty">
             <i className="codicon codicon-copilot" />
-            Ask about run {run.shortId}. When the run finishes, a summary of missing and uncertain data appears here.
+            {t('chat.empty', { id: run.shortId })}
           </div>
         )}
         {messages.map((m, i) => <Message key={m.id ?? i} m={m} onReview={() => setReviewOpen(true)} />)}
@@ -75,7 +71,7 @@ export default function Chat({ run }: { run?: RunDetail }) {
             {tools.length > 0 && (
               <div className="small">{tools.map((t, i) => <span key={i} className="tool-chip"><i className="codicon codicon-tools" /> {t}</span>)}</div>
             )}
-            <Message m={pending.content ? pending : { ...pending, content: '_Thinking…_' }} onReview={() => setReviewOpen(true)} />
+            <Message m={pending.content ? pending : { ...pending, content: `_${t('chat.thinking')}_` }} onReview={() => setReviewOpen(true)} />
           </>
         )}
         {error && <div className="error-text"><i className="codicon codicon-error" /> {error}</div>}
@@ -83,11 +79,11 @@ export default function Chat({ run }: { run?: RunDetail }) {
       </div>
       {messages.length <= 1 && !busy && (
         <div className="row" style={{ flexWrap: 'wrap', padding: '0 10px 8px', gap: 6 }}>
-          {SUGGESTIONS.map((s) => <button key={s} className="btn small" onClick={() => send(s)}>{s}</button>)}
+          {SUGGESTION_KEYS.map((k) => t(k)).map((s) => <button key={s} className="btn small" onClick={() => send(s)}>{s}</button>)}
         </div>
       )}
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input) }}>
-        <textarea rows={2} placeholder="Ask about the documents, or ask Copilot to correct a value…" value={input}
+        <textarea rows={2} placeholder={t('chat.placeholder')} value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input) } }} />
         <button className="btn primary" type="submit" disabled={busy || !input.trim()}>
@@ -109,10 +105,10 @@ function Message({ m, onReview }: { m: ChatMessage; onReview: () => void }) {
         </ReactMarkdown>
         {(m.proposals ?? []).map((p, i) => (
           <div key={i} className="proposal">
-            <div className="row"><i className="codicon codicon-edit" /><strong>Proposed correction</strong><span className="badge pending">pending your confirmation</span></div>
+            <div className="row"><i className="codicon codicon-edit" /><strong>{t('chat.proposedCorrection')}</strong><span className="badge pending">{t('chat.pendingConfirmation')}</span></div>
             <div className="small">{p.document} › <span className="mono">{p.field}</span>: <span className="mono">{String(p.old_value ?? '∅')}</span> → <span className="mono">{p.new_value}</span></div>
             <div className="small muted">{p.justification}</div>
-            <div><button className="btn small primary" onClick={onReview}>Review & apply</button></div>
+            <div><button className="btn small primary" onClick={onReview}>{t('chat.reviewApply')}</button></div>
           </div>
         ))}
       </div>

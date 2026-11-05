@@ -6,10 +6,9 @@ import { formatDuration, parseUtc } from '../hooks'
 import type { RunDetail, RunStep } from '../types'
 import { ConfidenceBar, DecisionBadge, StatusIcon } from './common'
 import StepDetails from './StepDetails'
+import { locale, t } from '../i18n'
+import { enumLabel, stageLabel } from '../reviewText'
 
-const STAGE_LABEL: Record<string, string> = {
-  parse: 'Parse / OCR', classify: 'Classify', extract: 'Extract', validate: 'Validate', investigate: 'Investigate', route: 'Route',
-}
 const SEVERITY: Record<string, number> = { failed: 6, needs_human: 5, running: 4, warning: 3, queued: 2, success: 1, skipped: 0 }
 
 function aggregate(steps: RunStep[]): { status: string; done: number } {
@@ -54,50 +53,50 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
       <div className="run-header">
         <div className="row">
           <select className="grow" value={run?.id ?? ''} onChange={(e) => setCurrentRunId(e.target.value || undefined)}>
-            <option value="">— select a run —</option>
+            <option value="">{t('dash.selectRun')}</option>
             {(runs.data ?? []).map((r) => (
               <option key={r.id} value={r.id}>
-                Run {r.shortId} · {r.status} · {r.documents} docs · {parseUtc(r.createdAt)?.toLocaleString()}
+                {t('dash.runOption', { id: r.shortId, status: enumLabel('runStatus', r.status), docs: r.documents, date: parseUtc(r.createdAt)?.toLocaleString(locale()) })}
               </option>
             ))}
           </select>
-          <button className="icon-btn" title="Refresh" onClick={() => { qc.invalidateQueries({ queryKey: ['runs'] }); qc.invalidateQueries({ queryKey: ['run', run?.id] }) }}>
+          <button className="icon-btn" title={t('docs.refresh')} onClick={() => { qc.invalidateQueries({ queryKey: ['runs'] }); qc.invalidateQueries({ queryKey: ['run', run?.id] }) }}>
             <i className="codicon codicon-refresh" />
           </button>
         </div>
         {!run ? (
-          <div className="empty"><i className="codicon codicon-github-action" />Select documents and press <strong>Run agent</strong> to start a workflow.</div>
+          <div className="empty"><i className="codicon codicon-github-action" />{t('dash.emptyBefore')} <strong>{t('dash.emptyRunAgent')}</strong> {t('dash.emptyAfter')}</div>
         ) : (
           <>
             <h2>
               <StatusIcon status={run.status === 'completed' ? 'success' : run.status === 'failed' || run.status === 'cancelled' ? 'failed' : 'running'} />
-              Run {run.shortId}
-              <span className={`badge ${run.status === 'completed' ? 'success' : run.status === 'failed' ? 'failed' : 'running'}`}>{run.status}</span>
+              {t('dash.runTitle', { id: run.shortId })}
+              <span className={`badge ${run.status === 'completed' ? 'success' : run.status === 'failed' ? 'failed' : 'running'}`}>{enumLabel('runStatus', run.status)}</span>
             </h2>
             <div className="small muted row" style={{ flexWrap: 'wrap', gap: 12 }}>
               <span><i className="codicon codicon-person" /> {run.startedBy}</span>
               <span><i className="codicon codicon-watch" /> {formatDuration(elapsed)}</span>
               <span><i className="codicon codicon-database" /> {run.golden.name} v{run.golden.version}</span>
-              <span><i className="codicon codicon-copilot" /> Copilot {run.useCopilot ? 'on' : 'off'}</span>
-              <span><i className="codicon codicon-law" /> policy {run.policyProfile}</span>
-              <span title={run.models ? Object.entries(run.models).map(([k, v]) => `${k}: ${v}`).join('\n') : 'default models'}>
-                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? 'Copilot only' : 'Hybrid'}
+              <span><i className="codicon codicon-copilot" /> {run.useCopilot ? t('dash.copilotOn') : t('dash.copilotOff')}</span>
+              <span><i className="codicon codicon-law" /> {t('dash.policy', { profile: run.policyProfile })}</span>
+              <span title={run.models ? Object.entries(run.models).map(([k, v]) => `${k}: ${v}`).join('\n') : t('dash.defaultModels')}>
+                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? t('status.copilotOnly') : t('dash.hybrid')}
                 {run.models && Object.keys(run.models).length > 0 ? ` · ${Object.values(run.models).join(', ')}` : ''}
               </span>
             </div>
             {run.message && <div className="error-text">{run.message}</div>}
             <div className="row">
               {['running', 'queued'].includes(run.status) && (
-                <button className="btn small danger" onClick={() => cancel.mutate()}><i className="codicon codicon-debug-stop" /> Cancel</button>
+                <button className="btn small danger" onClick={() => cancel.mutate()}><i className="codicon codicon-debug-stop" /> {t('common.cancel')}</button>
               )}
               {run.artifacts.length > 0 && (
-                <a className="btn small" href={`/api/runs/${run.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> Download all</a>
+                <a className="btn small" href={`/api/runs/${run.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('dash.downloadAll')}</a>
               )}
               {run.status === 'completed' && (
-                <button className="btn small" onClick={() => setCompletionRunId(run.id)}><i className="codicon codicon-checklist" /> Summary</button>
+                <button className="btn small" onClick={() => setCompletionRunId(run.id)}><i className="codicon codicon-checklist" /> {t('dash.summary')}</button>
               )}
               {openReviews > 0 && (
-                <button className="btn small primary" onClick={() => setReviewOpen(true)}><i className="codicon codicon-person" /> Review queue ({openReviews})</button>
+                <button className="btn small primary" data-tour="review-queue" onClick={() => setReviewOpen(true)}><i className="codicon codicon-person" /> {t('dash.reviewQueue', { n: openReviews })}</button>
               )}
             </div>
           </>
@@ -106,7 +105,7 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
 
       {run && (
         <>
-          <div className="stage-graph">
+          <div className="stage-graph" data-tour="stages">
             {run.stages.map((stage, i) => {
               const agg = aggregate(byStage[stage] ?? [])
               const total = (byStage[stage] ?? []).length
@@ -115,7 +114,7 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
                 <div key={stage} className="row" style={{ gap: 0 }}>
                   {i > 0 && <div className="stage-link" />}
                   <div className="stage">
-                    <div className="name"><StatusIcon status={agg.status} /> {STAGE_LABEL[stage] ?? stage}</div>
+                    <div className="name"><StatusIcon status={agg.status} /> {stageLabel(stage)}</div>
                     <div className="meta">{agg.done}/{total} · {formatDuration(dur) || '—'}</div>
                   </div>
                 </div>
@@ -123,47 +122,44 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
             })}
           </div>
 
-          <div className="section-title"><i className="codicon codicon-layers" /> Jobs (document × stage)</div>
-          <div style={{ padding: '0 12px', overflowX: 'auto' }}>
+          <div className="section-title"><i className="codicon codicon-layers" /> {t('dash.jobs')}</div>
+          <div style={{ padding: '0 12px', overflowX: 'auto' }} data-tour="jobs">
             <table className="matrix">
               <thead>
                 <tr>
-                  <th className="doc">Document</th>
-                  {run.stages.map((s) => <th key={s}>{STAGE_LABEL[s] ?? s}</th>)}
-                  <th>Result</th>
+                  <th className="doc">{t('dash.colDocument')}</th>
+                  {run.stages.map((s) => <th key={s}>{stageLabel(s)}</th>)}
+                  <th>{t('dash.colResult')}</th>
                 </tr>
               </thead>
               <tbody>
                 {docs.map((doc) => {
                   const rec = recordOf(doc)
+                  const rowSelected = selected?.doc === doc
                   return (
-                    <tr key={doc}>
+                    <tr key={doc} data-doc={doc} className={`job-row ${rowSelected ? 'selected' : ''}`} title={t('dash.rowTitle')}
+                      onClick={() => setSelected(rowSelected && selected?.stage === 'route' ? null : { doc, stage: 'route' })}>
                       <td className="doc" title={doc}>{doc}</td>
                       {run.stages.map((stage) => {
                         const st = stepOf(doc, stage)
+                        let status = st?.status ?? 'queued'
+                        // route waited on a person: once the review is resolved, show its outcome instead
+                        if (stage === 'route' && status === 'needs_human' && rec?.reviewState === 'approved_by_human') status = 'success'
+                        if (stage === 'route' && status === 'needs_human' && rec?.reviewState === 'rejected_by_human') status = 'failed'
                         const isSel = selected?.doc === doc && selected?.stage === stage
                         return (
                           <td key={stage}>
-                            <span className={`cell ${st?.status ?? 'queued'} ${isSel ? 'selected' : ''}`}
-                              title={`${STAGE_LABEL[stage]}: ${st?.status ?? 'queued'}${st?.message ? `\n${st.message}` : ''}${st?.durationMs ? `\n${formatDuration(st.durationMs)}` : ''}`}
-                              onClick={() => setSelected(isSel ? null : { doc, stage })}>
-                              <StatusIcon status={st?.status ?? 'queued'} />
+                            <span data-stage={stage} className={`cell ${status} ${isSel ? 'selected' : ''}`}
+                              title={`${stageLabel(stage)}: ${enumLabel('stepStatus', status)}${st?.message ? `\n${st.message}` : ''}${st?.durationMs ? `\n${formatDuration(st.durationMs)}` : ''}`}
+                              onClick={(e) => { e.stopPropagation(); setSelected(isSel ? null : { doc, stage }) }}>
+                              <StatusIcon status={status} />
                             </span>
                           </td>
                         )
                       })}
                       <td>
-                        {rec ? (
-                          rec.decision === 'HUMAN_REVIEW' && rec.reviewState === 'pending' ? (
-                            <button className="btn small" onClick={() => openReview(rec.recordId)} title="Resolve this review">
-                              <DecisionBadge decision={rec.decision} priority={rec.priority} />
-                            </button>
-                          ) : (
-                            <button className="btn small" onClick={() => setRecordView({ runId: run.id, recordId: rec.recordId })} title="Open record">
-                              <DecisionBadge decision={rec.decision} priority={rec.priority} />
-                            </button>
-                          )
-                        ) : <span className="muted small">—</span>}
+                        {rec ? <DecisionBadge decision={rec.decision} priority={rec.priority} reviewState={rec.reviewState} />
+                          : <span className="muted small">—</span>}
                       </td>
                     </tr>
                   )
@@ -174,29 +170,30 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
           {selected && (
             <StepDetails runId={run.id} doc={selected.doc} stage={selected.stage} step={stepOf(selected.doc, selected.stage)}
               recordId={recordOf(selected.doc)?.recordId} onClose={() => setSelected(null)}
+              onOpenRecord={recordOf(selected.doc) ? () => setRecordView({ runId: run.id, recordId: recordOf(selected.doc)!.recordId }) : undefined}
               onReview={recordOf(selected.doc)?.reviewState === 'pending' ? () => openReview(recordOf(selected.doc)!.recordId) : undefined} />
           )}
 
           {run.records.length > 0 && (
             <>
-              <div className="section-title"><i className="codicon codicon-json" /> Records</div>
+              <div className="section-title"><i className="codicon codicon-json" /> {t('dash.records')}</div>
               <table className="grid">
-                <thead><tr><th>Document</th><th>Type</th><th>Confidence</th><th>Decision</th><th>Review</th><th /></tr></thead>
+                <thead><tr><th>{t('dash.colDocument')}</th><th>{t('dash.colType')}</th><th>{t('dash.colConfidence')}</th><th>{t('dash.colDecision')}</th><th>{t('dash.colReview')}</th><th /></tr></thead>
                 <tbody>
                   {run.records.map((r) => (
                     <tr key={r.id}>
                       <td>{r.documentName}</td>
                       <td>{r.eventType ?? '—'}</td>
                       <td><ConfidenceBar value={r.documentConfidence} /></td>
-                      <td><DecisionBadge decision={r.decision} priority={r.priority} /></td>
+                      <td><DecisionBadge decision={r.decision} priority={r.priority} reviewState={r.reviewState} /></td>
                       <td>{r.reviewState !== 'none' && (
                         r.reviewState === 'pending'
-                          ? <button className="link" onClick={() => openReview(r.recordId)}><span className="badge pending">pending · resolve</span></button>
-                          : <button className="link" onClick={() => openReview(r.recordId)}><span className={`badge ${r.reviewState}`}>{r.reviewState.replace(/_/g, ' ')}</span></button>
+                          ? <button className="link" onClick={() => openReview(r.recordId)}><span className="badge pending">{t('dash.pendingResolve')}</span></button>
+                          : <button className="link" onClick={() => openReview(r.recordId)}><span className={`badge ${r.reviewState}`}>{enumLabel('reviewState', r.reviewState)}</span></button>
                       )}</td>
                       <td>
-                        <button className="icon-btn" title="Open record" onClick={() => setRecordView({ runId: run.id, recordId: r.recordId })}><i className="codicon codicon-go-to-file" /></button>
-                        <a className="icon-btn" title="Download JSON" href={`/api/runs/${run.id}/records/${encodeURIComponent(r.recordId)}`} download={`${r.recordId}.json`}><i className="codicon codicon-desktop-download" /></a>
+                        <button className="icon-btn" title={t('dash.openRecord')} onClick={() => setRecordView({ runId: run.id, recordId: r.recordId })}><i className="codicon codicon-go-to-file" /></button>
+                        <a className="icon-btn" title={t('dash.downloadJson')} href={`/api/runs/${run.id}/records/${encodeURIComponent(r.recordId)}`} download={`${r.recordId}.json`}><i className="codicon codicon-desktop-download" /></a>
                       </td>
                     </tr>
                   ))}

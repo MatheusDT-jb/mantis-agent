@@ -8,35 +8,36 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 |---|----------|----------------|
 | 1 | [Implementation plan](./01-implementation-plan.md) | Phases 0 → 10, tasks, deliverables, acceptance criteria, critical path to the case deadline |
 | 2 | [Domain & output specification](./02-domain-and-output-spec.md) | Event taxonomy, fields per type, coherence rules, confidence model, routing policy, output JSON schema, expected result per sample document |
-| 3 | [Local architecture](./03-local-architecture.md) | Three services + Aspire, Dev vs Production-style modes, auth, APIs, data model, UI layout |
-| 4 | [Workflow (BPMN)](./04-workflow-bpmn.md) | BPMN-style diagrams + every case scenario (happy path, conflicts, OCR, missing data, failures, human review) |
-| 5 | [AWS architecture](./05-aws-architecture.md) | How to run everything natively on AWS with **Amazon Bedrock as the only AI provider** |
+| 3 | [Local architecture](./03-local-architecture.md) | Three services + Aspire; start options (environment, models, data, switches) and teardown; Development vs Production-style resources; auth; APIs; data model; worker internals; UI |
+| 4 | [Workflow (BPMN)](./04-workflow-bpmn.md) | BPMN diagrams (environment start/teardown, run, per-document with both pipeline modes) + every case scenario (happy path, conflicts, OCR, missing data, failures, cancel, human review, pipeline modes and environment profiles) |
+| 5 | [AWS architecture](./05-aws-architecture.md) | How to run everything natively on AWS with **Amazon Bedrock as the only AI provider**, both pipeline modes included, and how each local option maps to AWS (CDK, CodePipeline, e2e) |
 | 6 | [Telemetry page](./06-telemetry.md) | Metrics page (documents, data quality, Copilot token/AI-credit cost, cost per document, time to done): definitions + implementation phases. **Implemented** (§5) |
 | 7 | [Laya as the classifier](./07-laya-pipeline.md) | Laya becomes the classifier (Llama keeps extraction); probe results that ruled out Laya for field extraction |
 | 8 | [Pipeline modes and model selection](./08-pipeline-modes.md) | Hybrid (Laya + Ollama + Copilot) vs Copilot-only mode, a model chooser per LLM step, diagrams and evaluation |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
 
-- [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio)
-- [diagrams/workflow-run-bpmn.drawio](./diagrams/workflow-run-bpmn.drawio): run-level orchestration (operator → frontend → backend → worker → human)
-- [diagrams/workflow-document-bpmn.drawio](./diagrams/workflow-document-bpmn.drawio): per-document subprocess (parse → Llama → validation → Copilot → routing)
+- [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio): page 1 Development (models and data profiles), page 2 Production-style (containers)
+- [diagrams/workflow-environment-bpmn.drawio](./diagrams/workflow-environment-bpmn.drawio): start script with every option → AppHost (page 1) and teardown (page 2)
+- [diagrams/workflow-run-bpmn.drawio](./diagrams/workflow-run-bpmn.drawio): run-level orchestration (operator → frontend → backend → worker → human), with Run settings, cancel and the review assistant
+- [diagrams/workflow-document-bpmn.drawio](./diagrams/workflow-document-bpmn.drawio): per-document subprocess (parse → classify → extract → validate → Copilot double-check → route), Hybrid vs Copilot-only branches
 - [diagrams/document-journey.drawio](./diagrams/document-journey.drawio): **document journey**, the path of one notice from upload to decision across frontend, backend, worker, models and storage, with the technology used at each step
-- [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio)
+- [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio): page 1 runtime, page 2 delivery and local options → AWS
 
 ## Stack at a glance
 
 | Concern | Choice |
 |---|---|
-| Orchestration (local) | **.NET Aspire** AppHost. The start script asks **Dev** or **Production-style** mode |
+| Orchestration (local) | **.NET Aspire** AppHost, started by `scripts/start.*`: environment **Development** or **Production-style**, models **Local + Copilot** or **Copilot only**, data **No data** or **Initial data** |
 | Frontend | **React + TypeScript** (Vite), VS Code-like 3-column workspace, blue internal-tool theme |
 | Backend | **ASP.NET Core (.NET 10)** Minimal APIs + SignalR + **EF Core** (migrations tracked in git) |
-| Database | **SQLite** (Dev mode) / **PostgreSQL** container (Production-style mode) |
-| AI worker | **Python 3.12**, FastAPI, **LangGraph/LangChain**, **GitHub Copilot SDK** (`github-copilot-sdk`) |
-| Local open-source models | **Laya** (open-source decision model, calibrated, non-generative) **classifies** the event type; **Llama via Ollama** **extracts** fields with **token logprobs** → per-field confidence |
-| Investigator / chat | **GitHub Copilot** (via Copilot SDK) with custom validation tools; Copilot built-in shell/file tools are disabled |
-| Document parsing | Format registry: fast native parsers first, **Docling** (+ RapidOCR) for layout/scans |
-| Auth | **GitHub OAuth Device Flow** (primary) + **Personal Access Token** (fallback) |
-| Cloud target | AWS: CloudFront/S3, Cognito, ALB, ECS Fargate, SQS, Aurora PostgreSQL, S3, **Bedrock** (Llama via Custom Model Import for logprobs + Converse/tool-use model as investigator) |
+| Database | **SQLite** (Development) / **PostgreSQL** container (Production-style) |
+| AI worker | **Python 3.12**, FastAPI, **LangGraph**, **GitHub Copilot SDK** (`github-copilot-sdk`) |
+| Pipeline modes | **Hybrid**: **Laya** (open-source decision model, calibrated, non-generative) classifies, **Llama via Ollama** extracts with **token logprobs** → per-field confidence, Copilot double-checks uncertain documents · **Copilot only**: Copilot classifies and extracts (no local models) |
+| Investigator / chat / review assistant | **GitHub Copilot** (via Copilot SDK), model per step; custom validation tools only, Copilot built-in shell/file tools disabled |
+| Document parsing | Format registry with magic-byte detection: pypdfium2, Office / e-mail / HTML / text parsers, ZIP expansion, **RapidOCR** for scans |
+| Auth | **GitHub OAuth Device Flow** (primary) + fine-grained **Personal Access Token** (fallback); optional for Hybrid runs |
+| Cloud target | AWS: CloudFront/S3, Cognito, ALB, ECS Fargate, SQS, Aurora PostgreSQL, S3, **Bedrock** (Llama via Custom Model Import for Hybrid logprobs + Converse models per step for the Bedrock-only mode, investigator, chat and review assistant), CDK + CodePipeline with the e2e suite |
 
 ## Guiding principles
 

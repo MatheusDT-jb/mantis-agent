@@ -1,0 +1,82 @@
+{
+  "run_id": "demo",
+  "created_at": "2026-11-04T22:49:57.633840+00:00",
+  "pipeline_version": "1.1.0",
+  "policy_profile": "case",
+  "extractor_model": "llama3.1:8b",
+  "investigator": "copilot",
+  "golden_records": {
+    "source": "golden_records.csv",
+    "sha256": "ba84a518a16ab856f8a596be7d7a830eeef6d2f9db2e9b7068a2eef2db5d9484",
+    "rows": 5
+  },
+  "supported_extensions": [
+    ".bmp",
+    ".csv",
+    ".doc",
+    ".docx",
+    ".eml",
+    ".htm",
+    ".html",
+    ".jpeg",
+    ".jpg",
+    ".json",
+    ".markdown",
+    ".md",
+    ".msg",
+    ".odp",
+    ".ods",
+    ".odt",
+    ".pdf",
+    ".png",
+    ".ppt",
+    ".pptx",
+    ".rtf",
+    ".tif",
+    ".tiff",
+    ".tsv",
+    ".txt",
+    ".webp",
+    ".xls",
+    ".xlsm",
+    ".xlsx",
+    ".xml",
+    ".zip"
+  ],
+  "inputs": [
+    {
+      "file": "demo_01_alfa_energia_dividendo.pdf",
+      "sha256": "25de2ab94d0d293dc9309ad37f633d8cd59462c903e1d5de71a7bacc799d9e94"
+    },
+    {
+      "file": "demo_02_beta_siderurgia_proventos.pdf",
+      "sha256": "0279331db357321bf1df31aa86029d9d1cf6e069acb59d435da8303bb07073d9"
+    },
+    {
+      "file": "demo_03_gama_varejo_dividendo_datas.pdf",
+      "sha256": "33cf86a42c34f5db386e237257da8f32e07302337de8957bf20a3863e94c5e08"
+    }
+  ],
+  "outputs": [
+    {
+      "file": "demo_01_alfa_energia_dividendo.json",
+      "sha256": "ade659477a12abaebf9f1d2c3ba69f66b35a1c8f822268410b4e8d8f22b1ff1a"
+    },
+    {
+      "file": "demo_02_beta_siderurgia_proventos.json",
+      "sha256": "9740faef8ccf032d077291c5aef421ac61c8d9b0c844b897d410f43713085510"
+    },
+    {
+      "file": "demo_03_gama_varejo_dividendo_datas.json",
+      "sha256": "d96db7e4040bdd83cdf6b1204160a2f2b588dff44e6351c1e6488bac73215cc6"
+    },
+    {
+      "file": "exceptions_report.md",
+      "sha256": "2bee64e44a444e000d508e553ff68ad01854d7b11b720b8264a045b637f4bebb"
+    },
+    {
+      "file": "exceptions_report.csv",
+      "sha256": "92fa44440767a0266438b180b8b3cca81f6f7a9a6a10efd8086dbf5c9f20db32"
+    }
+  ]
+}

@@ -5,20 +5,13 @@ import { api } from '../api'
 import { useUi, type PipelineMode } from '../store'
 import type { Me } from '../types'
 import { Modal } from './common'
+import { t } from '../i18n'
+import { stageLabel } from '../reviewText'
 
-const PROFILES: { id: string; title: string; summary: string; tip: string }[] = [
-  {
-    id: 'case',
-    title: 'Test data (case)',
-    summary: 'For the sample notices. CNPJ/ISIN check digits are informational.',
-    tip: 'Use with the synthetic sample batch. Its CNPJs and ISINs are made up, so their check digits always fail: here those checks are listed as minor notes and never block approval. Thresholds: field 90%, classification 90%, OCR line 90%.',
-  },
-  {
-    id: 'production',
-    title: 'Real data (production)',
-    summary: 'Invalid CNPJ/ISIN check digits block approval; stricter thresholds.',
-    tip: 'Use with real notices. An invalid ISIN check digit is blocking and an invalid CNPJ is a major issue, so the document goes to human review. Thresholds: field 90%, classification 92%, OCR line 92%, issuer-name match 95%.',
-  },
+/** Title/summary/tip come from `settings.<key>Title|Summary|Tip`. */
+const PROFILES: { id: string; key: string }[] = [
+  { id: 'case', key: 'profileCase' },
+  { id: 'production', key: 'profileProduction' },
 ]
 
 /** Explanation shown on hover/focus of the (i) icon, rendered in a fixed layer so the modal never clips or scrolls it. */
@@ -56,19 +49,9 @@ function Setting({ title, tip, description, children }: { title: string; tip: st
   )
 }
 
-const MODES: { id: PipelineMode; title: string; summary: string; tip: string }[] = [
-  {
-    id: 'hybrid',
-    title: 'Hybrid (local + Copilot)',
-    summary: 'Laya classifies and Ollama extracts on this machine; Copilot only double-checks uncertain documents.',
-    tip: 'Cheapest: classification and extraction run on local models at no cost, and Copilot is called only for documents with low confidence, rule issues or scans. Needs Ollama running with the extraction model pulled.',
-  },
-  {
-    id: 'copilot',
-    title: 'Copilot only',
-    summary: 'Copilot classifies, extracts and double-checks. No Laya or Ollama; RapidOCR still reads scans.',
-    tip: 'Every document uses 2 Copilot calls (classify + extract), plus the double-check when uncertain. Copilot reports its own confidence (no token probabilities), so it is capped at 90% unless a rule corroborates the value; every value must still be found in the document. Needs a Copilot sign-in.',
-  },
+const MODES: { id: PipelineMode; key: string }[] = [
+  { id: 'hybrid', key: 'modeHybrid' },
+  { id: 'copilot', key: 'modeCopilot' },
 ]
 
 function ModelSelect({ value, onChange, options, defaultLabel, disabled, label }: {
@@ -77,7 +60,7 @@ function ModelSelect({ value, onChange, options, defaultLabel, disabled, label }
   const opts = value && !options.includes(value) ? [value, ...options] : options
   return (
     <select className="model-select" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">Default ({defaultLabel})</option>
+      <option value="">{t('settings.default', { label: defaultLabel })}</option>
       {opts.map((m) => <option key={m} value={m}>{m}</option>)}
     </select>
   )
@@ -86,7 +69,7 @@ function ModelSelect({ value, onChange, options, defaultLabel, disabled, label }
 interface StageProps { name: string; kind: 'local' | 'copilot' | 'rules'; engine: ReactNode; tip: string; note?: string; dim?: boolean }
 
 function Stage({ name, kind, engine, tip, note, dim }: StageProps) {
-  const badge = { local: 'Local', copilot: 'Copilot', rules: 'Rules' }[kind]
+  const badge = { local: t('settings.kindLocal'), copilot: 'Copilot', rules: t('settings.kindRules') }[kind]
   return (
     <div className={`pipe-stage ${kind} ${dim ? 'dim' : ''}`}>
       <div className="row" style={{ gap: 6 }}><strong className="grow">{name}</strong><Tip text={tip} /></div>
@@ -113,100 +96,100 @@ export default function SettingsModal() {
   const noLocalModels = status.data?.models === 'Copilot'
   const copilotSelect = (step: 'classify' | 'extract' | 'investigate' | 'chat' | 'review', disabled = false) => (
     <ModelSelect value={models[step]} onChange={(v) => setModel(step, v)} options={copilotModels} defaultLabel={preferred}
-      disabled={!canCopilot || disabled} label={`${step} model`} />
+      disabled={!canCopilot || disabled} label={t('settings.stepModel', { step })} />
   )
 
   return (
-    <Modal wide icon="settings-gear" title="Run settings" onClose={() => setSettingsOpen(false)}
-      footer={<button className="btn primary" onClick={() => setSettingsOpen(false)}>Done</button>}>
-      <div className="small muted">These settings apply to the next run you start (and to the chat / review assistant). They are remembered in this browser.</div>
+    <Modal wide icon="settings-gear" title={t('docs.runSettings')} onClose={() => setSettingsOpen(false)}
+      footer={<button className="btn primary" onClick={() => setSettingsOpen(false)}>{t('settings.done')}</button>}>
+      <div className="small muted">{t('settings.intro')}</div>
 
-      <div className="section-label">Pipeline</div>
-      <div className="choice-cards" role="radiogroup" aria-label="Pipeline mode">
+      <div className="section-label">{t('settings.sectionPipeline')}</div>
+      <div className="choice-cards" role="radiogroup" aria-label={t('settings.pipelineMode')}>
         {MODES.map((m) => {
           const noLocal = m.id === 'hybrid' && noLocalModels
           const blocked = (m.id === 'copilot' && !canCopilot) || noLocal
           return (
             <label key={m.id} className={`choice-card ${pipelineMode === m.id ? 'active' : ''} ${blocked ? 'disabled' : ''}`}
-              title={noLocal ? 'Not available: this environment was started without local models (start.ps1 -Models Copilot)'
-                : blocked ? 'Sign in to Copilot first' : ''}>
+              title={noLocal ? t('settings.notAvailableNoLocal')
+                : blocked ? t('settings.signInFirst') : ''}>
               <input type="radio" name="mode" value={m.id} checked={pipelineMode === m.id} disabled={blocked} onChange={() => setPipelineMode(m.id)} />
               <span>
-                <span className="row" style={{ gap: 6 }}><strong>{m.title}</strong><Tip text={m.tip} /></span>
-                <span className="small muted">{m.summary}</span>
+                <span className="row" style={{ gap: 6 }}><strong>{t(`settings.${m.key}Title`)}</strong><Tip text={t(`settings.${m.key}Tip`)} /></span>
+                <span className="small muted">{t(`settings.${m.key}Summary`)}</span>
               </span>
             </label>
           )
         })}
       </div>
-      {noLocalModels && <div className="small muted"><i className="codicon codicon-info" /> This environment was started without local models (<span className="mono">-Models Copilot</span>): only the Copilot-only pipeline is available.</div>}
-      {copilotOnly && !canCopilot && <div className="error-text">Copilot-only mode needs a Copilot sign-in: runs will be rejected until you sign in.</div>}
+      {noLocalModels && <div className="small muted"><i className="codicon codicon-info" /> {t('settings.noLocalBefore')}<span className="mono">-Models Copilot</span>{t('settings.noLocalAfter')}</div>}
+      {copilotOnly && !canCopilot && <div className="error-text">{t('settings.copilotOnlyNeedsSignIn')}</div>}
 
-      <div className="pipeline" aria-label="Pipeline diagram">
-        <Stage name="Parse / OCR" kind="local" engine="pypdfium2 · RapidOCR"
-          tip="Reads the PDF text layer with pypdfium2; scanned pages are read by RapidOCR, a small local OCR model. The same in both modes." />
+      <div className="pipeline" aria-label={t('settings.pipelineDiagram')}>
+        <Stage name={stageLabel('parse')} kind="local" engine="pypdfium2 · RapidOCR"
+          tip={t('settings.tipParse')} />
         {copilotOnly ? (
-          <Stage name="Classify" kind="copilot" engine={copilotSelect('classify')} note="+ keyword guard"
-            tip="Copilot decides the event type from the body text and reports its confidence (capped at 90% unless the legal/tax keyword markers agree). The deterministic keyword guard still lowers the confidence when it disagrees." />
+          <Stage name={stageLabel('classify')} kind="copilot" engine={copilotSelect('classify')} note={t('settings.keywordGuard')}
+            tip={t('settings.tipClassifyCopilot')} />
         ) : (
-          <Stage name="Classify" kind="local" engine={`Laya ${worker?.laya?.model ?? 'multilingual'}`} note="+ keyword guard"
-            tip="Laya, a local decision model, picks the event type with a calibrated probability. Legal/tax keyword markers cross-check it and set the label when Laya is unsure. No model to choose: Laya has one multilingual checkpoint." />
+          <Stage name={stageLabel('classify')} kind="local" engine={`Laya ${worker?.laya?.model ?? 'multilingual'}`} note={t('settings.keywordGuard')}
+            tip={t('settings.tipClassifyLocal')} />
         )}
         {copilotOnly ? (
-          <Stage name="Extract" kind="copilot" engine={copilotSelect('extract')}
-            tip="Copilot copies every field verbatim from the document (scanned pages are attached as images) with a self-reported confidence capped at 90%. Values not found in the document are rejected." />
+          <Stage name={stageLabel('extract')} kind="copilot" engine={copilotSelect('extract')}
+            tip={t('settings.tipExtractCopilot')} />
         ) : (
-          <Stage name="Extract" kind="local" engine={
+          <Stage name={stageLabel('extract')} kind="local" engine={
             <ModelSelect value={models.local_extract} onChange={(v) => setModel('local_extract', v)} options={ollamaModels}
-              defaultLabel={ollamaDefault} label="local extraction model" />}
-            tip="An Ollama model on this machine copies every field verbatim; its token probabilities become the confidence. Only models already pulled in Ollama are listed (ollama pull <model> to add more)." />
+              defaultLabel={ollamaDefault} label={t('settings.localExtractionModel')} />}
+            tip={t('settings.tipExtractLocal')} />
         )}
-        <Stage name="Validate" kind="rules" engine="Rules + golden records"
-          tip="Deterministic checks: dates, amounts (gross × IRRF = net), ratios, identifiers and the golden records. No model involved." />
-        <Stage name="Investigate" kind="copilot" engine={copilotSelect('investigate', !useCopilot)} dim={!useCopilot}
-          note={useCopilot ? 'only uncertain documents' : 'off (double-check disabled)'}
-          tip="Copilot re-reads uncertain documents with validation tools and confirms or corrects values with quotes, which are re-verified by code." />
-        <Stage name="Route" kind="rules" engine="Policy thresholds"
-          tip="Decides auto-approved / approved with notes / human review from the confidences and rule results. No model involved." />
+        <Stage name={stageLabel('validate')} kind="rules" engine={t('settings.engineValidate')}
+          tip={t('settings.tipValidate')} />
+        <Stage name={stageLabel('investigate')} kind="copilot" engine={copilotSelect('investigate', !useCopilot)} dim={!useCopilot}
+          note={useCopilot ? t('settings.onlyUncertain') : t('settings.investigateOff')}
+          tip={t('settings.tipInvestigate')} />
+        <Stage name={stageLabel('route')} kind="rules" engine={t('settings.engineRoute')}
+          tip={t('settings.tipRoute')} />
       </div>
 
-      <div className="section-label">AI</div>
-      <Setting title="Copilot double-check"
-        tip="When a document has low-confidence values, a rule issue, a title/body conflict or is a scanned page, Copilot re-reads it with the validation tools (document search, golden-record lookup, date/amount checks, B3 calendar) and confirms or corrects each value with a quote from the document. Quotes are re-verified by code, and a failed blocking rule can never be overridden. Uses AI credits (see Telemetry). When off, those documents go straight to human review."
+      <div className="section-label">{t('settings.sectionAi')}</div>
+      <Setting title={t('settings.copilotDoubleCheck')}
+        tip={t('settings.copilotDoubleCheckTip')}
         description={canCopilot
-          ? (useCopilot ? 'On: uncertain documents are re-checked by Copilot before reaching a person.' : 'Off: uncertain documents go straight to human review.')
-          : 'Sign in to Copilot (right panel) to enable it.'}>
-        <label className="switch" title={canCopilot ? '' : 'Sign in to Copilot first'}>
+          ? (useCopilot ? t('settings.copilotOn') : t('settings.copilotOff'))
+          : t('settings.signInToEnable')}>
+        <label className="switch" title={canCopilot ? '' : t('settings.signInFirst')}>
           <input type="checkbox" checked={useCopilot && canCopilot} disabled={!canCopilot} onChange={(e) => setUseCopilot(e.target.checked)} />
           <span className="slider" />
         </label>
       </Setting>
 
-      <div className="section-label">Validation</div>
-      <Setting title="Rules profile"
-        tip="Sets the confidence thresholds and how strict each validation rule is (blocking, major or minor). Defined in ai-worker/config/policy.yaml."
-        description="How strict the validation rules are." />
-      <div className="choice-cards" role="radiogroup" aria-label="Rules profile">
+      <div className="section-label">{t('settings.sectionValidation')}</div>
+      <Setting title={t('settings.rulesProfile')}
+        tip={t('settings.rulesProfileTip')}
+        description={t('settings.rulesProfileDesc')} />
+      <div className="choice-cards" role="radiogroup" aria-label={t('settings.rulesProfile')}>
         {PROFILES.map((p) => (
           <label key={p.id} className={`choice-card ${policyProfile === p.id ? 'active' : ''}`}>
             <input type="radio" name="policy" value={p.id} checked={policyProfile === p.id} onChange={() => setPolicyProfile(p.id)} />
             <span>
-              <span className="row" style={{ gap: 6 }}><strong>{p.title}</strong><Tip text={p.tip} /></span>
-              <span className="small muted">{p.summary}</span>
+              <span className="row" style={{ gap: 6 }}><strong>{t(`settings.${p.key}Title`)}</strong><Tip text={t(`settings.${p.key}Tip`)} /></span>
+              <span className="small muted">{t(`settings.${p.key}Summary`)}</span>
             </span>
           </label>
         ))}
       </div>
 
-      <div className="section-label">Assistants</div>
-      <Setting title="Chat model"
-        tip="Copilot model used by the run chat (right panel → Chat), which answers questions about the processed documents."
-        description="Answers questions about a run.">
+      <div className="section-label">{t('settings.sectionAssistants')}</div>
+      <Setting title={t('settings.chatModel')}
+        tip={t('settings.chatModelTip')}
+        description={t('settings.chatModelDesc')}>
         {copilotSelect('chat')}
       </Setting>
-      <Setting title="Review assistant model"
-        tip="Copilot model used in the human review modal to turn your instruction (e.g. 'the payment date is 17/07/2026') into a proposal you confirm."
-        description="Turns your fix into a proposal in the review modal.">
+      <Setting title={t('settings.reviewModel')}
+        tip={t('settings.reviewModelTip')}
+        description={t('settings.reviewModelDesc')}>
         {copilotSelect('review')}
       </Setting>
     </Modal>

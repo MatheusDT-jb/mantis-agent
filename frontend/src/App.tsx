@@ -12,7 +12,9 @@ import ReviewModal from './components/ReviewModal'
 import SettingsModal from './components/SettingsModal'
 import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
+import Tour from './components/Tour'
 import { StatusIcon } from './components/common'
+import { t } from './i18n'
 
 export default function App() {
   const theme = useUi((s) => s.theme)
@@ -20,6 +22,9 @@ export default function App() {
   const currentRunId = useUi((s) => s.currentRunId)
   const setCompletionRunId = useUi((s) => s.setCompletionRunId)
   const setTelemetryOpen = useUi((s) => s.setTelemetryOpen)
+  const lang = useUi((s) => s.lang)
+  const setLang = useUi((s) => s.setLang)
+  const setTourOpen = useUi((s) => s.setTourOpen)
   const qc = useQueryClient()
 
   useEffect(() => {
@@ -61,21 +66,27 @@ export default function App() {
         <div className="brand">
           <div className="logo">CA</div>
           Corporate Actions Agent
-          <span className="small" style={{ opacity: 0.7, fontWeight: 400 }}>· Asset Servicing</span>
+          <span className="small" style={{ opacity: 0.7, fontWeight: 400 }}>· {t('header.subtitle')}</span>
         </div>
         {run.data && (
-          <div className="run-pill" title="Current run">
-            <StatusIcon status={runStatusToStep(run.data.status)} /> Run {run.data.shortId} · {run.data.status}
+          <div className="run-pill" title={t('header.currentRun')}>
+            <StatusIcon status={runStatusToStep(run.data.status)} /> {t('header.run', { id: run.data.shortId, status: run.data.status })}
           </div>
         )}
         <div className="spacer" />
-        <button className="icon-btn" title="Telemetry" onClick={() => setTelemetryOpen(true)}>
+        <button className="icon-btn lang-btn" title={t('lang.toggle')} onClick={() => setLang(lang === 'pt' ? 'en' : 'pt')} data-tour="lang">
+          <i className="codicon codicon-globe" /> {t('lang.name')}
+        </button>
+        <button className="icon-btn" title={t('header.tour')} aria-label={t('header.tour')} onClick={() => setTourOpen(true)} data-tour="tour">
+          <i className="codicon codicon-question" />
+        </button>
+        <button className="icon-btn" title={t('header.telemetry')} onClick={() => setTelemetryOpen(true)} data-tour="telemetry">
           <i className="codicon codicon-graph" />
         </button>
-        <button className="icon-btn" title="Toggle theme" onClick={toggleTheme}>
+        <button className="icon-btn" title={t('header.theme')} onClick={toggleTheme}>
           <i className={`codicon codicon-${theme === 'light' ? 'color-mode' : 'lightbulb'}`} />
         </button>
-        <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title="API reference (Scalar)">
+        <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title={t('header.api')}>
           <i className="codicon codicon-plug" />
         </a>
         {me.data?.authenticated ? (
@@ -84,13 +95,13 @@ export default function App() {
             {me.data.login}
           </div>
         ) : (
-          <div className="user small" style={{ opacity: 0.8 }}><i className="codicon codicon-account" /> not signed in</div>
+          <div className="user small" style={{ opacity: 0.8 }}><i className="codicon codicon-account" /> {t('header.notSignedIn')}</div>
         )}
       </header>
 
       <Group orientation="horizontal" className="workspace">
         <Panel defaultSize="27%" minSize="18%">
-          <DocumentsPanel run={run.data} />
+          <DocumentsPanel />
         </Panel>
         <Separator className="separator" />
         <Panel defaultSize="30%" minSize="18%">
@@ -103,18 +114,18 @@ export default function App() {
       </Group>
 
       <footer className="statusbar">
-        <span className="item"><i className="codicon codicon-server-environment" /> {status.data?.mode ?? '…'} mode{status.data?.mode === 'Dev' && status.data?.data ? ` · ${status.data.data === 'Clean' ? 'no data' : 'initial data'}` : ''}</span>
+        <span className="item"><i className="codicon codicon-server-environment" /> {t('status.mode', { mode: status.data?.mode ?? '…' })}{status.data?.mode === 'Dev' && status.data?.data ? ` · ${status.data.data === 'Clean' ? t('status.noData') : t('status.initialData')}` : ''}</span>
         <span className="item"><i className="codicon codicon-database" /> {status.data?.db ?? '…'}</span>
         <span className="item"><i className="codicon codicon-archive" /> {status.data?.blob ?? '…'}</span>
         <span className="item" title={w?.ollama}>
-          <i className={`codicon codicon-${w?.status === 'ok' ? 'check' : 'warning'}`} /> AI worker {w ? w.status : 'offline'}
+          <i className={`codicon codicon-${w?.status === 'ok' ? 'check' : 'warning'}`} /> {w ? t('status.workerOk', { status: w.status }) : t('status.workerOffline')}
         </span>
-        <span className="item" title={copilotOnlyEnv ? 'Started with -Models Copilot: no local models, Copilot-only pipeline' : 'Local LLM'}>
-          <i className="codicon codicon-hubot" /> {copilotOnlyEnv ? 'Copilot only' : w?.model ?? '—'}
+        <span className="item" title={copilotOnlyEnv ? t('status.copilotOnlyTitle') : t('status.localLlm')}>
+          <i className="codicon codicon-hubot" /> {copilotOnlyEnv ? t('status.copilotOnly') : w?.model ?? '—'}
         </span>
         <span className="spacer" />
         <span className="item">
-          <i className="codicon codicon-copilot" /> Copilot {me.data?.copilot?.ok ? 'ready' : me.data?.authenticated ? 'unavailable' : 'signed out'}
+          <i className="codicon codicon-copilot" /> {me.data?.copilot?.ok ? t('status.copilotReady') : me.data?.authenticated ? t('status.copilotUnavailable') : t('status.copilotSignedOut')}
         </span>
       </footer>
 
@@ -123,6 +134,7 @@ export default function App() {
       <SettingsModal />
       <RecordModal />
       <TelemetryModal />
+      <Tour />
     </div>
   )
 }

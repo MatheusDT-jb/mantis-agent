@@ -5,6 +5,7 @@ import { api } from '../api'
 import { formatBytes } from '../hooks'
 import type { DocumentItem } from '../types'
 import { fileIcon } from './common'
+import { locale, t } from '../i18n'
 
 // pdf.js is large: load it only when a PDF is previewed.
 const PdfViewer = lazy(() => import('./PdfViewer'))
@@ -37,19 +38,19 @@ export default function DocumentPreview({ doc, onClose }: { doc: DocumentItem; o
         <span className="title preview-title" title={doc.fileName}>
           <i className={`codicon codicon-${fileIcon(doc.fileName)}`} /> <span className="ellipsis">{doc.fileName}</span>
         </span>
-        <a className="icon-btn" href={url} download={doc.fileName} title="Download"><i className="codicon codicon-desktop-download" /></a>
-        <button className="icon-btn" title="Close preview (Esc)" aria-label="Close preview" onClick={onClose}><i className="codicon codicon-close" /></button>
+        <a className="icon-btn" href={url} download={doc.fileName} title={t('preview.download')}><i className="codicon codicon-desktop-download" /></a>
+        <button className="icon-btn" title={t('preview.closeTitle')} aria-label={t('preview.close')} data-action="close-preview" onClick={onClose}><i className="codicon codicon-close" /></button>
       </div>
       <div className="preview-meta small muted">
         {native && canExtract && (
-          <div className="seg" role="tablist" aria-label="Preview mode">
-            <button role="tab" aria-selected={view === 'original'} className={view === 'original' ? 'on' : ''} onClick={() => setView('original')}>Original</button>
+          <div className="seg" role="tablist" aria-label={t('preview.mode')}>
+            <button role="tab" aria-selected={view === 'original'} className={view === 'original' ? 'on' : ''} onClick={() => setView('original')}>{t('preview.original')}</button>
             <button role="tab" aria-selected={view === 'text'} className={view === 'text' ? 'on' : ''} onClick={() => setView('text')}
-              title="The text the agent reads (OCR included)">Extracted text</button>
+              title={t('preview.extractedTitle')}>{t('preview.extracted')}</button>
           </div>
         )}
-        <span className="ellipsis" title={`Uploaded ${new Date(doc.createdAt).toLocaleString()}${doc.uploadedBy ? ` by ${doc.uploadedBy}` : ''}`}>
-          {formatBytes(doc.sizeBytes)} · {new Date(doc.createdAt).toLocaleDateString()}
+        <span className="ellipsis" title={`${t('preview.uploaded', { date: new Date(doc.createdAt).toLocaleString(locale()) })}${doc.uploadedBy ? t('preview.uploadedBy', { user: doc.uploadedBy }) : ''}`}>
+          {formatBytes(doc.sizeBytes)} · {new Date(doc.createdAt).toLocaleDateString(locale())}
         </span>
       </div>
       <div className="preview-body">
@@ -62,7 +63,7 @@ export default function DocumentPreview({ doc, onClose }: { doc: DocumentItem; o
 function Original({ ext, url, name }: { ext: string; url: string; name: string }) {
   if (PDF.includes(ext)) {
     return (
-      <Suspense fallback={<div className="empty"><i className="codicon codicon-loading spin" />Loading PDF viewer…</div>}>
+      <Suspense fallback={<div className="empty"><i className="codicon codicon-loading spin" />{t('preview.loadingPdf')}</div>}>
         <PdfViewer url={url} />
       </Suspense>
     )
@@ -82,7 +83,7 @@ function FetchedText({ url, ext, name }: { url: string; ext: string; name: strin
     if (ext === 'json') return <pre className="preview-text">{prettyJson(t)}</pre>
     return <pre className="preview-text">{t}</pre>
   }, [q.data, ext, name])
-  if (q.isLoading) return <div className="empty"><i className="codicon codicon-loading spin" />Loading…</div>
+  if (q.isLoading) return <div className="empty"><i className="codicon codicon-loading spin" />{t('common.loading')}</div>
   if (q.error) return <div className="error-text" style={{ padding: 12 }}>{(q.error as Error).message}</div>
   return body
 }
@@ -90,7 +91,7 @@ function FetchedText({ url, ext, name }: { url: string; ext: string; name: strin
 function ExtractedText({ id, native, ext }: { id: string; native: boolean; ext: string }) {
   const q = useQuery({ queryKey: ['doc-text', id], queryFn: () => api.documentText(id), staleTime: 5 * 60_000 })
   if (q.isLoading) {
-    return <div className="empty"><i className="codicon codicon-loading spin" />Extracting text… (scanned pages are OCR'd, this can take a few seconds)</div>
+    return <div className="empty"><i className="codicon codicon-loading spin" />{t('preview.extracting')}</div>
   }
   if (q.error) return <div className="error-text" style={{ padding: 12 }}>{(q.error as Error).message}</div>
   const parts = q.data?.parts ?? []
@@ -98,11 +99,10 @@ function ExtractedText({ id, native, ext }: { id: string; native: boolean; ext: 
     <div className="col" style={{ gap: 10, padding: 10 }}>
       {!native && (
         <div className="card small preview-note">
-          <i className="codicon codicon-info" /> Browsers can't display <b>.{ext}</b> files, so this is the text the AI worker extracts:
-          exactly what the agent reads. Use download for the original.
+          <i className="codicon codicon-info" /> {t('preview.cantDisplayBefore')} <b>.{ext}</b>{t('preview.cantDisplayAfter')}
         </div>
       )}
-      {parts.length === 0 && <div className="empty">No text found</div>}
+      {parts.length === 0 && <div className="empty">{t('preview.noText')}</div>}
       {parts.map((p, i) => (
         <div key={i} className="col" style={{ gap: 4 }}>
           {(parts.length > 1 || p.parser) && (
@@ -110,11 +110,11 @@ function ExtractedText({ id, native, ext }: { id: string; native: boolean; ext: 
               {parts.length > 1 && <b className="mono">{p.file_name}</b>}
               {p.parser && <span className="badge neutral">{p.parser}</span>}
               {p.source_kind && <span className="badge neutral">{p.source_kind}</span>}
-              {p.pages ? <span>{p.pages} page{p.pages === 1 ? '' : 's'}</span> : null}
-              {p.ocr_mean != null && <span className={`badge ${p.ocr_mean < 0.9 ? 'MEDIUM' : 'success'}`}>OCR mean {p.ocr_mean.toFixed(3)}</span>}
+              {p.pages ? <span>{t(p.pages === 1 ? 'preview.pagesOne' : 'preview.pagesMany', { n: p.pages })}</span> : null}
+              {p.ocr_mean != null && <span className={`badge ${p.ocr_mean < 0.9 ? 'MEDIUM' : 'success'}`}>{t('preview.ocrMean', { value: p.ocr_mean.toFixed(3) })}</span>}
             </div>
           )}
-          {p.error ? <div className="error-text">{p.error}</div> : <pre className="preview-text">{p.text || '(empty)'}</pre>}
+          {p.error ? <div className="error-text">{p.error}</div> : <pre className="preview-text">{p.text || t('review.emptyValue')}</pre>}
           {p.warnings?.map((w) => <div key={w} className="small" style={{ color: 'var(--warning)' }}>{w}</div>)}
         </div>
       ))}
@@ -124,7 +124,7 @@ function ExtractedText({ id, native, ext }: { id: string; native: boolean; ext: 
 
 function CsvTable({ text, delimiter }: { text: string; delimiter: string }) {
   const rows = useMemo(() => parseCsv(text, delimiter).slice(0, 1000), [text, delimiter])
-  if (rows.length === 0) return <div className="empty">Empty file</div>
+  if (rows.length === 0) return <div className="empty">{t('preview.emptyFile')}</div>
   const [head, ...rest] = rows
   return (
     <div style={{ overflow: 'auto', height: '100%' }}>
@@ -141,7 +141,7 @@ async function fetchText(url: string): Promise<string> {
   try {
     res = await fetch(url, { credentials: 'same-origin' })
   } catch {
-    throw new Error('Cannot reach the backend. Is the environment running?')
+    throw new Error(t('preview.backendUnreachable'))
   }
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   const bytes = await res.arrayBuffer()
