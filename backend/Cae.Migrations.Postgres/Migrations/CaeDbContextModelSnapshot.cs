@@ -841,6 +841,9 @@ namespace Cae.Migrations.Postgres.Migrations
                     b.Property<string>("Name")
                         .HasColumnType("text");
 
+                    b.Property<string>("SettingsJson")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GitHubId")

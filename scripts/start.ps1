@@ -478,6 +478,40 @@ function Initialize-DevProject {
     return $ok
 }
 
+# ---- The global `mantis` command ----------------------------------------------------------------------------------
+# An editable uv tool install of ai-worker: `mantis` works from any folder and always runs this checkout's code.
+# Optional: declining (or a failure) only prints a warning.
+function Install-MantisCli {
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $worker = Join-Path $root 'ai-worker'
+    $toolDir = "$(uv tool dir 2>$null)".Trim()
+    $receipt = if ($toolDir) { Join-Path $toolDir 'mantis\uv-receipt.toml' } else { '' }
+    $here = ($worker -replace '\\', '/').TrimEnd('/')
+    # ReadAllText reads UTF-8 (the receipt may hold non-ASCII folder names); Get-Content would use the ANSI code page.
+    $text = if ($receipt -and (Test-Path $receipt)) { [IO.File]::ReadAllText($receipt) } else { '' }
+    if ($text -match ('(?i)editable = "' + [regex]::Escape($here) + '"')) {
+        Write-Ok 'mantis command' 'global, from this checkout'
+        return
+    }
+    $why = if ($text) { 'installed from another folder' } else { 'not installed' }
+    Write-Status '[!]' "mantis command: $why" Yellow
+    if (-not (Confirm-Action 'Install the global mantis command from this checkout? (uv tool install --editable ai-worker)')) {
+        Write-Host "        Later: uv tool install --editable `"$worker`" --force" -ForegroundColor DarkGray
+        return
+    }
+    if (-not (Invoke-Native { uv tool install --editable $worker --force })) {
+        Write-Status '[!]' 'mantis command could not be installed (see above)' Yellow
+        return
+    }
+    Update-SessionPath
+    if (Get-Command mantis -ErrorAction SilentlyContinue) { Write-Ok 'mantis command' 'type mantis -help in any folder' }
+    else {
+        $null = Invoke-Native { uv tool update-shell }
+        Write-Ok 'mantis command' "installed; open a new terminal so $(uv tool dir --bin 2>$null) is on PATH"
+    }
+}
+
 # ---- Project package updates (-CheckUpdates, report only) ---------------------------------------------------------
 function Show-ProjectUpdates {
     Write-Host "`nChecking project packages for updates (report only, nothing is changed)..." -ForegroundColor Cyan
@@ -759,6 +793,7 @@ if (-not $SetupOnly) { Stop-RunningEnvironment }
 if ($updates.Count) { Install-Updates $updates }
 
 if ($Mode -eq "Dev" -and -not (Initialize-DevProject)) { Write-Host "`nFix the items above and run again." -ForegroundColor Yellow; exit 1 }
+Install-MantisCli
 if ($SetupOnly) {
     $r = Invoke-Captured { dotnet restore (Join-Path $root 'CorporateActions.sln') }
     if ($r.Ok) { Write-Ok '.NET packages' 'dotnet restore' } else { Write-Failure '.NET packages (dotnet restore)' $r; exit 1 }

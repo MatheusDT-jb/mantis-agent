@@ -103,7 +103,7 @@ Os dois têm o mesmo resultado no lote de exemplo. Veja o [planning/08](planning
 | 07 | Telecom Norte (**scan**) | JCP | `APPROVED_WITH_NOTES` | OCR com as linhas fracas relidas; o Copilot leu a imagem da página e confirmou o tipo e os valores do OCR; a `AM-001` corrobora os valores |
 | 08 | Construtora Horizonte | Bonificação 1:20 | `HUMAN_REVIEW` (alta) | Emissor **fora dos golden records** (`GR-001`) |
 
-`uv run cae eval` contra o gabarito feito à mão ([expected.json](ai-worker/tests/eval/expected/expected.json)):
+`uv run python -m app.devtools eval` contra o gabarito feito à mão ([expected.json](ai-worker/tests/eval/expected/expected.json)):
 **acurácia de campos 100%, classificação 8/8, roteamento 8/8, 0 valores sem evidência**, nos dois modos de pipeline (só
 Copilot: cerca de 25 créditos de IA para o lote). O [`output/`](output) versionado foi gerado com a investigação do
 Copilot ligada; sem o Copilot (`--no-copilot`) a acurácia é a mesma, e os avisos 03 e 07 vão para revisão humana.
@@ -143,6 +143,24 @@ primeira visita.
 - Um **PAT fine-grained** (`github_pat_…`) com a permissão *Copilot Requests*. Tokens clássicos `ghp_…` são recusados
   pela API do Copilot.
 
+### O comando `mantis`
+
+O script de início oferece instalar o comando global `mantis` (uma instalação *editable* do `ai-worker` com o `uv tool`,
+então ele sempre roda o código deste checkout). Depois ele funciona em qualquer pasta, e caminhos relativos valem a partir
+da pasta atual. Sem o script: `uv tool install --editable ./ai-worker`.
+
+| Comando | O que faz |
+|---|---|
+| `mantis -auth` | Login no GitHub (Copilot) pelo Device Flow: mostra o código e a URL. Guarda o token no cofre de credenciais do sistema, confere o Copilot e lista os modelos. Se o app estiver rodando, já faz o login nele também |
+| `mantis -r -d <documentos> [-gr <golden.csv>]` | Roda o fluxo **pelo app**, com as suas *Run settings* salvas no app (modo do pipeline, modelos, política). Confere o app, o login e se os modelos estão disponíveis; envia os documentos (e o CSV, que vira o conjunto ativo do app; sem `-gr`, usa o ativo), acompanha a execução e salva os JSONs e o relatório de exceções em `./mantis-output/<run>`. Ctrl+C cancela a execução |
+| `mantis -simple -r -d <documentos> -gr <golden.csv>` | O mesmo fluxo **só nesta máquina, com o Copilot** do `mantis -auth`: nada é enviado nem guardado no app. Usa as configurações lidas do app pela última vez |
+| `mantis -tel [<run>]` | Lista as **suas** execuções no app; escolha uma (ou passe o número ou o id) para ver os KPIs: documentos, decisões, qualidade dos dados, tempos, uso e custo de IA, e os dados por documento |
+| `mantis -help` | A ajuda completa (também `-o <pasta>` para a saída e `-url` para o endereço do app) |
+
+O `mantis` acha o app sozinho: no Desenvolvimento o backend grava o próprio endereço em `~/.mantis/app.json`; no estilo
+Produção ele usa http://localhost:8088. As *Run settings* agora ficam salvas por usuário no app, então a interface e a
+CLI usam as mesmas escolhas.
+
 <details>
 <summary><b>Usar via MCP</b> (terminal, IDE, harness)</summary>
 
@@ -159,14 +177,14 @@ Exemplo completo: `cd e2e && npm run mcp -- --token <token>`. Detalhes no [plann
 </details>
 
 <details>
-<summary><b>Rodar o agente sem o app (CLI, a entrega do case)</b></summary>
+<summary><b>Rodar o agente sem o app (ferramentas de desenvolvimento, a entrega do case)</b></summary>
 
 ```powershell
 cd ai-worker
 uv sync
-uv run cae run                # ../documents + "../golden_records/golden records.csv" → ../output
-uv run cae run --no-copilot   # pula a investigação (itens incertos vão direto para revisão humana)
-uv run cae eval               # compara ../output com o gabarito feito à mão
+uv run python -m app.devtools run                # ../documents + "../golden_records/golden records.csv" → ../output
+uv run python -m app.devtools run --no-copilot   # pula a investigação (itens incertos vão direto para revisão humana)
+uv run python -m app.devtools eval               # compara ../output com o gabarito feito à mão
 ```
 
 A investigação precisa de `COPILOT_GITHUB_TOKEN` (um PAT fine-grained, como acima) ou de `--github-token`. Sem token a
@@ -270,15 +288,16 @@ dados do provedor (retenção, região) e a classificação da informação.
 
 ## Testes e avaliação
 
-- **AI worker:** 60 testes em Python (regras, normalizadores, calibração do Laya, modo só Copilot, saneamento das
+- **AI worker:** 92 testes em Python (regras, normalizadores, calibração do Laya, modo só Copilot, saneamento das
   propostas do assistente, captura de uso, cancelamento, perfil de modelos, limites de tamanho, ZIP-bomb, limpeza
-  das pastas temporárias, delegação para clientes MCP: pausa, retomada, citação inventada, tarefa pulada), mais o
-  `cae eval` nos 8 avisos rotulados.
-- **Backend:** 35 testes (`dotnet test backend/Cae.Backend.Tests`): telemetria; criptografia (ida e volta nos limites
-  de bloco, adulteração, blocos trocados ou truncados, leitura por faixa, rotação e chave errada); API com
-  autenticação, escopos, tokens revogados ou expirados, uploads acima do limite (413) e verificação de que nada
-  legível fica em disco; migração dos dados antigos para criptografados; servidor MCP (tokens, escopos, Origin,
-  ida e volta de uma tarefa delegada, erros de schema, cancelamento).
+  das pastas temporárias, o comando `mantis` contra um backend simulado, delegação para clientes MCP: pausa,
+  retomada, citação inventada, tarefa pulada), mais o `python -m app.devtools eval` nos 8 avisos rotulados.
+- **Backend:** 44 testes (`dotnet test backend/Cae.Backend.Tests`): telemetria; eventos do worker → linhas de uso;
+  validação das *Run settings* por usuário; criptografia (ida e volta nos limites de bloco, adulteração, blocos
+  trocados ou truncados, leitura por faixa, rotação e chave errada); API com autenticação, escopos, tokens revogados
+  ou expirados, uploads acima do limite (413) e verificação de que nada legível fica em disco; migração dos dados
+  antigos para criptografados; servidor MCP (tokens, escopos, Origin, ida e volta de uma tarefa delegada, erros de
+  schema, cancelamento).
 - **MCP de ponta a ponta:** `e2e/mcp-client.mjs` envia os 8 avisos por MCP, responde às tarefas citando o documento e
   grava as saídas localmente, conferidas contra o manifesto; as decisões batem com a referência.
 - **Ponta a ponta:** o Playwright no Edge percorre o app inteiro em 3 suítes (aplicação, troca de ambientes e as
@@ -303,7 +322,7 @@ dados do provedor (retenção, região) e a classificação da informação.
 ## Estrutura do repositório
 
 ```
-ai-worker/   Python 3.12 · FastAPI · LangGraph · clientes Laya / Ollama · agentes do Copilot SDK · regras · CLI (cae)
+ai-worker/   Python 3.12 · FastAPI · LangGraph · clientes Laya / Ollama · agentes do Copilot SDK · regras · comando mantis
 backend/     API .NET 10 (minimal APIs, SignalR, EF Core) + migrações (SQLite, PostgreSQL) + testes + Demo/ (execução do tour)
 frontend/    React + TypeScript (Vite): área de trabalho em 3 colunas, painel, revisão, telemetria, tour, EN/PT
 aspire/      Aspire AppHost (Desenvolvimento / estilo Produção) + ServiceDefaults

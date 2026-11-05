@@ -27,6 +27,8 @@ public class User
     public string? AvatarUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime LastLoginAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Run settings (pipeline mode, models per step, policy, Copilot double-check) shared by the UI and the mantis CLI.</summary>
+    public string? SettingsJson { get; set; }
     public List<Credential> Credentials { get; set; } = [];
 }
 

@@ -68,6 +68,6 @@ Docs 02 and 06 are auto-approved in Copilot-only mode: Copilot is confident abou
 
 | Layer | Files |
 |---|---|
-| Worker | `agents/copilot_pipeline.py` (Copilot classifier/extractor), `agents/factory.py` (wiring), `core/classify.py` (`classify_with_model`, shared keyword guard), `core/pipeline.py` (`RunConfig.mode`, `cloud`), `app/main.py` (`pipeline_mode`, `models`, `/health` → `ollama_models`), `app/cli.py` (`--mode`, `--classify-model`, `--extract-model`, `--copilot-model`) |
+| Worker | `agents/copilot_pipeline.py` (Copilot classifier/extractor), `agents/factory.py` (wiring), `core/classify.py` (`classify_with_model`, shared keyword guard), `core/pipeline.py` (`RunConfig.mode`, `cloud`), `app/main.py` (`pipeline_mode`, `models`, `/health` → `ollama_models`), `app/devtools.py` (formerly `app/cli.py`: `--mode`, `--classify-model`, `--extract-model`, `--copilot-model`) |
 | Backend | `Run.PipelineMode` / `ModelsJson` + migrations, `POST /api/runs` (`pipelineMode`, `models`; Copilot-only requires sign-in), chat / review assist `model` |
 | Frontend | `SettingsModal.tsx` (mode cards, pipeline diagram with model pickers, assistant models), `store.ts` (`pipelineMode`, `models`) |

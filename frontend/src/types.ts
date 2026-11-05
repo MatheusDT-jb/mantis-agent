@@ -47,6 +47,14 @@ export interface Me {
   copilot?: CopilotStatus | null
 }
 
+/** Run settings saved per user in the app (shared with the mantis CLI). */
+export interface UserSettings {
+  pipelineMode: 'hybrid' | 'copilot'
+  useCopilot: boolean
+  policyProfile: string
+  models: Record<string, string>
+}
+
 export interface RunStep {
   documentName: string
   stage: string

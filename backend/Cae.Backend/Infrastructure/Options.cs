@@ -33,6 +33,10 @@ public class CaeOptions
     public McpOptions Mcp { get; set; } = new();
 
     public long MaxUploadRequestBytes => MaxDocumentBytes * MaxDocumentsPerUpload + 1024 * 1024;
+    /// <summary>Development: write ~/.mantis/app.json so the mantis CLI can find this backend (see CliDiscovery).</summary>
+    public bool WriteCliDiscovery { get; set; } = true;
+    /// <summary>Overrides the discovery file location (default: $MANTIS_HOME/app.json or ~/.mantis/app.json).</summary>
+    public string? CliDiscoveryPath { get; set; }
 }
 
 /// <summary>MCP interface (planning/11). Bound from <c>Cae:Mcp</c>.</summary>

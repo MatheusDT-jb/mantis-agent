@@ -178,6 +178,7 @@ app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, Ht
     })).AllowAnonymous();
 app.MapAuth();
 app.MapTokens();
+app.MapMe();
 app.MapDocuments();
 app.MapGolden();
 app.MapRuns();
