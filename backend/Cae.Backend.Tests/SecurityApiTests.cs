@@ -169,9 +169,12 @@ public class SecurityApiTests
         foreach (var bad in new[] { revoked, expired, "cae_pat_notavalidtoken", AccessTokenFormat.Generate() })
         {
             using var c = host.Client(bad);
-            var r = await c.GetAsync("/api/documents");
+            var r = await c.GetAsync("/api/runs");
             Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
-            Assert.Contains("invalid_token", r.Headers.WwwAuthenticate.ToString());
+            var challenge = string.Join(" ", r.Headers.GetValues("WWW-Authenticate"));
+            Assert.Contains("invalid_token", challenge);
+            // Kestrel refuses non-ASCII header values with a 500 (the test server doesn't check them)
+            Assert.All(challenge, ch => Assert.InRange(ch, ' ', '~'));
         }
     }
 

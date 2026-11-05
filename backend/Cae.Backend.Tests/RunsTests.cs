@@ -132,6 +132,12 @@ public class RunsTests
         Assert.Equal(3, third["number"]!.GetValue<int>());
         var superseded = (await c.GetFromJsonAsync<JsonArray>($"/api/reviews?runId={runId}"))!.Single()!;
         Assert.Equal("superseded", superseded["status"]!.GetValue<string>());
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            // the record leaves execution #1's review queue too
+            var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+            Assert.Equal("superseded", (await db.Records.SingleAsync(r => r.ExecutionId == Guid.Parse(e1))).ReviewState);
+        }
         var resolve = await c.PostAsJsonAsync($"/api/reviews/{superseded["id"]}/resolve", new { action = "approve", justification = "ok" });
         Assert.Equal(HttpStatusCode.Conflict, resolve.StatusCode);
         await CompleteAsync(host, third["id"]!.GetValue<string>());
@@ -175,6 +181,44 @@ public class RunsTests
     }
 
     [Fact]
+    public async Task A_review_refreshes_the_manifest_with_the_new_output_hashes()
+    {
+        var worker = new FakeWorker();
+        using var host = Host(worker);
+        using var c = await SignUpAsync(host, "ana@example.com");
+        await GoldenAsync(c);
+        var runId = await CreateRunAsync(c, "Manifest");
+        await UploadAsync(c, runId, ("a.txt", "AVISO A"));
+        var e1 = (await ExecuteAsync(c, runId))["id"]!.GetValue<string>();
+        await RecordAsync(host, e1, "a.txt", "HUMAN_REVIEW");
+        using (var internalClient = host.Client())
+        {
+            internalClient.DefaultRequestHeaders.Add("X-Internal-Key", "test-internal-key");
+            foreach (var (name, content) in new[] { ("a.json", "{\"v\":1}"), ("run_manifest.json", "{\"run_id\":\"x\",\"inputs\":[{\"file\":\"a.txt\"}],\"outputs\":[]}") })
+            {
+                var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(content)), "file", name } };
+                Assert.Equal(HttpStatusCode.OK, (await internalClient.PostAsync($"/internal/executions/{e1}/artifacts", form)).StatusCode);
+            }
+        }
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+        var runs = scope.ServiceProvider.GetRequiredService<RunService>();
+        var execution = await db.Executions.SingleAsync(e => e.Id == Guid.Parse(e1));
+        var record = await db.Records.SingleAsync(r => r.ExecutionId == execution.Id);
+        await runs.RegenerateOutputsAsync(execution, record, default);
+
+        var latest = await runs.LatestArtifactsAsync(execution.Id, default);
+        var manifest = JsonNode.Parse(await runs.ReadArtifactTextAsync(latest.Single(a => a.Name == "run_manifest.json"), default))!;
+        Assert.Equal(2, latest.Single(a => a.Name == "run_manifest.json").Version);
+        Assert.Equal("a.txt", manifest["inputs"]![0]!["file"]!.GetValue<string>()); // kept as the worker wrote it
+        var listed = manifest["outputs"]!.AsArray().ToDictionary(o => o!["file"]!.GetValue<string>(), o => o!["sha256"]!.GetValue<string>());
+        var recordFile = latest.Single(a => a.Name == "a.json");
+        Assert.Equal(2, recordFile.Version); // the reviewed record replaced the worker's file
+        Assert.Equal(recordFile.Sha256, listed["a.json"]);
+        Assert.DoesNotContain("run_manifest.json", listed.Keys);
+    }
+
+    [Fact]
     public async Task Accounts_only_see_their_own_runs_documents_golden_sets_and_executions()
     {
         var worker = new FakeWorker();
@@ -191,7 +235,7 @@ public class RunsTests
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/runs"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/runs?archived=true"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/golden-sets"))!);
-        Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>($"/api/golden-sets/{golden}/records"))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await bruno.GetAsync($"/api/golden-sets/{golden}/records")).StatusCode);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/reviews"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/telemetry/runs"))!);
         Assert.Empty((await bruno.GetFromJsonAsync<JsonArray>("/api/telemetry/documents"))!);

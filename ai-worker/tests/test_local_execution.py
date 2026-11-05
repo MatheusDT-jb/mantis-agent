@@ -135,3 +135,13 @@ def test_kit_and_preview_endpoints(api):  # noqa: F811
     text = base64.b64encode(b"AVISO\nlinha dois").decode()
     parts = client.post("/v1/preview", headers=h, json={"file_name": "a.txt", "content_b64": text}).json()["parts"]
     assert "linha dois" in parts[0]["page_texts"][0]["text"]
+
+
+def test_verify_reports_a_kept_event_type_the_wording_contradicts(api, monkeypatch):  # noqa: F811
+    client, h = api
+    _serve_documents(monkeypatch, {"d1": DOC.read_bytes()})
+    wrong = {"event_type": "DIVIDENDO", "confidence": 0.95, "reason": "guess"}
+    r = client.post("/v1/records/verify", headers=h, json=_verify_body({DOC.name: {"classification": wrong, "extraction": _extract_answer()}}))
+    v = r.json()["verification"][0]
+    assert v["decision"] != "AUTO_APPROVED"
+    assert any("wording points to JCP" in c for c in v["changes"]) or v["event_type"] == "JCP", v

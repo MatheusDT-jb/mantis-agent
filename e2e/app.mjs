@@ -4,7 +4,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour, signIn, unlinkGitHub } from './lib.mjs'
+import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour, signIn, linkGitHub, unlinkGitHub, HEADLESS, E2E_ACCOUNT } from './lib.mjs'
+
+// E2E_EMAIL: a fresh account for a re-run on the same environment (the suite expects an account with no data yet)
+const ACCOUNT = process.env.E2E_EMAIL ? { ...E2E_ACCOUNT, email: process.env.E2E_EMAIL } : E2E_ACCOUNT
 
 const BASE = process.env.BASE_URL
 if (!BASE) throw new Error('Set BASE_URL to the frontend URL')
@@ -14,9 +17,9 @@ const PDFS = fs.readdirSync(DOCS).filter((f) => f.endsWith('.pdf')).sort()
 const EXPECTED = JSON.parse(fs.readFileSync(path.join(REPO, 'ai-worker', 'tests', 'eval', 'expected', 'expected.json'), 'utf8'))
 const EXTRA = ['aviso_jcp.docx', 'eventos.xlsx', 'eventos.csv', 'notas.md', 'aviso.html', 'evento.json', 'aviso.eml', 'aviso_scan.png', 'pacote.zip']
 
-const suite = new Suite('1-app', 'Application test (Development · no data)')
+const suite = new Suite('1-app', 'Application test (Development · no data)', { area: 'Application' })
 const ctx = await chromium.launchPersistentContext(path.join(ROOT, '.profile'), {
-  channel: 'msedge', headless: false, viewport: { width: 1600, height: 940 }, acceptDownloads: true,
+  channel: 'msedge', headless: HEADLESS, viewport: { width: 1600, height: 940 }, acceptDownloads: true,
 })
 const page = ctx.pages()[0] ?? (await ctx.newPage())
 await englishNoTour(ctx)
@@ -84,24 +87,30 @@ async function waitRun(id, timeout) {
 // ------------------------------------------------------------------ A. setup & sign-in
 suite.startSection('Setup and Copilot sign-in', 'Fresh Development environment ("No data"). The e2e account signs in; the tester links GitHub with a fine-grained PAT.')
 await suite.step(page, 'Open the application (signed in, GitHub not linked yet, empty environment)', async (t) => {
-  await signIn(ctx, BASE)
+  await signIn(ctx, BASE, ACCOUNT)
   await page.goto(BASE)
   await page.locator('header.titlebar').waitFor()
   t.check(await page.locator('[data-testid=account-menu]').count() > 0, 'account menu not rendered')
   t.check(await page.getByText('Link GitHub to use Copilot').count() > 0 || (await page.locator('footer').innerText()).includes('Copilot ready'), 'Copilot panel not rendered')
 })
-await suite.step(page, 'Wait for the user to link GitHub in Account → GitHub & Copilot (up to 60 min)', async (t) => {
+await suite.step(page, 'Link GitHub (Copilot) to the account: a fine-grained PAT from COPILOT_GITHUB_TOKEN, else by hand (up to 60 min)', async (t) => {
+  const pat = process.env.COPILOT_GITHUB_TOKEN
+  if (pat) {
+    const r = await linkGitHub(ctx, BASE, pat)
+    t.check(r.ok(), `linking the PAT failed: ${r.status()}`)
+    await page.reload()
+  }
   await waitFor(async () => (await page.locator('footer').innerText()).includes('Copilot ready'),
-    { timeout: 60 * 60_000, interval: 3000, what: 'GitHub link' })
+    { timeout: pat ? 90_000 : 60 * 60_000, interval: 3000, what: 'GitHub link' })
   const me = await api('/api/auth/me')
   t.check(me.github?.linked, 'API says GitHub is not linked')
-  t.note(`Signed in as ${me.account.email}; GitHub ${me.github.login}; Copilot ok=${me.copilot?.ok}`)
+  t.note(`Signed in as ${me.account.email}; GitHub ${me.github.login} (${pat ? 'PAT from the environment' : 'linked by the tester'}); Copilot ok=${me.copilot?.ok}`)
 })
 
 // ------------------------------------------------------------------ B. shell & API
 suite.startSection('Application shell and API', 'Header, status bar, theme, API reference and health endpoints.')
 await suite.step(page, 'Status bar: Development · no data, AI worker ok, Copilot ready', async (t) => {
-  const f = await page.locator('footer').innerText()
+  const f = await waitFor(async () => { const x = await page.locator('footer').innerText(); return x.includes('Dev mode') && x.includes('AI worker') ? x : null }, { timeout: 20_000, what: 'status bar' })
   t.check(f.includes('Dev mode') && f.includes('no data'), `status bar: ${f}`)
   t.check(f.includes('AI worker ok'), 'AI worker not ok')
   t.check(f.includes('Copilot ready'), 'Copilot not ready')
@@ -193,10 +202,15 @@ await page.locator('input[placeholder^="Filter by issuer"]').fill('')
 
 // ------------------------------------------------------------------ E. documents
 suite.startSection('Documents', 'Upload of the 8 notices plus one file per supported format; duplicate, unsupported type and delete.')
-await suite.step(page, `Upload ${PDFS.length - 1} more notices and ${EXTRA.length} files in other formats`, async (t) => {
-  await page.locator('input[type=file][multiple]').setInputFiles([...PDFS.slice(1).map((f) => path.join(DOCS, f)), ...EXTRA.map((f) => path.join(FIX, f))])
+await suite.step(page, `Upload ${PDFS.length - 1} more notices and ${EXTRA.length} files in other formats (at most 10 per upload)`, async (t) => {
+  const files = [...PDFS.slice(1).map((f) => path.join(DOCS, f)), ...EXTRA.map((f) => path.join(FIX, f))]
+  // one drop of 16 files: the first 10 are uploaded and the rest are refused with the limit message (planning/10 §3)
+  await page.locator('input[type=file][multiple]').setInputFiles(files)
+  const limit = await waitFor(async () => (await page.locator('.panel .error-text').allInnerTexts()).find((x) => /At most 10 documents per upload/.test(x)), { what: 'limit message' })
+  await waitFor(async () => (await docCount()) === 11, { timeout: 60_000, what: 'first 10 uploads' })
+  await page.locator('input[type=file][multiple]').setInputFiles(files.slice(10))
   const n = await waitFor(async () => { const c = await docCount(); return c === PDFS.length + EXTRA.length ? c : 0 }, { timeout: 60_000, what: 'uploads' })
-  t.note(`${n} documents listed`)
+  t.note(`"${limit}" · ${n} documents listed after the second upload`)
 })
 await suite.step(page, 'Duplicate upload is detected (same SHA-256)', async (t) => {
   const before = await docCount()
@@ -332,7 +346,8 @@ await suite.step(page, 'Record viewer (fields, confidence breakdown, evidence)',
   // a row click opens its Route details; every details panel has "Open result" (the Result column is a plain badge)
   const row = page.locator('table.matrix tbody tr', { hasText: '03_siderurgica' })
   await click(row.locator('td.doc'))
-  await click(page.locator('.step-details [data-tour="open-result"]'))
+  // dispatched: the button sits at the bottom of the details panel, under the status bar at this viewport size
+  await press(page.locator('.step-details [data-tour="open-result"]'))
   await page.locator('.modal').waitFor()
   await sleep(1200)
 })

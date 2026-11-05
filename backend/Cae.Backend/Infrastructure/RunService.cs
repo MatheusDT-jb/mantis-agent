@@ -154,13 +154,22 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         return run;
     }
 
-    private Task SupersedeOlderReviewsAsync(RunSpec spec, Execution run, CancellationToken ct)
+    private Task SupersedeOlderReviewsAsync(RunSpec spec, Execution run, CancellationToken ct) =>
+        SupersedeOlderReviewsAsync(spec.Run.Id, run.Id, spec.Documents.Select(d => d.FileName).ToList(), ct);
+
+    /// <summary>
+    /// Open reviews of the run's older executions for documents <paramref name="newExecutionId"/> processed again become
+    /// superseded (planning/13 E10), and their records leave those executions' review queues.
+    /// </summary>
+    public async Task SupersedeOlderReviewsAsync(Guid runId, Guid newExecutionId, List<string> names, CancellationToken ct)
     {
-        var names = spec.Documents.Select(d => d.FileName).ToList();
-        var (runId, newId) = (spec.Run.Id, run.Id);
-        var olderExecutions = db.Executions.Where(e => e.RunId == runId && e.Id != newId).Select(e => e.Id);
-        return db.ReviewTasks.Where(t => t.Status == ReviewStatus.Open && names.Contains(t.DocumentName) && olderExecutions.Contains(t.ExecutionId))
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, ReviewStatus.Superseded), ct);
+        var olderExecutions = db.Executions.Where(e => e.RunId == runId && e.Id != newExecutionId).Select(e => e.Id);
+        var open = db.ReviewTasks.Where(t => t.Status == ReviewStatus.Open && names.Contains(t.DocumentName) && olderExecutions.Contains(t.ExecutionId));
+        // their records leave the older execution's review queue (the dashboard counts pending records)
+        var recordIds = open.Select(t => t.RecordRowId);
+        await db.Records.Where(r => recordIds.Contains(r.Id) && r.ReviewState == "pending")
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewState, "superseded"), ct);
+        await open.ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, ReviewStatus.Superseded), ct);
     }
 
     public async Task ApplyEventsAsync(Execution run, JsonArray events, CancellationToken ct)
@@ -391,6 +400,27 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
             }
         }
         catch (Exception e) { log.LogWarning(e, "Could not regenerate exceptions report"); }
+        await RefreshManifestAsync(run, ct);
+    }
+
+    /// <summary>
+    /// A new version of run_manifest.json listing the current outputs and their SHA-256, so clients can still check
+    /// the files after a review changed some of them (inputs and run metadata are kept as written by the worker).
+    /// </summary>
+    private async Task RefreshManifestAsync(Execution run, CancellationToken ct)
+    {
+        var latest = await LatestArtifactsAsync(run.Id, ct);
+        var current = latest.FirstOrDefault(a => a.Name == "run_manifest.json");
+        if (current is null) return; // outputs not written yet: the worker writes the manifest at the end
+        JsonObject manifest;
+        try { manifest = JsonNode.Parse(await ReadArtifactTextAsync(current, ct)) as JsonObject ?? []; }
+        catch (JsonException) { manifest = []; }
+        manifest["outputs"] = new JsonArray(latest.Where(a => a.Name != "run_manifest.json")
+            .Select(a => (JsonNode)new JsonObject { ["file"] = a.Name, ["sha256"] = a.Sha256 }).ToArray());
+        manifest["updated_at"] = DateTime.UtcNow.ToString("O");
+        manifest["updated_by"] = "human review";
+        await SaveArtifactAsync(run.Id, "run_manifest.json",
+            Encoding.UTF8.GetBytes(manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })), ct);
     }
 
     public async Task<object> SummaryAsync(Guid runId, CancellationToken ct)

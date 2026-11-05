@@ -110,6 +110,10 @@ def verification_report(record, proposal: dict[str, Any]) -> dict[str, Any]:
     final_type = record.classification.event_type if record.classification else None
     if proposed_type and final_type and proposed_type != final_type:
         changes.append(f"event type {proposed_type} → {final_type} (the body of the notice says otherwise)")
+    keyword_type = record.classification.keyword_label if record.classification else None
+    if final_type and keyword_type and keyword_type != final_type:
+        changes.append(f"event type {final_type} kept from your answer, but the notice's wording points to {keyword_type}: "
+                       "the classification is flagged for review")
     rejected = [f["field"] for f in fields if f["outcome"] == "rejected"]
     if rejected:
         changes.append(f"not found in the document, dropped: {', '.join(rejected)}")

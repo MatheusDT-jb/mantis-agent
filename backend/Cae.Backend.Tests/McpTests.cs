@@ -158,11 +158,18 @@ public class McpTests
         },
     };
 
-    internal static string GoldenCsv()
+    internal static string GoldenCsv() => File.ReadAllText(Path.Combine(RepoRoot(), "golden_records", "golden records.csv"));
+
+    /// <summary>The repository root: from the build output, or from this source file when the build output is elsewhere (--artifacts-path).</summary>
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "golden_records"))) dir = dir.Parent;
-        return File.ReadAllText(Path.Combine(dir!.FullName, "golden_records", "golden records.csv"));
+        DirectoryInfo? Find(string start)
+        {
+            var dir = new DirectoryInfo(start);
+            while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "golden_records"))) dir = dir.Parent;
+            return dir;
+        }
+        return (Find(AppContext.BaseDirectory) ?? Find(Path.GetDirectoryName(source)!))!.FullName;
     }
 
     private static ApiHost Host(FakeWorker worker) => new(services: s =>

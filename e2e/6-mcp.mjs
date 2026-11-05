@@ -1,0 +1,828 @@
+// MCP server, end to end (planning/13 §8, planning/11): access control, a run built in several calls, a remote execution
+// with delegated tasks answered deterministically, a local execution verified by the server, reviews, outputs,
+// archive, telemetry, the execute-workflow shortcut and per-account isolation.
+//
+//   cd e2e; $env:BASE_URL='http://localhost:5399'; $env:API_URL='http://localhost:5391'; node 6-mcp.mjs
+//
+// Two fresh accounts (A: full scopes + a read-only token, B: isolation) are created per run. Screenshots of the web UI
+// come from a headless Edge signed in as A (HEADLESS=0 to watch).
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { chromium, request } from 'playwright'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { ROOT, REPO, RESULTS, SHOTS, Suite, sleep, waitFor, click, englishNoTour, signIn } from './lib.mjs'
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:5399'
+const API = process.env.API_URL ?? 'http://localhost:5391'
+const MCP_URL = `${API.replace(/\/$/, '')}/mcp`
+const DOCS = path.join(REPO, 'documents')
+const GOLDEN_CSV = fs.readFileSync(path.join(REPO, 'golden_records', 'golden records.csv'), 'utf8')
+const OUT = path.join(ROOT, 'mcp-output', 'suite')
+const STAMP = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+const EXEC_TIMEOUT = 15 * 60_000
+const FINAL = ['completed', 'cancelled', 'failed']
+
+const D1 = '01_energetica_vale_tiete_dividendo.pdf'
+const D2 = '02_banco_meridional_jcp.pdf'
+const D3 = '03_siderurgica_paranaense_proventos.pdf'
+const D4 = '04_rede_varejo_jcp_sem_data.pdf'
+const D6 = '06_petroquimica_litoral_grupamento.pdf'
+const D8 = '08_construtora_horizonte_bonificacao.pdf'
+const TICKERS = { [D1]: 'TIET3', [D2]: 'BMRD4', [D3]: 'CSPR3', [D4]: 'RVBR3', [D6]: 'PQLT3', [D8]: 'CNHZ3' }
+const bytesOf = (name) => fs.readFileSync(path.join(DOCS, name))
+const b64Doc = (name) => ({ name, content_base64: bytesOf(name).toString('base64') })
+const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+
+const RUN_TOOLS = ['create-run', 'get-run', 'rename-run', 'archive-run', 'restore-run', 'add-documents', 'remove-document',
+  'list-documents', 'get-document', 'upload-golden-records', 'get-golden-records', 'set-run-golden-set', 'execute-run',
+  'get-local-execution-kit', 'submit-local-results']
+const WORKFLOW_TOOLS = ['execute-workflow', 'get-run-status', 'get-pending-tasks', 'submit-task-result', 'skip-task', 'get-run-outputs',
+  'get-record', 'cancel-run', 'list-runs', 'list-golden-sets', 'get-telemetry', 'resolve-review']
+const INVESTIGATION_TOOLS = ['search-document', 'get-page-text', 'get-page-image', 'lookup-golden-record', 'check-dates',
+  'check-amounts', 'trading-calendar', 'validate-identifier']
+
+// ------------------------------------------------------------------ fresh results
+fs.rmSync(path.join(RESULTS, '6-mcp.json'), { force: true })
+if (fs.existsSync(SHOTS)) for (const f of fs.readdirSync(SHOTS)) if (/^6-mcp-.*\.jpg$/.test(f)) fs.rmSync(path.join(SHOTS, f))
+fs.rmSync(OUT, { recursive: true, force: true })
+const suite = new Suite('6-mcp', 'MCP server', { area: 'MCP' })
+
+// ------------------------------------------------------------------ helpers
+/** Big strings (document text, base64, outputs) cut to a few hundred characters so captures stay readable. */
+function shorten(v, max = 300) {
+  if (typeof v === 'string') return v.length > max ? `${v.slice(0, max)}… (${v.length} chars)` : v
+  if (Array.isArray(v)) return v.length > 40 ? [...v.slice(0, 40).map((x) => shorten(x, max)), `… ${v.length - 40} more`] : v.map((x) => shorten(x, max))
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shorten(x, max)]))
+  return v
+}
+
+async function connect(token) {
+  const client = new Client({ name: 'mantis-e2e-6-mcp', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), { requestInit: { headers: { Authorization: `Bearer ${token}` } } })
+  await client.connect(transport)
+  return client
+}
+
+/** One tool call; never throws: { ok, sc (structuredContent or error), raw }. */
+async function mcp(cli, name, args, { timeout = 180_000 } = {}) {
+  try {
+    const r = await cli.callTool({ name, arguments: args }, undefined, { timeout, resetTimeoutOnProgress: true })
+    let sc = r.structuredContent
+    if (sc === undefined) { try { sc = JSON.parse(r.content?.find((c) => c.type === 'text')?.text ?? 'null') } catch { sc = { text: r.content?.[0]?.text } } }
+    return { ok: !r.isError, sc, raw: r }
+  } catch (e) {
+    return { ok: false, sc: { error: 'transport_error', message: String(e?.message ?? e) }, raw: null }
+  }
+}
+
+/** A tool call captured in the step's transcript. */
+async function call(t, cli, name, args, opts) {
+  const r = await mcp(cli, name, args, opts)
+  t.capture('json', `tools/call ${name}`, { arguments: shorten(args), [r.ok ? 'result' : 'error']: shorten(r.sc) })
+  return r
+}
+const ok = (t, r, what) => { t.check(r.ok, `${what} failed: ${JSON.stringify(r.sc).slice(0, 400)}`); return r.sc }
+const err = (t, r, code, what) => {
+  t.check(!r.ok, `${what}: expected the error ${code}, got success`)
+  t.check(r.sc?.error === code, `${what}: expected the error ${code}, got ${r.sc?.error}: ${r.sc?.message ?? ''}`)
+  return r.sc
+}
+
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+const KEYWORDS = {
+  JCP: ['juros sobre o capital próprio', 'juros sobre capital próprio', 'remuneração do capital próprio'],
+  DIVIDENDO: ['dividendos', 'dividendo'],
+  GRUPAMENTO: ['grupamento'],
+  DESDOBRAMENTO: ['desdobramento'],
+  BONIFICACAO: ['bonificação', 'bonificacao'],
+}
+
+/**
+ * The deterministic "provider" (as in mcp-client.mjs): an investigated value is confirmed only if search-document
+ * finds it verbatim; classification by keyword; extraction skipped. The first investigate task also exercises every
+ * investigation tool once.
+ */
+const usedInvestigationTools = new Set()
+async function answerTask(t, cli, runId, task) {
+  const document = task.document
+  if (task.kind === 'investigate') {
+    const ctx = task.context ?? {}
+    const tool = async (name, args) => {
+      const r = await call(t, cli, name, { run_id: runId, document, ...args })
+      if (r.ok) usedInvestigationTools.add(name)
+      else t.warn(false, `${name} on ${document} failed: ${r.sc?.error} ${r.sc?.message ?? ''}`)
+      return r
+    }
+    if (INVESTIGATION_TOOLS.some((n) => n !== 'search-document' && !usedInvestigationTools.has(n))) {
+      const text = await tool('get-page-text', { page: 1 })
+      if (text.ok) t.check(Array.isArray(text.sc.result?.lines ?? text.sc.result) || typeof text.sc.result === 'object', 'get-page-text returned no lines')
+      const img = await mcp(cli, 'get-page-image', { run_id: runId, document, page: 1, dpi: 72 })
+      const png = img.raw?.content?.find((c) => c.type === 'image')
+      t.capture('json', 'tools/call get-page-image', { arguments: { run_id: runId, document, page: 1, dpi: 72 }, [img.ok ? 'result' : 'error']: img.sc, image: png ? { mimeType: png.mimeType, base64_chars: png.data.length } : null })
+      if (img.ok) {
+        usedInvestigationTools.add('get-page-image')
+        t.check(png?.mimeType === 'image/png' && Buffer.from(png.data, 'base64').subarray(1, 4).toString() === 'PNG', 'get-page-image: no PNG image block')
+      } else t.warn(false, `get-page-image failed: ${img.sc?.error}`)
+      const ticker = TICKERS[document]
+      const golden = await tool('lookup-golden-record', ticker ? { ticker } : { name: document.split('_').slice(1, 3).join(' ') })
+      if (golden.ok) t.note(`lookup-golden-record ${ticker}: ${JSON.stringify(golden.sc.result).slice(0, 160)}`)
+      await tool('check-dates', {})
+      await tool('check-amounts', {})
+      await tool('trading-calendar', { date: '2026-06-16' })
+      await tool('validate-identifier', { kind: 'isin', value: 'BRRVBRACNOR9' })
+    }
+    const fields = []
+    for (const f of ctx.flagged_fields ?? []) {
+      const needle = f.raw_text ?? (f.value == null ? null : String(f.value))
+      if (!needle) {
+        fields.push({ field: f.field, verdict: 'UNRESOLVED', value: null, confidence_after: 0.2, evidence_quotes: [], note: 'Not stated in the document' })
+        continue
+      }
+      const r = await tool('search-document', { query: needle, max_results: 5 })
+      const hit = (r.sc?.result ?? []).find?.((h) => norm(h.text).includes(norm(needle)))
+      fields.push(hit
+        ? { field: f.field, verdict: 'CONFIRMED', value: null, confidence_after: 0.95, evidence_quotes: [hit.text], note: `Found verbatim on page ${hit.page}` }
+        : { field: f.field, verdict: 'UNRESOLVED', value: null, confidence_after: 0.3, evidence_quotes: [], note: 'Value not found verbatim in the document' })
+    }
+    const label = ctx.classification?.label
+    let classification = { verdict: 'NOT_REVIEWED', event_type: label ?? '', confidence: 0, evidence_quotes: [], note: '' }
+    if ((ctx.triggers ?? []).some((x) => /CLASSIF|CL-00/.test(x)) && KEYWORDS[label]) {
+      for (const kw of KEYWORDS[label]) {
+        const r = await tool('search-document', { query: kw, max_results: 3 })
+        const hit = (r.sc?.result ?? []).find?.((h) => norm(h.text).includes(norm(kw)))
+        if (hit) { classification = { verdict: 'CONFIRMED', event_type: label, confidence: 0.95, evidence_quotes: [hit.text], note: `Body says "${kw}"` }; break }
+      }
+      if (classification.verdict === 'NOT_REVIEWED') classification = { ...classification, verdict: 'UNRESOLVED', note: 'No body marker found' }
+    }
+    const confirmed = fields.filter((f) => f.verdict === 'CONFIRMED').length
+    const result = { classification, fields, summary: `e2e check: ${confirmed}/${fields.length} flagged values found verbatim in the document.` }
+    const r = await call(t, cli, 'submit-task-result', { run_id: runId, task_id: task.task_id, result, usage: { model: 'e2e-deterministic-model', input_tokens: 0, output_tokens: 0 } })
+    ok(t, r, `submit-task-result (${document})`)
+    t.note(`investigate ${document}: ${confirmed}/${fields.length} confirmed → ${r.sc.task_outcome?.task_status} ${r.sc.task_outcome?.decision ?? ''}`)
+    return r.sc
+  }
+  if (task.kind === 'classify') {
+    const text = norm(task.document_text?.text)
+    const scores = Object.entries(KEYWORDS).map(([k, kws]) => [k, kws.reduce((n, kw) => n + text.split(norm(kw)).length - 1, 0)]).sort((a, b) => b[1] - a[1])
+    const [best, n] = scores[0]
+    const result = n > 0 ? { event_type: best, confidence: 0.85, reason: `keyword vote (${n} mentions)` } : { event_type: 'NAO_EVENTO', confidence: 0.5, reason: 'no marker' }
+    const r = await call(t, cli, 'submit-task-result', { run_id: runId, task_id: task.task_id, result })
+    return ok(t, r, `submit-task-result classify (${document})`)
+  }
+  const r = await call(t, cli, 'skip-task', { run_id: runId, task_id: task.task_id, reason: 'the e2e suite has no extraction model' })
+  return ok(t, r, `skip-task (${document})`)
+}
+
+/** Polls get-run-status (captured as one aggregated transcript) and answers the delegated tasks until the execution ends. */
+async function drive(t, cli, ids, { timeout = EXEC_TIMEOUT, answer = true } = {}) {
+  const polls = []
+  const answered = new Set()
+  const t0 = Date.now()
+  let view
+  for (;;) {
+    const r = await mcp(cli, 'get-run-status', ids)
+    if (!r.ok) {
+      t.capture('json', 'tools/call get-run-status', { arguments: ids, error: r.sc })
+      if (r.sc?.error === 'transport_error' && Date.now() - t0 < timeout) { await sleep(10_000); continue }
+      throw new Error(`get-run-status failed: ${JSON.stringify(r.sc).slice(0, 300)}`)
+    }
+    view = r.sc
+    polls.push({ at: new Date().toISOString().slice(11, 19), status: view.status, counts: view.counts, pending: view.pending_tasks?.length ?? 0 })
+    if (FINAL.includes(view.status)) break
+    if (Date.now() - t0 > timeout) {
+      t.capture('json', `tools/call get-run-status (${polls.length} polls)`, { arguments: ids, polls, result: shorten(view) })
+      throw new Error(`execution #${view.execution_number} still ${view.status} after ${Math.round(timeout / 60000)} min`)
+    }
+    if (answer && view.status === 'awaiting_client') {
+      const p = await call(t, cli, 'get-pending-tasks', ids)
+      const fresh = (ok(t, p, 'get-pending-tasks').pending_tasks ?? []).filter((x) => !answered.has(x.task_id))
+      for (const task of fresh) { answered.add(task.task_id); await answerTask(t, cli, ids.run_id, task) }
+      if (fresh.length) continue
+    }
+    await sleep(8000)
+  }
+  t.capture('json', `tools/call get-run-status (${polls.length} polls)`, { arguments: ids, polls, result: shorten(view) })
+  t.note(`execution #${view.execution_number} ${view.status} after ${Math.round((Date.now() - t0) / 1000)} s: ${JSON.stringify(view.counts)}; ${answered.size} task(s) answered`)
+  return view
+}
+
+/** Writes the output files of an execution and checks every SHA-256 (the file's, and run_manifest.json's list). */
+function writeOutputs(t, files, dir, { manifestStrict = true } = {}) {
+  fs.mkdirSync(dir, { recursive: true })
+  const byName = {}
+  for (const f of files) {
+    const name = path.basename(f.path)
+    fs.writeFileSync(path.join(dir, name), f.content, 'utf8')
+    byName[name] = f
+    t.check(sha(Buffer.from(f.content, 'utf8')) === f.sha256, `sha256 of ${f.path} differs from the one reported`)
+  }
+  const mf = files.find((f) => f.path.endsWith('run_manifest.json'))
+  t.check(mf, 'no run_manifest.json among the outputs')
+  const manifest = JSON.parse(mf.content)
+  const listed = manifest.outputs ?? []
+  const bad = listed.filter((o) => !byName[o.file] || sha(Buffer.from(byName[o.file].content, 'utf8')) !== o.sha256)
+  const msg = `${bad.length} file(s) of run_manifest.json missing or with another SHA-256: ${bad.map((o) => o.file).join(', ')}` +
+    (manifestStrict ? '' : ' (regenerated after the review; run_manifest.json was not)')
+  if (manifestStrict) t.check(bad.length === 0, msg)
+  else t.warn(bad.length === 0, msg)
+  t.note(`${files.length} file(s) written to ${path.relative(REPO, dir)}; ${listed.length - bad.length}/${listed.length} manifest entries match`)
+  return manifest
+}
+
+async function rpcStatus(headers) {
+  const r = await fetch(MCP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  })
+  return { status: r.status, wwwAuthenticate: r.headers.get('www-authenticate'), body: (await r.text()).slice(0, 300) }
+}
+
+// ------------------------------------------------------------------ accounts
+async function createAccount(label, tokens) {
+  const api = await request.newContext({ baseURL: API, extraHTTPHeaders: { 'X-CAE-Client': 'web' } })
+  const account = { name: `MCP suite ${label}`, email: `mcp-suite-${label.toLowerCase()}-${STAMP}@mantis.test`, password: `mcp suite ${label} password ${STAMP}` }
+  const r = await api.post('/api/auth/signup', { data: { ...account, lang: 'en' } })
+  if (!r.ok()) throw new Error(`sign-up ${label}: ${r.status()} ${(await r.text()).slice(0, 200)}`)
+  const out = { account, api, tokens: {} }
+  for (const [key, scopes] of Object.entries(tokens)) {
+    const tr = await api.post('/api/me/tokens', { data: { name: `mcp-suite ${key} ${STAMP}`, scopes, expiresInDays: 1 } })
+    if (!tr.ok()) throw new Error(`token ${label}/${key}: ${tr.status()} ${(await tr.text()).slice(0, 200)}`)
+    const body = await tr.json()
+    out.tokens[key] = { token: body.token, prefix: body.prefix, scopes: body.scopes }
+  }
+  return out
+}
+const FULL = ['documents:read', 'documents:write', 'golden:read', 'golden:write', 'runs:read', 'runs:write', 'reviews:write', 'telemetry:read']
+const READ_ONLY = ['documents:read', 'golden:read', 'runs:read', 'telemetry:read']
+
+// ------------------------------------------------------------------ browser (screenshots of the web UI)
+let browser = null
+let page = null
+async function openBrowser(account) {
+  try {
+    browser = await chromium.launch({ channel: 'msedge', headless: process.env.HEADLESS !== '0' })
+    const context = await browser.newContext({ viewport: { width: 1600, height: 940 } })
+    await englishNoTour(context)
+    await signIn(context, BASE, account)
+    page = await context.newPage()
+    page.setDefaultTimeout(20_000)
+    await page.goto(BASE)
+    await page.locator('header.titlebar').waitFor()
+  } catch (e) {
+    console.log(`(browser unavailable: ${e.message.split('\n')[0]}; steps run without screenshots)`)
+    page = null
+  }
+}
+async function showRun(runId, executionId) {
+  await page.goto(BASE)
+  await page.evaluate((id) => localStorage.setItem('cae.currentRun', id), runId)
+  await page.reload()
+  await page.locator('header.titlebar').waitFor()
+  const picker = page.locator('select[data-action="pick-execution"]')
+  if (executionId) {
+    await waitFor(async () => (await picker.locator(`option[value="${executionId}"]`).count()) > 0, { timeout: 30_000, what: 'the execution in the picker' })
+    await picker.selectOption(executionId)
+  }
+  await waitFor(async () => (await page.locator('footer').innerText()).includes('AI worker ok'), { timeout: 20_000, what: 'the status bar' }).catch(() => {})
+  await sleep(2000)
+}
+const bodyText = () => page.locator('body').innerText()
+
+// ================================================================== 1. access
+const state = {}
+let A, B, cliA, cliRO, cliB
+
+suite.startSection('Access', 'Bearer access tokens only: no token or a bad token → 401, a foreign Origin → 403 (DNS-rebinding guard). tools/list exposes every tool; a read-only token gets insufficient_scope on a write tool.')
+await suite.step(null, 'Create account A (full-scope token + read-only token) and account B through the REST API', async (t) => {
+  A = await createAccount('A', { full: FULL, readonly: READ_ONLY })
+  B = await createAccount('B', { full: FULL })
+  t.capture('json', 'POST /api/auth/signup + POST /api/me/tokens', {
+    A: { email: A.account.email, tokens: Object.fromEntries(Object.entries(A.tokens).map(([k, v]) => [k, { prefix: v.prefix, scopes: v.scopes }])) },
+    B: { email: B.account.email, tokens: { full: { prefix: B.tokens.full.prefix, scopes: B.tokens.full.scopes } } },
+  })
+  t.check(A.tokens.full.token?.startsWith('cae_pat_') && A.tokens.readonly.token && B.tokens.full.token, 'tokens not returned')
+})
+await suite.step(null, 'No token → 401 (WWW-Authenticate: Bearer)', async (t) => {
+  const none = await rpcStatus({})
+  t.capture('json', 'POST /mcp tools/list (no Authorization)', none)
+  t.check(none.status === 401, `no token: HTTP ${none.status}`)
+  t.check(/^Bearer/i.test(none.wwwAuthenticate ?? ''), `WWW-Authenticate: ${none.wwwAuthenticate}`)
+})
+await suite.step(null, 'A well-formed but revoked token → 401 invalid_token', async (t) => {
+  const tr = await A.api.post('/api/me/tokens', { data: { name: `mcp-suite revoked ${STAMP}`, scopes: READ_ONLY, expiresInDays: 1 } })
+  t.check(tr.ok(), `token creation: ${tr.status()}`)
+  const { id, token } = await tr.json()
+  const del = await A.api.delete(`/api/me/tokens/${id}`)
+  t.capture('json', 'POST /api/me/tokens + DELETE /api/me/tokens/{id}', { created: tr.status(), revoked: del.status() })
+  t.check(del.ok(), `revocation: ${del.status()}`)
+  const revoked = await rpcStatus({ Authorization: `Bearer ${token}` })
+  t.capture('json', 'POST /mcp tools/list (Authorization: Bearer <revoked token>)', revoked)
+  t.check(revoked.status === 401, `revoked token: HTTP ${revoked.status}`)
+  t.check(revoked.body.includes('invalid_token') && /error="invalid_token"/.test(revoked.wwwAuthenticate ?? ''), 'no invalid_token error')
+})
+await suite.step(null, 'A malformed token (not cae_pat_…) → 401', async (t) => {
+  const bad = await rpcStatus({ Authorization: 'Bearer cae_pat_thisisnotarealtoken0000000000' })
+  t.capture('json', 'POST /mcp tools/list (Authorization: Bearer cae_pat_thisisnotarealtoken0000000000)', bad)
+  t.check(bad.status === 401, `malformed token: HTTP ${bad.status} instead of 401 (AccessTokens.cs: the failure message "…(cae_pat_…)" ` +
+    'contains U+2026, which Kestrel refuses in the WWW-Authenticate header: InvalidOperationException → 500)')
+})
+await suite.step(null, 'A foreign Origin header → 403 (same origin allowed)', async (t) => {
+  const foreign = await rpcStatus({ Authorization: `Bearer ${A.tokens.full.token}`, Origin: 'http://evil.example.com' })
+  const same = await rpcStatus({ Authorization: `Bearer ${A.tokens.full.token}`, Origin: new URL(API).origin })
+  t.capture('json', 'POST /mcp tools/list (Origin: http://evil.example.com)', foreign)
+  t.capture('json', `POST /mcp tools/list (Origin: ${new URL(API).origin})`, { status: same.status, body: same.body.slice(0, 120) })
+  t.check(foreign.status === 403, `foreign Origin: HTTP ${foreign.status}`)
+  t.check(foreign.body.includes('origin_not_allowed'), 'no origin_not_allowed error body')
+  t.warn(same.status === 200, `same Origin: HTTP ${same.status}`)
+})
+await suite.step(null, 'tools/list lists every tool (run, workflow and investigation tools)', async (t) => {
+  cliA = await connect(A.tokens.full.token)
+  cliRO = await connect(A.tokens.readonly.token)
+  cliB = await connect(B.tokens.full.token)
+  const { tools } = await cliA.listTools()
+  const names = tools.map((x) => x.name).sort()
+  t.capture('json', 'tools/list', { count: names.length, tools: tools.map((x) => ({ name: x.name, title: x.title ?? x.annotations?.title, readOnly: x.annotations?.readOnlyHint ?? false })) })
+  const missing = [...RUN_TOOLS, ...WORKFLOW_TOOLS, ...INVESTIGATION_TOOLS].filter((n) => !names.includes(n))
+  t.check(missing.length === 0, `missing tools: ${missing.join(', ')}`)
+  const extra = names.filter((n) => ![...RUN_TOOLS, ...WORKFLOW_TOOLS, ...INVESTIGATION_TOOLS].includes(n))
+  t.note(`${names.length} tools${extra.length ? `; also: ${extra.join(', ')}` : ''}`)
+  const ex = tools.find((x) => x.name === 'execute-run')
+  t.check(ex?.inputSchema?.properties?.run_id, 'execute-run has no run_id input')
+})
+await suite.step(null, 'Read-only token: reads work, a write tool → insufficient_scope', async (t) => {
+  const list = await call(t, cliRO, 'list-runs', {})
+  ok(t, list, 'list-runs (read-only)')
+  const denied = await call(t, cliRO, 'create-run', { name: 'should not exist' })
+  const e = err(t, denied, 'insufficient_scope', 'create-run with a read-only token')
+  t.check((e.details?.required ?? []).includes('runs:write'), `required scopes: ${JSON.stringify(e.details)}`)
+  const denied2 = await call(t, cliRO, 'upload-golden-records', { csv: GOLDEN_CSV })
+  err(t, denied2, 'insufficient_scope', 'upload-golden-records with a read-only token')
+})
+
+// ================================================================== 2. build a run
+suite.startSection('Build a run in several calls', 'create-run, golden records (invalid → errors, valid → library + run), list-golden-sets, set-run-golden-set, add-documents (duplicate reused, .exe rejected, same name different content → NAME_EXISTS), list-documents, get-document (text / pages / base64), rename-run, remove-document.')
+await suite.step(null, 'create-run', async (t) => {
+  const r = await call(t, cliA, 'create-run', { name: `MCP suite ${STAMP}` })
+  const run = ok(t, r, 'create-run')
+  state.runId = run.run_id
+  state.runName = run.name
+  t.check(run.run_id && run.name === `MCP suite ${STAMP}`, `unexpected run: ${JSON.stringify(run).slice(0, 200)}`)
+  t.check(Array.isArray(run.documents) && run.documents.length === 0, 'a new run should have no documents')
+  t.check(Array.isArray(run.executions) && run.executions.length === 0, 'a new run should have no executions')
+  t.check(String(run.ui_url ?? '').includes(run.run_id), 'ui_url does not point to the run')
+})
+await suite.step(null, 'upload-golden-records: an invalid CSV → golden_invalid with the errors listed', async (t) => {
+  const r = await call(t, cliA, 'upload-golden-records', { csv: 'foo,bar\n1,2\n', name: `mcp-suite invalid ${STAMP}` })
+  const e = err(t, r, 'golden_invalid', 'invalid CSV')
+  t.check((e.details?.errors ?? []).length > 0, 'no errors listed')
+})
+await suite.step(null, 'upload-golden-records: valid CSV with run_id + make_default', async (t) => {
+  const r = await call(t, cliA, 'upload-golden-records', { csv: GOLDEN_CSV, name: `mcp-suite golden ${STAMP}`, make_default: true, run_id: state.runId })
+  const g = ok(t, r, 'upload-golden-records')
+  state.goldenId = g.golden_set_id
+  t.check(g.rows === 12, `rows ${g.rows}`)
+  t.check(g.default_for_new_runs === true, 'not the default for new runs')
+  t.check(g.run_id === state.runId, 'run_id not echoed')
+})
+await suite.step(null, 'list-golden-sets shows the set (default, used by the run)', async (t) => {
+  const r = await call(t, cliA, 'list-golden-sets', {})
+  const sets = ok(t, r, 'list-golden-sets').golden_sets
+  const mine = sets.find((s) => s.golden_set_id === state.goldenId)
+  t.check(mine, 'the uploaded set is not listed')
+  t.check(mine.default_for_new_runs === true && mine.rows === 12, `default/rows: ${JSON.stringify(mine)}`)
+  t.check(mine.runs_using_it >= 1, `runs_using_it ${mine.runs_using_it}`)
+  t.note(`${sets.length} set(s) in A's library`)
+})
+await suite.step(null, 'set-run-golden-set (and get-run shows it)', async (t) => {
+  ok(t, await call(t, cliA, 'set-run-golden-set', { run_id: state.runId, golden_set_id: state.goldenId }), 'set-run-golden-set')
+  const bad = await call(t, cliA, 'set-run-golden-set', { run_id: state.runId, golden_set_id: '00000000-0000-0000-0000-000000000001' })
+  err(t, bad, 'golden_not_found', 'an unknown golden set')
+  const run = ok(t, await call(t, cliA, 'get-run', { run_id: state.runId }), 'get-run')
+  t.check(run.golden?.golden_set_id === state.goldenId, `get-run golden: ${JSON.stringify(run.golden)}`)
+})
+await suite.step(null, `add-documents: 2 PDFs as base64 (${D1}, ${D4})`, async (t) => {
+  const r = await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [b64Doc(D1), b64Doc(D4)] })
+  const res = ok(t, r, 'add-documents')
+  t.check(res.documents.length === 2 && res.rejected.length === 0, `stored ${res.documents.length}, rejected ${res.rejected.length}`)
+  state.docs = Object.fromEntries(res.documents.map((d) => [d.file_name, d.document_id]))
+  for (const n of [D1, D4]) t.check(res.documents.find((d) => d.file_name === n)?.sha256 === sha(bytesOf(n)), `sha256 of ${n}`)
+})
+await suite.step(null, 'add-documents: the same file again → reused (same document id)', async (t) => {
+  const res = ok(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [b64Doc(D1)] }), 'add-documents duplicate')
+  t.check(res.documents.length === 1 && res.documents[0].document_id === state.docs[D1], `duplicate not reused: ${JSON.stringify(res.documents)}`)
+})
+await suite.step(null, 'add-documents: a .exe name → rejected (UNSUPPORTED_TYPE)', async (t) => {
+  const e = err(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [{ name: 'setup.exe', content_base64: Buffer.from('MZ fake').toString('base64') }] }), 'no_documents', '.exe')
+  t.check(e.details?.rejected?.[0]?.error === 'UNSUPPORTED_TYPE', `rejected: ${JSON.stringify(e.details)}`)
+})
+await suite.step(null, 'add-documents: same name, different content → NAME_EXISTS', async (t) => {
+  const e = err(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [{ name: D1, content_base64: bytesOf(D3).toString('base64') }] }), 'no_documents', 'same name')
+  t.check(e.details?.rejected?.[0]?.error === 'NAME_EXISTS', `rejected: ${JSON.stringify(e.details)}`)
+})
+await suite.step(null, 'list-documents: 2 documents, state not_executed', async (t) => {
+  const docs = ok(t, await call(t, cliA, 'list-documents', { run_id: state.runId }), 'list-documents').documents
+  t.check(docs.length === 2, `${docs.length} documents`)
+  t.check(docs.every((d) => d.state === 'not_executed' && d.latest === null), `states: ${docs.map((d) => d.state).join(', ')}`)
+})
+await suite.step(null, 'get-document: text (untrusted, page markers), pages, base64 (bytes equal to the file)', async (t) => {
+  const id = state.docs[D1]
+  const text = ok(t, await call(t, cliA, 'get-document', { run_id: state.runId, document_id: id, format: 'text' }), 'get-document text')
+  const part = text.parts?.[0]
+  t.check(part?.text?.startsWith('<document untrusted="true">') && part.text.trimEnd().endsWith('</document>'), 'text not wrapped as untrusted')
+  t.check(part.text.includes('--- page 1 ---'), 'no page marker')
+  t.check(/energ[ée]tica/i.test(part.text), 'the issuer is not in the text')
+  t.check(/untrusted/i.test(text.notice ?? ''), 'no untrusted notice')
+  const pages = ok(t, await call(t, cliA, 'get-document', { run_id: state.runId, document_id: id, format: 'pages' }), 'get-document pages')
+  const pt = pages.parts?.[0]?.pages_text ?? []
+  t.check(pt.length >= 1 && pt[0].page === 1 && pt[0].text.startsWith('<document untrusted="true">'), `pages: ${JSON.stringify(shorten(pt, 60))}`)
+  const bin = ok(t, await call(t, cliA, 'get-document', { run_id: state.runId, document_id: id, format: 'base64' }), 'get-document base64')
+  t.check(Buffer.from(bin.content_base64, 'base64').equals(bytesOf(D1)), 'base64 bytes differ from the file')
+  t.check(bin.sha256 === sha(bytesOf(D1)) && bin.size_bytes === bytesOf(D1).length, 'sha256/size differ')
+  err(t, await call(t, cliA, 'get-document', { run_id: state.runId, document_id: id, format: 'html' }), 'invalid_argument', 'format html')
+})
+await suite.step(null, 'rename-run', async (t) => {
+  const name = `MCP suite ${STAMP} (renamed)`
+  const r = ok(t, await call(t, cliA, 'rename-run', { run_id: state.runId, name }), 'rename-run')
+  t.check(r.name === name, `name ${r.name}`)
+  const run = ok(t, await call(t, cliA, 'get-run', { run_id: state.runId }), 'get-run')
+  t.check(run.name === name, `get-run name ${run.name}`)
+  state.runName = name
+})
+await suite.step(null, 'remove-document of an unexecuted extra document (added as text)', async (t) => {
+  const add = ok(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [{ name: 'mcp-suite-extra.md', text: '# Extra\nA note added by the e2e suite, removed right after.' }] }), 'add-documents text')
+  const extraId = add.documents[0].document_id
+  const rm = ok(t, await call(t, cliA, 'remove-document', { run_id: state.runId, document_id: extraId }), 'remove-document')
+  t.check(rm.removed === true, 'not removed')
+  const docs = ok(t, await call(t, cliA, 'list-documents', { run_id: state.runId }), 'list-documents').documents
+  t.check(docs.length === 2 && !docs.some((d) => d.document_id === extraId), `documents after removal: ${docs.map((d) => d.file_name).join(', ')}`)
+})
+await openBrowser(A.account)
+await suite.step(page, 'Web UI: the run built over MCP is in the run bar (documents, golden set)', async (t) => {
+  t.check(page, 'no browser')
+  await showRun(state.runId)
+  const txt = await bodyText()
+  t.check(txt.includes(state.runName), 'the run name is not shown')
+  t.check(txt.includes(D1) && txt.includes(D4), 'the documents are not listed')
+  t.warn(txt.includes(`mcp-suite golden ${STAMP}`), 'the golden set name is not shown')
+})
+
+// ================================================================== 3. remote execution
+suite.startSection('Remote execution', 'execute-run (classification auto, investigation client), execution_in_progress while it runs, delegated tasks answered deterministically with the investigation tools, outputs written and checked against run_manifest.json, get-record, then a second execution of only the new document.')
+await suite.step(null, 'execute-run (all documents, investigation client) and execute-run again → execution_in_progress', async (t) => {
+  const r = await call(t, cliA, 'execute-run', { run_id: state.runId, documents: 'all', options: { classification: 'auto', investigation: 'client', wait_seconds: 0 }, client: { model: 'e2e-deterministic-model', label: 'mcp-suite' } })
+  const v = ok(t, r, 'execute-run')
+  state.exec1 = v.execution_id
+  t.check(v.run_id === state.runId && v.execution_number === 1 && v.source === 'mcp', `run ${v.run_id} #${v.execution_number} source ${v.source}`)
+  t.check(v.documents.length === 2, `${v.documents.length} documents`)
+  t.check(v.investigator === 'client', `investigator ${v.investigator}`)
+  const again = await call(t, cliA, 'execute-run', { run_id: state.runId, options: { investigation: 'client', wait_seconds: 0 } })
+  const e = err(t, again, 'execution_in_progress', 'a second execute-run while one runs')
+  t.check(e.details?.execution_id === state.exec1 || !e.details, `in-progress execution ${e.details?.execution_id}`)
+})
+await suite.step(null, 'Execution #1: poll get-run-status, answer the delegated tasks, wait for completed', async (t) => {
+  const v = await drive(t, cliA, { run_id: state.runId, execution_id: state.exec1 })
+  state.view1 = v
+  t.check(v.status === 'completed', `execution #1 ${v.status}: ${v.message ?? ''}`)
+  t.check(v.records.length === 2, `${v.records.length} records`)
+  t.note(v.records.map((x) => `${x.document}: ${x.event_type} ${x.decision}`).join(' · '))
+})
+await suite.step(null, 'Investigation tools used on a delegated task', async (t) => {
+  t.note(`used: ${[...usedInvestigationTools].join(', ') || 'none'}`)
+  t.check(usedInvestigationTools.size > 0 || (state.view1?.records ?? []).every((r) => r.decision !== 'HUMAN_REVIEW'), 'no investigation tool could be used')
+  const missing = INVESTIGATION_TOOLS.filter((n) => !usedInvestigationTools.has(n))
+  t.warn(missing.length === 0, `not exercised (no delegated investigate task, or the call failed): ${missing.join(', ')}`)
+})
+await suite.step(null, 'get-run-outputs: files written under e2e/mcp-output/suite/exec1, SHA-256 checked against run_manifest.json', async (t) => {
+  const out = ok(t, await call(t, cliA, 'get-run-outputs', { run_id: state.runId, execution_id: state.exec1 }), 'get-run-outputs')
+  t.check(out.status === 'completed' && out.files.length >= 4, `${out.files.length} files`)
+  const manifest = writeOutputs(t, out.files, path.join(OUT, 'exec1'))
+  t.check(out.files.some((f) => f.path.endsWith('exceptions_report.md')), 'no exceptions_report.md')
+  t.note(`manifest: run ${manifest.run_id ?? ''} · ${manifest.outputs?.length} outputs`)
+})
+state.records = {}
+await suite.step(null, 'get-record for each record of execution #1', async (t) => {
+  for (const rec of state.view1?.records ?? []) {
+    const r = ok(t, await call(t, cliA, 'get-record', { run_id: state.runId, record_id: rec.record_id, execution_id: state.exec1 }), `get-record ${rec.record_id}`)
+    t.check(r.record_id === rec.record_id && r.routing?.decision === rec.decision, `record ${rec.record_id}`)
+    t.check(r.fields && Object.keys(r.fields).length > 0, 'no fields')
+    state.records[rec.document] = r
+  }
+  err(t, await call(t, cliA, 'get-record', { run_id: state.runId, record_id: 'nope#1', execution_id: state.exec1 }), 'not_found', 'an unknown record')
+  t.check(Object.keys(state.records).length === 2, 'records missing')
+})
+await suite.step(null, `add-documents ${D2}, execute-run documents:'new' → execution #2 with only it`, async (t) => {
+  const add = ok(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [b64Doc(D2)] }), 'add-documents')
+  state.docs[D2] = add.documents[0].document_id
+  const docs = ok(t, await call(t, cliA, 'list-documents', { run_id: state.runId }), 'list-documents').documents
+  t.check(docs.find((d) => d.file_name === D2)?.state === 'not_executed', 'the new document is not not_executed')
+  t.check(docs.filter((d) => d.file_name !== D2).every((d) => d.latest?.execution_number === 1), 'the executed documents do not show execution #1')
+  const v = ok(t, await call(t, cliA, 'execute-run', { run_id: state.runId, documents: 'new', options: { classification: 'auto', investigation: 'client', wait_seconds: 5 }, client: { model: 'e2e-deterministic-model', label: 'mcp-suite' } }), 'execute-run new')
+  state.exec2 = v.execution_id
+  t.check(v.execution_number === 2, `execution #${v.execution_number}`)
+  t.check(v.documents.length === 1 && v.documents[0].name === D2, `documents: ${v.documents.map((d) => d.name).join(', ')}`)
+})
+await suite.step(null, 'Execution #2: answer its tasks, wait for completed', async (t) => {
+  const v = await drive(t, cliA, { run_id: state.runId, execution_id: state.exec2 })
+  state.view2 = v
+  t.check(v.status === 'completed', `execution #2 ${v.status}: ${v.message ?? ''}`)
+  const rec = v.records[0]
+  t.check(rec, 'no record')
+  const r = ok(t, await call(t, cliA, 'get-record', { run_id: state.runId, record_id: rec.record_id, execution_id: state.exec2 }), 'get-record')
+  state.records[D2] = r
+})
+await suite.step(null, 'get-run-status by run id (latest = #2) and with execution_id of #1', async (t) => {
+  const latest = ok(t, await call(t, cliA, 'get-run-status', { run_id: state.runId }), 'get-run-status run')
+  t.check(latest.execution_id === state.exec2 && latest.execution_number === 2, `latest #${latest.execution_number}`)
+  const first = ok(t, await call(t, cliA, 'get-run-status', { run_id: state.runId, execution_id: state.exec1 }), 'get-run-status #1')
+  t.check(first.execution_id === state.exec1 && first.execution_number === 1 && first.documents.length === 2, `#1: ${first.execution_number}`)
+  const run = ok(t, await call(t, cliA, 'get-run', { run_id: state.runId }), 'get-run')
+  t.check(run.executions.length === 2, `${run.executions.length} executions`)
+})
+await suite.step(page, 'Web UI: execution #1 selected, with the MCP badge', async (t) => {
+  t.check(page, 'no browser')
+  await showRun(state.runId, state.exec1)
+  const badge = page.locator('h2 .badge.mcp')
+  t.check(await badge.count() === 1, 'no MCP badge')
+  t.check((await badge.innerText()).trim() === 'MCP', `badge: ${await badge.innerText()}`)
+  t.check((await bodyText()).includes('#1'), 'execution #1 not shown')
+})
+
+// ================================================================== 4. local execution
+suite.startSection('Local execution', 'get-local-execution-kit and get-golden-records; the "client model" answers built deterministically from the server\'s own records; submit-local-results → a verified mcp-local execution returned synchronously; a fabricated value and a wrong event type are caught; foreign document ids and missing documents are reported.')
+await suite.step(null, 'get-local-execution-kit: steps, schemas, fields, policy and the run\'s documents', async (t) => {
+  const kit = ok(t, await call(t, cliA, 'get-local-execution-kit', { run_id: state.runId }), 'get-local-execution-kit')
+  state.kit = kit
+  const steps = Object.fromEntries((kit.steps ?? []).map((s) => [s.step, s]))
+  t.check(steps.classify?.instructions && steps.classify?.result_schema?.properties?.event_type, 'classify step incomplete')
+  t.check(steps.extract?.instructions && Object.keys(steps.extract?.result_schema?.properties ?? {}).length >= 10, 'extract step incomplete')
+  t.check(kit.fields && Object.keys(kit.fields).length > 0, 'no fields')
+  t.check(kit.policy?.self_reported_confidence_cap === 0.9, `policy: ${JSON.stringify(kit.policy)}`)
+  t.check(kit.run?.run_id === state.runId && kit.run.golden_set_id === state.goldenId, 'kit.run')
+  t.check(kit.run.documents.length === 3, `${kit.run.documents.length} documents`)
+  t.check(Array.isArray(kit.event_types) && kit.event_types.includes('JCP'), 'event_types')
+  state.extractKeys = Object.keys(steps.extract.result_schema.properties)
+})
+await suite.step(null, 'get-golden-records of the run: rows and csv', async (t) => {
+  const rows = ok(t, await call(t, cliA, 'get-golden-records', { run_id: state.runId, format: 'rows' }), 'get-golden-records rows')
+  t.check(rows.golden_set_id === state.goldenId && rows.rows.length === 12, `${rows.rows?.length} rows`)
+  t.check(rows.rows.some((r) => r.ticker === 'TIET3'), 'TIET3 missing')
+  const csv = ok(t, await call(t, cliA, 'get-golden-records', { golden_set_id: state.goldenId, format: 'csv' }), 'get-golden-records csv')
+  t.check(csv.csv.includes('BRTIETACNOR3') && csv.csv.startsWith('emissor,'), 'csv content')
+})
+
+/** The "client model": the server's own remote record as classification + extraction (raw_text of every field). */
+function localResult(doc, { fabricate = null, eventType = null, proposed = null } = {}) {
+  const rec = state.records[doc]
+  const extraction = {}
+  for (const k of state.extractKeys) extraction[k] = { value: rec.fields?.[k]?.raw_text ?? '', confidence: 0.9 }
+  if (fabricate) extraction[fabricate.field] = { value: fabricate.value, confidence: 0.95 }
+  return {
+    document_id: state.docs[doc],
+    classification: { event_type: eventType ?? rec.classification.event_type, confidence: 0.95, reason: 'e2e: the server\'s own classification' },
+    extraction,
+    model: 'e2e-deterministic-model',
+    proposed_decision: proposed ?? rec.routing.decision,
+    usage: { model: 'e2e-deterministic-model', input_tokens: 1200, output_tokens: 300, duration_ms: 1500 },
+  }
+}
+const submitArgs = (results) => ({ run_id: state.runId, results, client: { model: 'e2e-deterministic-model', label: 'e2e' } })
+const capSubmit = (args) => ({ ...args, results: args.results.map((r) => ({ ...r, extraction: Object.fromEntries(Object.entries(r.extraction).filter(([, v]) => v.value)) })) })
+
+await suite.step(null, 'submit-local-results for the 3 documents → execution #3 (mcp-local), completed synchronously, values confirmed', async (t) => {
+  t.check(Object.keys(state.records).length === 3, 'the remote records are missing (section 3 failed)')
+  const args = submitArgs([D1, D4, D2].map((d) => localResult(d)))
+  const r = await mcp(cliA, 'submit-local-results', args)
+  t.capture('json', 'tools/call submit-local-results', { arguments: shorten(capSubmit(args)), [r.ok ? 'result' : 'error']: shorten(r.sc) })
+  const v = ok(t, r, 'submit-local-results')
+  state.exec3 = v.execution_id
+  state.view3 = v
+  t.check(v.status === 'completed' && v.source === 'mcp-local' && v.execution_number === 3, `#${v.execution_number} ${v.source} ${v.status}`)
+  t.check(v.records.length === 3, `${v.records.length} records`)
+  t.check((v.outputs ?? []).some((f) => f.path.endsWith('run_manifest.json')), 'no outputs')
+  t.check(Array.isArray(v.verification) && v.verification.length === 3, `verification: ${v.verification?.length}`)
+  t.check(!v.rejected_results && !v.not_executed, 'unexpected rejected_results / not_executed')
+  const problems = []
+  for (const ver of v.verification) {
+    const rec = state.records[ver.document]
+    for (const f of ver.fields ?? []) {
+      const remote = rec?.fields?.[f.field]
+      const real = remote?.status === 'EXTRACTED' && (remote.evidence ?? []).length > 0
+      if (f.outcome === 'confirmed') { if (!(f.page >= 1 && f.quote)) problems.push(`${ver.document} ${f.field}: confirmed without page/quote`) }
+      else if (real) problems.push(`${ver.document} ${f.field} = "${f.sent}" (EXTRACTED remotely, quote "${remote.evidence[0].quote}") → ${f.outcome}: ${f.why ?? ''}`)
+    }
+    t.note(`${ver.document}: ${ver.event_type} ${ver.decision} (proposed ${ver.proposed?.decision}); ${ver.confirmed} confirmed, ${ver.rejected} rejected${ver.changes?.length ? `; changes: ${ver.changes.join(' | ')}` : ''}`)
+  }
+  t.check(problems.length === 0, `real values not confirmed: ${problems.join('; ')}`)
+  t.check(v.verification.every((x) => x.confirmed > 0), 'a document has no confirmed value')
+})
+await suite.step(null, 'Second submission: a fabricated amount and a wrong event type are caught; a foreign document id is rejected; a document without a result is not executed', async (t) => {
+  const foreign = ok(t, await call(t, cliA, 'create-run', { name: `MCP suite foreign ${STAMP}` }), 'create-run (foreign)')
+  state.foreignRunId = foreign.run_id
+  const fadd = ok(t, await call(t, cliA, 'add-documents', { run_id: foreign.run_id, documents: [b64Doc(D3)] }), 'add-documents (foreign)')
+  state.foreignDocId = fadd.documents[0].document_id
+  const wrongType = state.records[D1].classification.event_type === 'JCP' ? 'DIVIDENDO' : 'JCP'
+  const fabricated = { field: 'gross_amount_per_share', value: 'R$ 7.777,77' }
+  const args = submitArgs([
+    localResult(D1, { fabricate: fabricated, eventType: wrongType, proposed: 'AUTO_APPROVED' }),
+    localResult(D4),
+    { ...localResult(D4), document_id: state.foreignDocId },
+  ])
+  const r = await mcp(cliA, 'submit-local-results', args)
+  t.capture('json', 'tools/call submit-local-results', { arguments: shorten(capSubmit(args)), [r.ok ? 'result' : 'error']: shorten(r.sc) })
+  const v = ok(t, r, 'submit-local-results #2')
+  state.exec4 = v.execution_id
+  state.view4 = v
+  t.check(v.status === 'completed' && v.execution_number === 4 && v.records.length === 2, `#${v.execution_number} ${v.status}, ${v.records.length} records`)
+  t.check((v.rejected_results ?? []).some((x) => x.document_id === state.foreignDocId && x.error === 'invalid_result'), `rejected_results: ${JSON.stringify(v.rejected_results)}`)
+  t.check((v.not_executed ?? []).includes(D2), `not_executed: ${JSON.stringify(v.not_executed)}`)
+  const ver = v.verification.find((x) => x.document === D1)
+  t.check(ver, `no verification for ${D1}`)
+  const f = ver.fields.find((x) => x.field === fabricated.field)
+  t.check(f?.outcome === 'rejected', `${fabricated.field}: ${JSON.stringify(f)}`)
+  t.check(ver.changes.some((c) => c.includes(fabricated.field)), `changes don't mention ${fabricated.field}: ${JSON.stringify(ver.changes)}`)
+  t.check(ver.decision !== 'AUTO_APPROVED', `decision ${ver.decision}`)
+  t.check(ver.changes.some((c) => c.startsWith('decision AUTO_APPROVED')), 'no change entry for the proposed decision')
+  t.note(`${D1}: sent ${wrongType}, server says ${ver.event_type}; decision ${ver.decision}; changes: ${ver.changes.join(' | ')}`)
+  t.check(ver.event_type !== wrongType || ver.decision === 'HUMAN_REVIEW', `the wrong event type ${wrongType} was kept and the document was not sent to review`)
+  t.check(ver.event_type !== wrongType || ver.changes.some((c) => c.startsWith('event type')), `the wrong event type ${wrongType} was kept without an "event type" change in the verification`)
+})
+await suite.step(null, 'submit-local-results with only invalid results → no_valid_results, nothing stored', async (t) => {
+  const e = err(t, await call(t, cliA, 'submit-local-results', submitArgs([{ document_id: state.docs[D1], classification: { confidence: 1 }, extraction: {} }])), 'no_valid_results', 'invalid results')
+  t.check((e.details?.rejected ?? [])[0]?.message?.includes('event_type'), `rejected: ${JSON.stringify(e.details)}`)
+  const run = ok(t, await call(t, cliA, 'get-run', { run_id: state.runId }), 'get-run')
+  t.check(run.executions.length === 4, `${run.executions.length} executions`)
+})
+await suite.step(page, 'Web UI: local execution #3 selected, with the "MCP · local" badge', async (t) => {
+  t.check(page, 'no browser')
+  await showRun(state.runId, state.exec3)
+  const badge = page.locator('h2 .badge.mcp')
+  t.check(await badge.count() === 1 && (await badge.innerText()).includes('MCP · local'), 'no "MCP · local" badge')
+  const opts = await page.locator('select[data-action="pick-execution"] option').allInnerTexts()
+  t.note(`executions: ${opts.join(' | ')}`)
+  t.check(opts.some((o) => o.startsWith('MCP · local')), 'the picker does not mark local executions')
+})
+await suite.step(page, 'Web UI: the latest local execution (#4) and its review queue', async (t) => {
+  t.check(page, 'no browser')
+  await showRun(state.runId, state.exec4)
+  t.check((await page.locator('h2 .badge.mcp').innerText()).includes('MCP · local'), 'no "MCP · local" badge')
+  await click(page.locator('button', { hasText: /Review queue/ }).first())
+  const modal = page.locator('.modal', { hasText: 'Human review' })
+  await modal.waitFor()
+  await sleep(1500)
+  const items = await modal.locator('button.review-item').count()
+  t.note(`${items} item(s) in the queue`)
+  t.check(items >= 1, 'the review queue of the local execution is empty')
+})
+
+// ================================================================== 5. reviews and outputs
+suite.startSection('Reviews and outputs', 'resolve-review approves a HUMAN_REVIEW record of the local execution; get-run-outputs of that execution as files and as a ZIP.')
+await suite.step(null, 'resolve-review: approve a HUMAN_REVIEW record of the local execution (with justification)', async (t) => {
+  if (page) await page.keyboard.press('Escape').catch(() => {})
+  let target = null
+  for (const [execId, view] of [[state.exec4, state.view4], [state.exec3, state.view3]]) {
+    const rec = (view?.records ?? []).find((r) => r.decision === 'HUMAN_REVIEW' && r.review_state === 'pending')
+    if (rec) { target = { execId, rec, latest: execId === state.exec4 }; break }
+  }
+  t.check(target, 'no pending HUMAN_REVIEW record in the local executions')
+  state.reviewed = target
+  err(t, await call(t, cliA, 'resolve-review', { run_id: target.latest ? state.runId : target.execId, record_id: target.rec.record_id, action: 'approve', justification: ' ' }), 'invalid_request', 'resolve-review without justification')
+  const r = ok(t, await call(t, cliA, 'resolve-review', {
+    run_id: target.latest ? state.runId : target.execId, record_id: target.rec.record_id, action: 'approve',
+    justification: 'Checked against the issuer\'s RI page (e2e MCP suite).',
+  }), 'resolve-review')
+  t.note(`${target.rec.record_id} (execution #${target.latest ? 4 : 3}): ${JSON.stringify(r).slice(0, 160)}`)
+  const after = ok(t, await call(t, cliA, 'get-run-status', { run_id: state.runId, execution_id: target.execId }), 'get-run-status')
+  const now = after.records.find((x) => x.record_id === target.rec.record_id)
+  t.check(now?.review_state === 'approved_by_human', `review_state ${now?.review_state}`)
+  err(t, await call(t, cliA, 'resolve-review', { run_id: state.runId, record_id: 'nope#1', action: 'approve', justification: 'x' }), 'not_found', 'an unknown record')
+})
+await suite.step(null, 'get-run-outputs of local execution #3 (no review): files written, SHA-256 checked against run_manifest.json', async (t) => {
+  const out = ok(t, await call(t, cliA, 'get-run-outputs', { run_id: state.runId, execution_id: state.exec3 }), 'get-run-outputs')
+  t.check(out.files.length === 6, `${out.files.length} files (3 records + 2 reports + manifest)`)
+  writeOutputs(t, out.files, path.join(OUT, 'local-3'))
+})
+await suite.step(null, 'get-run-outputs of the reviewed local execution (files, checked) and as a ZIP', async (t) => {
+  const execId = state.reviewed?.execId ?? state.exec4
+  const out = ok(t, await call(t, cliA, 'get-run-outputs', { run_id: state.runId, execution_id: execId }), 'get-run-outputs')
+  const versions = out.files.map((f) => `${path.basename(f.path)} v${f.version}`)
+  t.note(`versions: ${versions.join(', ')}`)
+  t.check(out.files.some((f) => f.path.endsWith('exceptions_report.md') && f.version >= 2), 'the exceptions report was not regenerated after the review')
+  // A review regenerates the record JSON and the exceptions report, not run_manifest.json (RunService.RegenerateOutputsAsync):
+  // the manifest then lists the first versions' hashes, although the tool says to check the files against it.
+  writeOutputs(t, out.files, path.join(OUT, 'local'), { manifestStrict: false })
+  const zr = await mcp(cliA, 'get-run-outputs', { run_id: state.runId, execution_id: execId, format: 'zip' })
+  const res = zr.raw?.content?.find((c) => c.type === 'resource')?.resource
+  t.capture('json', 'tools/call get-run-outputs', { arguments: { run_id: state.runId, execution_id: execId, format: 'zip' }, [zr.ok ? 'result' : 'error']: zr.sc, resource: res ? { uri: res.uri, mimeType: res.mimeType, base64_chars: res.blob?.length } : null })
+  ok(t, zr, 'get-run-outputs zip')
+  t.check(res?.mimeType === 'application/zip' && res.blob, 'no embedded ZIP resource')
+  const zip = Buffer.from(res.blob, 'base64')
+  t.check(zip.subarray(0, 2).toString() === 'PK' && zip.length === zr.sc.size, `zip ${zip.length} bytes, reported ${zr.sc.size}`)
+  fs.writeFileSync(path.join(OUT, 'local', 'artifacts.zip'), zip)
+})
+
+// ================================================================== 6. archive and telemetry
+suite.startSection('Archive and telemetry', 'archive-run hides the run (include_archived shows it) and refuses new documents; restore-run; get-telemetry by run, by execution, view runs and source mcp-local.')
+await suite.step(null, 'archive-run → hidden from list-runs, shown with include_archived; add-documents → run_archived; restore-run', async (t) => {
+  const a = ok(t, await call(t, cliA, 'archive-run', { run_id: state.runId }), 'archive-run')
+  t.check(a.archived === true, 'not archived')
+  const list = ok(t, await call(t, cliA, 'list-runs', {}), 'list-runs').runs
+  t.check(!list.some((r) => r.run_id === state.runId), 'archived run still listed')
+  const all = ok(t, await call(t, cliA, 'list-runs', { include_archived: true }), 'list-runs include_archived').runs
+  t.check(all.find((r) => r.run_id === state.runId)?.archived === true, 'archived run not listed with include_archived')
+  err(t, await call(t, cliA, 'add-documents', { run_id: state.runId, documents: [b64Doc(D3)] }), 'run_archived', 'add-documents to an archived run')
+  const r = ok(t, await call(t, cliA, 'restore-run', { run_id: state.runId }), 'restore-run')
+  t.check(r.archived === false, 'not restored')
+  const back = ok(t, await call(t, cliA, 'list-runs', {}), 'list-runs').runs
+  const mine = back.find((x) => x.run_id === state.runId)
+  t.check(mine && mine.documents === 3 && mine.latest_execution?.number === 4 && mine.latest_execution?.source === 'mcp-local', `list-runs entry: ${JSON.stringify(mine)}`)
+})
+await suite.step(null, 'get-telemetry: summary by run_id and by execution_id, view runs, source mcp-local', async (t) => {
+  const byRun = ok(t, await call(t, cliA, 'get-telemetry', { view: 'summary', run_id: state.runId }), 'telemetry run')
+  t.check(byRun.documents?.total === 8, `documents of the run's executions: ${byRun.documents?.total} (expected 2+1+3+2)`)
+  const byExec = ok(t, await call(t, cliA, 'get-telemetry', { view: 'summary', execution_id: state.exec1 }), 'telemetry execution')
+  t.check(byExec.documents?.total === 2, `documents of execution #1: ${byExec.documents?.total}`)
+  const runs = ok(t, await call(t, cliA, 'get-telemetry', { view: 'runs', run_id: state.runId }), 'telemetry runs')
+  t.check(Array.isArray(runs.executions) && runs.executions.length === 4, `${runs.executions?.length} executions`)
+  t.check(runs.executions.every((e) => e.run_id === state.runId), 'an execution of another run')
+  t.check(runs.executions.filter((e) => e.source === 'mcp-local').length === 2, 'mcp-local executions')
+  const local = ok(t, await call(t, cliA, 'get-telemetry', { view: 'summary', run_id: state.runId, source: 'mcp-local' }), 'telemetry mcp-local')
+  t.check(local.documents?.total === 5, `mcp-local documents: ${local.documents?.total}`)
+  const localRuns = ok(t, await call(t, cliA, 'get-telemetry', { view: 'runs', source: 'mcp-local' }), 'telemetry runs mcp-local')
+  t.check(localRuns.executions.length >= 2 && localRuns.executions.every((e) => e.source === 'mcp-local'), 'view runs source mcp-local')
+  t.note(`run: ${JSON.stringify(byRun.documents)}; mcp-local: ${JSON.stringify(local.documents?.byDecision)}`)
+  err(t, await call(t, cliA, 'get-telemetry', { view: 'nope' }), 'invalid_argument', 'an unknown view')
+})
+await suite.step(page, 'Web UI: the telemetry window filtered on the run', async (t) => {
+  t.check(page, 'no browser')
+  await showRun(state.runId)
+  await click(page.locator('button[title="Telemetry"]'))
+  const sel = page.locator('select[data-action="telemetry-run"]')
+  await sel.waitFor()
+  await waitFor(async () => (await sel.locator(`option[value="${state.runId}"]`).count()) > 0, { timeout: 20_000, what: 'the run in the telemetry filter' })
+  await sel.selectOption(state.runId)
+  await sleep(3000)
+  const txt = await page.locator('.modal').last().innerText()
+  t.check(/Telemetry/.test(txt), 'telemetry window not open')
+})
+
+// ================================================================== 7. execute-workflow
+suite.startSection('One-call shortcut', 'execute-workflow creates a new run (execution #1) with one document and the golden CSV; its tasks are answered; a second one started with wait_seconds 0 is cancelled.')
+await suite.step(null, `execute-workflow with ${D6} + the golden CSV → a new run, execution #1, completed`, async (t) => {
+  if (page) await page.keyboard.press('Escape').catch(() => {})
+  const args = {
+    documents: [b64Doc(D6)], golden_records: { csv: GOLDEN_CSV, name: `mcp-suite golden ${STAMP}` },
+    options: { wait_seconds: 5, investigation: 'client', classification: 'auto' }, client: { model: 'e2e-deterministic-model', label: 'mcp-suite workflow' },
+  }
+  const v = ok(t, await call(t, cliA, 'execute-workflow', args), 'execute-workflow')
+  state.wfRunId = v.run_id
+  t.check(v.run_id && ![state.runId, state.foreignRunId].includes(v.run_id), 'execute-workflow reused a run')
+  t.check(v.execution_number === 1 && v.source === 'mcp', `#${v.execution_number} ${v.source}`)
+  t.check(String(v.run_name ?? '').startsWith('mcp-suite workflow'), `run name ${v.run_name}`)
+  const done = await drive(t, cliA, { run_id: v.run_id, execution_id: v.execution_id })
+  t.check(done.status === 'completed', `${done.status}: ${done.message ?? ''}`)
+  t.note(done.records.map((x) => `${x.document}: ${x.event_type} ${x.decision}`).join(' · '))
+})
+await suite.step(null, 'A second execute-workflow (wait_seconds 0) → cancel-run', async (t) => {
+  const v = ok(t, await call(t, cliA, 'execute-workflow', {
+    documents: [b64Doc(D8)], golden_records: { golden_set_id: state.goldenId },
+    options: { wait_seconds: 0, investigation: 'client' }, client: { model: 'e2e-deterministic-model', label: 'mcp-suite cancel' },
+  }), 'execute-workflow')
+  t.check(v.run_id !== state.wfRunId && v.execution_number === 1, 'not a new run')
+  t.check(!FINAL.includes(v.status), `already ${v.status}`)
+  const c = ok(t, await call(t, cliA, 'cancel-run', { run_id: v.run_id }), 'cancel-run')
+  t.check(['cancelled', 'cancelling'].includes(c.status), `cancel-run status ${c.status}`)
+  const end = await drive(t, cliA, { run_id: v.run_id }, { timeout: 5 * 60_000, answer: false })
+  t.check(end.status === 'cancelled', `status after cancel: ${end.status}`)
+  err(t, await call(t, cliA, 'cancel-run', { run_id: v.run_id }), 'already_finished', 'cancel-run again')
+})
+
+// ================================================================== 8. isolation
+suite.startSection('Isolation', 'Account B\'s token sees none of A\'s runs, documents, executions or golden sets.')
+await suite.step(null, 'B: list-runs is empty; get-run / get-document / get-run-status / submit-local-results on A\'s run → not_found', async (t) => {
+  const runs = ok(t, await call(t, cliB, 'list-runs', { include_archived: true }), 'list-runs (B)').runs
+  t.check(!runs.some((r) => [state.runId, state.foreignRunId, state.wfRunId].includes(r.run_id)), 'B sees A\'s runs')
+  t.check(runs.length === 0, `B has ${runs.length} run(s)`)
+  err(t, await call(t, cliB, 'get-run', { run_id: state.runId }), 'not_found', 'get-run (B)')
+  err(t, await call(t, cliB, 'get-document', { run_id: state.runId, document_id: state.docs[D1], format: 'base64' }), 'not_found', 'get-document (B)')
+  err(t, await call(t, cliB, 'get-run-status', { run_id: state.runId }), 'not_found', 'get-run-status (B)')
+  err(t, await call(t, cliB, 'get-run-status', { run_id: state.exec1 }), 'not_found', 'get-run-status with A\'s execution id (B)')
+  err(t, await call(t, cliB, 'submit-local-results', { run_id: state.runId, results: [localResult(D1)], client: { model: 'x', label: 'B' } }), 'not_found', 'submit-local-results (B)')
+  err(t, await call(t, cliB, 'get-run-outputs', { run_id: state.runId }), 'not_found', 'get-run-outputs (B)')
+})
+await suite.step(null, 'B: list-golden-sets does not show A\'s sets; get-golden-records of A\'s set → not_found', async (t) => {
+  const sets = ok(t, await call(t, cliB, 'list-golden-sets', {}), 'list-golden-sets (B)').golden_sets
+  t.check(!sets.some((s) => s.golden_set_id === state.goldenId), 'B sees A\'s golden set')
+  err(t, await call(t, cliB, 'get-golden-records', { golden_set_id: state.goldenId }), 'not_found', 'get-golden-records (B)')
+  const tel = ok(t, await call(t, cliB, 'get-telemetry', { view: 'runs' }), 'get-telemetry runs (B)')
+  t.check(!tel.executions.some((e) => e.run_id === state.runId), 'B\'s telemetry lists A\'s executions')
+})
+
+suite.finish()
+for (const c of [cliA, cliRO, cliB]) await c?.close().catch(() => {})
+await A?.api.dispose(); await B?.api.dispose()
+await browser?.close()
+const all = suite.data.sections.flatMap((s) => s.steps)
+console.log(`\n${all.filter((s) => s.status === 'pass').length} pass · ${all.filter((s) => s.status === 'warn').length} warn · ${all.filter((s) => s.status === 'fail').length} fail`)

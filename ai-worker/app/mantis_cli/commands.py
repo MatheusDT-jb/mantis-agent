@@ -45,6 +45,24 @@ def _ask(prompt: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------------------------------- inputs
+def within_app_limit(files: list[Path], limits: dict | None) -> list[Path]:
+    """Drops the files over the app's per-document limit (/api/status), before any run is created or changed."""
+    max_bytes = (limits or {}).get("maxDocumentBytes")
+    if not max_bytes:
+        return files
+    kept = []
+    for f in files:
+        size = f.stat().st_size
+        if size > max_bytes:
+            console.print(f"  [yellow]· skipped {f.name}: {size / 1048576:.1f} MB is over the app's "
+                          f"{max_bytes / 1048576:.0f} MB limit per document[/yellow]")
+        else:
+            kept.append(f)
+    if not kept:
+        raise CliError(f"No document is within the app's {max_bytes / 1048576:.0f} MB limit per document.", 2)
+    return kept
+
+
 def collect_documents(paths: list[str]) -> list[Path]:
     """Files given directly or found in the given folders (not recursive), with a supported format and size."""
     files: list[Path] = []
@@ -331,6 +349,8 @@ def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: 
         settings = s["settings"]
         _describe(settings, "saved in the app" if s.get("saved") else "app defaults")
         _check_app_models(app, me, status, settings)
+        limits = status.get("limits") or {}
+        files = within_app_limit(files, limits)
 
         # The documents go into a run (planning/13): a new one, or the one given with -in.
         if run_ref:
@@ -343,7 +363,7 @@ def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: 
 
         console.print(f"Uploading {len(files)} document(s)...")
         accepted = 0
-        for r in app.upload_documents(run_id, files):
+        for r in app.upload_documents(run_id, files, limits.get("maxDocumentsPerUpload") or 10):
             if r.get("error"):
                 console.print(f"  [red]✗[/red] {r.get('fileName')}: {r['error']}")
             elif r.get("id"):

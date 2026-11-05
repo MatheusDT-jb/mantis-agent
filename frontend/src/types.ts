@@ -131,7 +131,8 @@ export interface RecordSummary {
   decision: 'AUTO_APPROVED' | 'APPROVED_WITH_NOTES' | 'HUMAN_REVIEW' | 'REJECTED'
   priority?: 'HIGH' | 'MEDIUM' | 'LOW'
   documentConfidence: number
-  reviewState: 'none' | 'pending' | 'approved_by_human' | 'rejected_by_human'
+  /** superseded: a later execution of the run processed the document again (its review is read-only). */
+  reviewState: 'none' | 'pending' | 'approved_by_human' | 'rejected_by_human' | 'superseded'
   version: number
 }
 

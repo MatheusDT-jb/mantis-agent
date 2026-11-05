@@ -1,44 +1,52 @@
-# End-to-end test (Playwright)
+# End-to-end tests
 
-Drives the whole application in Microsoft Edge and writes a self-contained HTML report with a screenshot per step:
+Three parts, one self-contained HTML report with screenshots and transcripts:
 [report/e2e-report.html](./report/e2e-report.html).
+
+| Part | What is tested | How |
+|---|---|---|
+| **Application** | The web app in Microsoft Edge: accounts, runs and executions, documents, golden records, the pipeline, human review, chat, telemetry, the welcome tour, environments | Playwright; a screenshot per step |
+| **CLI** | The `mantis` command line as a user runs it: help and arguments, Mantis sign-in (device flow approved on the `/device` page), runs through the app, telemetry, sign-out, the standalone `-simple` mode | The CLI in a subprocess; the terminal transcript of every command, plus screenshots of the web app where the command shows up |
+| **MCP** | The MCP server at `/mcp` from an MCP client: authentication and scopes, runs, documents, golden records, remote execution with delegated tasks, local execution verified by the server, outputs, telemetry, isolation | The official TypeScript MCP SDK; every tool call and result, plus screenshots of the web app |
 
 ```powershell
 cd e2e
-npm install                                   # playwright (uses the installed Edge; no browser download)
+npm install                                          # playwright (uses the installed Edge) + the MCP SDK
 ..\ai-worker\.venv\Scripts\python make_fixtures.py   # one sample per supported format + invalid inputs
 
-# 1. Application test: start a fresh "No data" environment, then sign in to Copilot in the Edge window that opens
-..\scripts\start.ps1 -Mode Dev -Data Clean -Models Local -Yes -SkipUpdates   # (another terminal)
-$env:BASE_URL = (.\find-frontend.ps1); node app.mjs
+# An isolated stack (worker, backend, Vite on ports 8391 / 5391 / 5399, own data folder): it never touches an
+# environment started with scripts\start.ps1. -Data Clean|Initial, -Models Local|Copilot; .\stack.ps1 -Stop stops it.
+.\stack.ps1 -Data Clean -Models Local
+$env:BASE_URL = 'http://localhost:5399'; $env:API_URL = 'http://localhost:5391'
+$env:COPILOT_GITHUB_TOKEN = '<fine-grained PAT with Copilot Requests>'   # links GitHub for the Copilot runs (app.mjs, -simple)
+$env:HEADLESS = '1'                                  # app.mjs opens a visible Edge window otherwise
 
-# 2. Environment up/down (run after each switch with the start script)
+node app.mjs                     # 1. Application: the whole UI on an empty account (E2E_EMAIL=<new email> for a re-run)
+node features.mjs                # 3. Application: first visit in pt-BR, EN/PT, welcome tour, review status, job rows
+node 4-accounts-runs.mjs         # 4. Application: sign-up/in/recovery, account window, runs, executions, archive, isolation
+node 5-cli.mjs                   # 5. CLI
+node 6-mcp.mjs                   # 6. MCP
+node report.mjs                  # report/e2e-report.html
+
+# Environment switches (stops and restarts environments with scripts\start.ps1; Production-style needs Docker)
 $env:START_LOG = "<log of start.ps1>"; node env.mjs initial | initial-restart | copilot-models | local-models | clean-again | prod | back-to-dev
-
-# 3. New features: welcome tour, English/Portuguese, review status, job rows (any Development profile with
-#    local models; no Copilot sign-in needed — the tour replays a recorded demo run)
-$env:BASE_URL = (.\find-frontend.ps1); node features.mjs
-
-# 4. Report
-node report.mjs
-
-# 5. MCP: the whole workflow from an MCP client (any Development profile; token from the key icon, preset mcp-workflow)
-npm run mcp -- --token cae_pat_... --expect   # writes ./mcp-output, checks the manifest and the decisions
 ```
 
-The app opens the welcome tour on a first visit and follows the browser language, so `app.mjs`, `env.mjs` and the
-re-check scripts start in English with the tour dismissed (`englishNoTour` in `lib.mjs`). `features.mjs` instead uses a
-fresh **pt-BR** browser to test exactly that first-visit behaviour.
+The app opens the welcome tour on a first visit and follows the browser language, so the functional suites start in
+English with the tour dismissed (`englishNoTour` in `lib.mjs`); `features.mjs` uses a fresh **pt-BR** browser to test
+exactly that first-visit behaviour. Every suite signs in with its own account, so they can run at the same time on one
+stack (accounts only see their own data); the AI worker runs one pipeline execution at a time.
 
 | File | Purpose |
 |---|---|
-| `app.mjs` | Sign-in wait, shell/API, empty states, golden records, uploads (every format, duplicate, unsupported), preview + PDF reader, run settings, full Copilot run (dashboard, step details, record viewer via "Open result", downloads), human review (assistant, correction, rejection), chat, telemetry, cancel, pipeline variants, sign out |
-| `env.mjs` | Start-script switches: Initial data, persistence across restarts, No data wipe, Copilot-only models (needs `COPILOT_GITHUB_TOKEN` for the PAT sign-in), back to local models, Production-style (Docker), back to Development |
-| `features.mjs` | First visit on a pt-BR browser (Portuguese UI + welcome card, skip is remembered); EN/PT switch kept across reloads, tour texts translated; welcome tour: demo run of 3 fictional notices (auto-approved, approved with notes, human review) with no model usage in telemetry, all 15 steps with their spotlight target, "Do it for me" correction of the Gama payment date (task resolved, record approved by a human), previous golden records restored at the end; review status: "Human review · approved / rejected" in the Result column with the Route cell following it (also in Portuguese), no status in the Documents panel, row click → Route details, phase cell → that phase, "Open result" → full result |
-| `recheck.mjs`, `recheck-cancel.mjs` | Re-runs of steps whose first attempt failed because of test-script defects, and of the cancel bug after its fix |
-| `lib.mjs`, `report.mjs` | Harness (steps, screenshots, results JSON, `englishNoTour`) and the HTML report builder; `results/findings.json` feeds the report's Findings box |
-| `find-frontend.ps1`, `wait-env.ps1` | Locate the frontend (Aspire assigns ports) and wait for an environment profile to be ready |
-| `mcp-client.mjs` | MCP harness (official TypeScript MCP SDK, planning/11 M6): sends the 8 samples (base64) + the golden CSV with `execute-workflow`, answers the delegated tasks deterministically (confirms a flagged value only if `search-document` finds it verbatim; keyword vote for classify tasks; skips extract tasks), fetches a page image of the scan, writes the outputs to `mcp-output/`, checks them against `run_manifest.json` and, with `--expect`, compares the decisions with the reference |
-
-`features.mjs` leaves two demo runs (`demo-…`) and the "Demo golden records (welcome tour)" set in the environment; they
-are separate from the user's runs and golden records and are not counted in AI usage.
+| `app.mjs` | Sign-in and GitHub link, shell/API, empty states, golden records, uploads (every format, the 10-files limit, duplicate, unsupported), preview + PDF reader, run settings, full Copilot run (dashboard, step details, record viewer, downloads), human review (assistant, correction, rejection), chat, telemetry, cancel, pipeline variants, unlink |
+| `env.mjs` | Start-script switches: Initial data, persistence across restarts, No data wipe, Copilot-only models, back to local models, Production-style (Docker), back to Development |
+| `features.mjs` | First visit on a pt-BR browser, EN/PT switch, the welcome tour (a demo execution of the account's *Welcome tour* run, no model usage), "Do it for me" correction, review status in the Result column, job rows |
+| `4-accounts-runs.mjs` | Accounts (sign-up rules, sign-in, password recovery, profile, password change, devices, access tokens, delete) and runs (create, rename, archive/restore, per-run documents and golden set, executions selector, superseded reviews, isolation between accounts, telemetry filters) |
+| `5-cli.mjs` | Every `mantis` command and its errors, with transcripts |
+| `6-mcp.mjs` | Every MCP tool, the remote and local execution paths, isolation, with the calls and results |
+| `recheck.mjs`, `recheck-cancel.mjs`, `recheck-record.mjs` | Re-runs of steps whose first attempt failed because of test-script defects; the first attempt is shown as *failed → resolved* |
+| `mcp-client.mjs` | Stand-alone MCP harness: the 8 samples through `execute-workflow`, delegated tasks answered deterministically, outputs written to `mcp-output/` and checked against `run_manifest.json` (`npm run mcp -- --token cae_pat_... --expect`) |
+| `lib.mjs`, `report.mjs` | Harness (suites with an area, steps, screenshots, transcripts with secrets redacted) and the report builder; `results/findings.json` feeds the Findings box |
+| `stack.ps1` | The isolated stack used by the suites |
+| `find-frontend.ps1`, `wait-env.ps1` | For `env.mjs`: locate the frontend of a `start.ps1` environment and wait for a profile to be ready |
