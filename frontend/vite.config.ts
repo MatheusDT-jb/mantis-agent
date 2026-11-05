@@ -15,6 +15,8 @@ export default defineConfig({
       '/hubs': { target: backend, changeOrigin: true, ws: true },
       '/scalar': { target: backend, changeOrigin: true },
       '/openapi': { target: backend, changeOrigin: true },
+      '/oauth': { target: backend, changeOrigin: true },
+      '/.well-known': { target: backend, changeOrigin: true },
     },
   },
 })

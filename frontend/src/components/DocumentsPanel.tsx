@@ -8,14 +8,14 @@ import DocumentPreview from './DocumentPreview'
 import { addStrings, t } from '../i18n'
 
 addStrings('en', {
-  'gate.signIn': 'Sign in (column on the right) to see and upload documents.',
+  'gate.signIn': 'Sign in to see and upload documents.',
   'gate.signInGolden': 'Sign in to see the golden records.',
   'docs.maxSize': 'Up to {size} per document',
   'docs.tooLarge': '{name}: {size} is over the {limit} limit (not uploaded)',
   'docs.tooMany': 'At most {n} documents per upload: upload the rest separately',
 })
 addStrings('pt', {
-  'gate.signIn': 'Entre (coluna à direita) para ver e enviar documentos.',
+  'gate.signIn': 'Entre para ver e enviar documentos.',
   'gate.signInGolden': 'Entre para ver os golden records.',
   'docs.maxSize': 'Até {size} por documento',
   'docs.tooLarge': '{name}: {size} passa do limite de {limit} (não enviado)',

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { MantisMark } from '../components/MantisMark'
 import { locale, t } from '../i18n'
-import { AccountApiError, accountApi, normalizeUserCode, type AccountMe, type DeviceRequest } from './accountApi'
+import { accountApi, errorText, normalizeUserCode, type AccountMe, type DeviceRequest } from './accountApi'
 import './strings'
 import './account.css'
 
@@ -21,7 +21,7 @@ export default function DeviceApproval({ me, onDone }: { me: AccountMe; onDone: 
     try {
       setRequest(await accountApi.deviceRequest(code))
     } catch (err) {
-      setError([400, 404].includes((err as AccountApiError).status) ? t('device.notFound') : (err as Error).message)
+      setError(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -33,9 +33,11 @@ export default function DeviceApproval({ me, onDone }: { me: AccountMe; onDone: 
     setError(undefined)
     try {
       await accountApi.decideDevice(request.userCode, approve)
+      // A used code entered again counts as leaked and signs that device out: don't leave it in the address.
+      window.history.replaceState(null, '', window.location.pathname)
       setResult(approve ? 'approved' : 'denied')
     } catch (err) {
-      setError([400, 404].includes((err as AccountApiError).status) ? t('device.notFound') : (err as Error).message)
+      setError(errorText(err))
       setRequest(undefined)
     } finally {
       setBusy(false)

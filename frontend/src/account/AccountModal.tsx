@@ -2,17 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal } from '../components/common'
 import { locale, t } from '../i18n'
-import { AccountApiError, MIN_PASSWORD, accountApi, type AccountMe, type GithubFlow } from './accountApi'
+import { useUi } from '../store'
+import { MIN_PASSWORD, accountApi, errorText, type AccountMe, type GithubFlow } from './accountApi'
 import { PasswordInput } from './Avatar'
 
-type Tab = 'profile' | 'password' | 'github' | 'devices' | 'delete'
+export type AccountTab = 'profile' | 'password' | 'github' | 'devices' | 'delete'
+type Tab = AccountTab
 const TABS: { id: Tab; icon: string }[] = [
   { id: 'profile', icon: 'account' }, { id: 'password', icon: 'key' }, { id: 'github', icon: 'github' },
   { id: 'devices', icon: 'device-desktop' }, { id: 'delete', icon: 'trash' },
 ]
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(locale()) : '')
-const message = (e: unknown) => (e as Error).message
+const message = errorText
 
 /** Account settings (planning/12 §2.1, §4.6). `onChanged` refreshes /api/auth/me; `onSignedOut` returns to the sign-in page. */
 export default function AccountModal({ me, initialTab = 'profile', onClose, onChanged, onSignedOut }: {
@@ -61,12 +63,13 @@ function Profile({ me, onChanged }: { me: AccountMe; onChanged: () => void }) {
 }
 
 function ChangePassword() {
+  const lang = useUi((s) => s.lang)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string>()
   const change = useMutation({
-    mutationFn: () => accountApi.changePassword(current, next),
+    mutationFn: () => accountApi.changePassword(current, next, lang),
     onSuccess: () => { setCurrent(''); setNext(''); setConfirm('') },
     onError: (e) => setError(message(e)),
   })
@@ -93,13 +96,22 @@ function ChangePassword() {
 function GitHubLink({ me, onChanged }: { me: AccountMe; onChanged: () => void }) {
   const [flow, setFlow] = useState<(GithubFlow & { expiresAt: number }) | null>(null)
   const [error, setError] = useState<string>()
+  const [pat, setPat] = useState('')
+  const [showPat, setShowPat] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const linked = !!me.github?.linked
   const copilot = me.copilot
+  const config = useQuery({ queryKey: ['github-config'], queryFn: accountApi.githubConfig, enabled: !linked })
+  const deviceEnabled = !!config.data?.deviceFlowEnabled
 
   const start = useMutation({
     mutationFn: accountApi.githubDeviceStart,
     onSuccess: (f) => { setError(undefined); setFlow({ ...f, expiresAt: Date.now() + f.expiresIn * 1000 }) },
+    onError: (e) => setError(message(e)),
+  })
+  const linkPat = useMutation({
+    mutationFn: () => accountApi.githubLinkPat(pat.trim()),
+    onSuccess: () => { setPat(''); setError(undefined); onChanged() },
     onError: (e) => setError(message(e)),
   })
   const unlink = useMutation({ mutationFn: accountApi.githubUnlink, onSuccess: onChanged, onError: (e) => setError(message(e)) })
@@ -114,11 +126,11 @@ function GitHubLink({ me, onChanged }: { me: AccountMe; onChanged: () => void })
       try {
         const r = await accountApi.githubDevicePoll(flow.flowId)
         if (r.status === 'authorized') { setFlow(null); onChanged(); return }
-        if (r.status === 'expired' || r.status === 'access_denied') { setFlow(null); setError(r.error); return }
+        if (['expired', 'denied', 'error'].includes(r.status)) { setFlow(null); setError(r.error ?? r.status); return }
         if (r.status === 'slow_down') state.interval = r.interval ?? state.interval + 5
       } catch (e) {
         setFlow(null)
-        setError((e as AccountApiError).status === 409 ? t('acct.githubTakenElsewhere') : message(e))
+        setError(message(e))
         return
       }
       timer.current = setTimeout(poll, state.interval * 1000)
@@ -159,11 +171,34 @@ function GitHubLink({ me, onChanged }: { me: AccountMe; onChanged: () => void })
             <span className="grow" />
             <button className="btn small" onClick={() => setFlow(null)}>{t('common.cancel')}</button>
           </div>
+          <div className="row small muted"><i className="codicon codicon-loading spin" /> {t('acct.githubWaiting')}</div>
         </div>
       ) : (
         <>
           <div className="small">{t('acct.githubNotLinked')}</div>
-          <div><button className="btn primary" disabled={start.isPending} onClick={() => start.mutate()}><i className="codicon codicon-github" /> {t('acct.githubLink')}</button></div>
+          <div>
+            <button className="btn primary" disabled={start.isPending || !deviceEnabled} onClick={() => start.mutate()} data-testid="github-link">
+              <i className="codicon codicon-github" /> {t('acct.githubLink')}
+            </button>
+          </div>
+          {!deviceEnabled && config.isSuccess && <div className="small muted"><i className="codicon codicon-info" /> {t('copilot.deviceNotConfigured')}</div>}
+          {deviceEnabled && (
+            <div>
+              <button className="btn small" onClick={() => setShowPat(!showPat)}>
+                <i className={`codicon codicon-chevron-${showPat ? 'down' : 'right'}`} /> {t('copilot.usePat')}
+              </button>
+            </div>
+          )}
+          {(showPat || (!deviceEnabled && config.isSuccess)) && (
+            <form className="col" onSubmit={(e) => { e.preventDefault(); linkPat.mutate() }}>
+              <input type="password" placeholder={t('copilot.patPlaceholder')} value={pat} onChange={(e) => setPat(e.target.value)} autoComplete="off" />
+              <div>
+                <button className="btn" type="submit" disabled={!pat.trim() || linkPat.isPending}>
+                  <i className={`codicon codicon-${linkPat.isPending ? 'loading spin' : 'key'}`} /> {t('acct.githubLinkToken')}
+                </button>
+              </div>
+            </form>
+          )}
         </>
       )}
       {error && <div className="error-text"><i className="codicon codicon-error" /> {error}</div>}

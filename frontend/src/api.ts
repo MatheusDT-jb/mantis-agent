@@ -68,16 +68,9 @@ export const api = {
   createToken: (name: string, scopes: string[], expiresInDays: number) =>
     request<{ id: string; name: string; prefix: string; scopes: string[]; expiresAt: string; token: string }>('POST', '/api/me/tokens', { name, scopes, expiresInDays }),
   revokeToken: (id: string) => request('DELETE', `/api/me/tokens/${id}`),
-  // auth
-  authConfig: () => request<{ deviceFlowEnabled: boolean; patEnabled: boolean }>('GET', '/api/auth/config'),
+  // account (the sign-in, sign-up and GitHub-link screens use account/accountApi.ts)
   me: () => request<Me>('GET', '/api/auth/me'),
-  deviceStart: () =>
-    request<{ flowId: string; userCode: string; verificationUri: string; expiresIn: number; interval: number }>('POST', '/api/auth/device/start'),
-  devicePoll: (flowId: string) =>
-    request<{ status: string; interval?: number; error?: string; login?: string; copilot?: CopilotStatus }>('POST', '/api/auth/device/poll', { flowId }),
-  pat: (token: string) => request<{ status: string; login: string; copilot: CopilotStatus }>('POST', '/api/auth/pat', { token }),
-  recheckCopilot: () => request<CopilotStatus>('POST', '/api/auth/copilot/recheck'),
-  logout: () => request('POST', '/api/auth/logout'),
+  recheckCopilot: () => request<CopilotStatus>('POST', '/api/github/recheck'),
   // run settings saved per user (shared with the mantis CLI)
   mySettings: () => request<{ saved: boolean; settings: UserSettings }>('GET', '/api/me/settings'),
   saveMySettings: (settings: UserSettings) => request<{ saved: boolean; settings: UserSettings }>('PUT', '/api/me/settings', settings),

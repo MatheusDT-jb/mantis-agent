@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { MantisMark } from '../components/MantisMark'
 import { t } from '../i18n'
 import { useUi } from '../store'
-import { AccountApiError, MIN_PASSWORD, accountApi, type AccountMe } from './accountApi'
+import { MIN_PASSWORD, accountApi, errorText, type AccountMe } from './accountApi'
 import { PasswordInput } from './Avatar'
 import { clearResetParams, readResetParams } from './helpers'
 
@@ -30,8 +30,7 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (me: AccountMe)
     try {
       await action()
     } catch (e) {
-      const err = e as AccountApiError
-      setError(err.status === 429 ? t('acct.lockedOut') : err.message)
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -56,12 +55,7 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (me: AccountMe)
     else if (mode === 'reset' && reset) {
       if (!checkNewPassword()) return
       void run(async () => {
-        try {
-          await accountApi.resetPassword(reset.email, reset.token, password)
-        } catch (err) {
-          if ((err as AccountApiError).status === 400) throw new AccountApiError(400, t('acct.resetInvalid'))
-          throw err
-        }
+        await accountApi.resetPassword(reset.email, reset.token, password, lang)
         clearResetParams()
         go('signin')
         setNotice(t('acct.resetDone'))

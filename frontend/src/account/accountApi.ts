@@ -11,20 +11,18 @@
  *   POST   /api/auth/password/change {currentPassword,newPassword}
  *   PUT    /api/auth/profile {name}
  *   DELETE /api/auth/account {password}
+ *   GET    /api/github/config → {deviceFlowEnabled, patEnabled}
  *   POST   /api/github/device/start · /api/github/device/poll {flowId} · /api/github/pat {token}
  *   POST   /api/github/unlink · /api/github/recheck → CopilotStatus
  *   GET    /api/me/devices → ConnectedDevice[] · DELETE /api/me/devices/{id}
- *   GET    /api/oauth/verify?user_code=… → DeviceRequest · POST /api/oauth/verify {userCode, approve}
- * Mutations send X-CAE-Client: web like the rest of the UI (CSRF guard).
+ *   GET    /api/oauth/verify?user_code=… → DeviceRequest
+ *   POST   /api/oauth/verify (form: user_code, approve=true|false) → redirect to /api/oauth/verify/done
+ * Mutations send X-CAE-Client: web like the rest of the UI (CSRF guard). Errors carry a `code` (see errorText).
  */
-import type { CopilotStatus } from '../types'
+import { t } from '../i18n'
+import type { CopilotStatus, Me } from '../types'
 
-export interface AccountMe {
-  authenticated: boolean
-  account?: { id: string; name: string; email: string; createdAt?: string }
-  github?: { linked: boolean; login?: string | null; avatarUrl?: string | null }
-  copilot?: CopilotStatus | null
-}
+export type AccountMe = Me
 
 export interface ConnectedDevice {
   id: string
@@ -58,12 +56,13 @@ export class AccountApiError extends Error {
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response
+  const form = body instanceof URLSearchParams
   try {
     res = await fetch(url, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-CAE-Client': 'web', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'X-CAE-Client': 'web', ...(body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}) },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
   } catch {
     throw new AccountApiError(0, 'Cannot reach the backend. Is the environment running? (scripts\\start.cmd)')
@@ -84,21 +83,51 @@ export const accountApi = {
   signIn: (email: string, password: string) => call<AccountMe>('POST', '/api/auth/login', { email, password }),
   signOut: () => call<void>('POST', '/api/auth/logout'),
   forgotPassword: (email: string, lang: string) => call<void>('POST', '/api/auth/password/forgot', { email, lang }),
-  resetPassword: (email: string, token: string, password: string) => call<void>('POST', '/api/auth/password/reset', { email, token, password }),
-  changePassword: (currentPassword: string, newPassword: string) => call<void>('POST', '/api/auth/password/change', { currentPassword, newPassword }),
+  resetPassword: (email: string, token: string, password: string, lang: string) =>
+    call<void>('POST', '/api/auth/password/reset', { email, token, password, lang }),
+  changePassword: (currentPassword: string, newPassword: string, lang: string) =>
+    call<void>('POST', '/api/auth/password/change', { currentPassword, newPassword, lang }),
   updateProfile: (name: string) => call<AccountMe>('PUT', '/api/auth/profile', { name }),
   deleteAccount: (password: string) => call<void>('DELETE', '/api/auth/account', { password }),
   // GitHub (linked account: Copilot + photo)
+  githubConfig: () => call<{ deviceFlowEnabled: boolean; patEnabled: boolean }>('GET', '/api/github/config'),
   githubDeviceStart: () => call<GithubFlow>('POST', '/api/github/device/start'),
   githubDevicePoll: (flowId: string) => call<{ status: string; interval?: number; error?: string }>('POST', '/api/github/device/poll', { flowId }),
-  githubLinkPat: (token: string) => call<AccountMe>('POST', '/api/github/pat', { token }),
+  githubLinkPat: (token: string) => call<{ status: string; me: AccountMe }>('POST', '/api/github/pat', { token }),
   githubUnlink: () => call<void>('POST', '/api/github/unlink'),
   githubRecheck: () => call<CopilotStatus>('POST', '/api/github/recheck'),
   // OAuth grants (mantis CLI, MCP clients)
   devices: () => call<ConnectedDevice[]>('GET', '/api/me/devices'),
   revokeDevice: (id: string) => call<void>('DELETE', `/api/me/devices/${encodeURIComponent(id)}`),
   deviceRequest: (userCode: string) => call<DeviceRequest>('GET', `/api/oauth/verify?user_code=${encodeURIComponent(userCode)}`),
-  decideDevice: (userCode: string, approve: boolean) => call<void>('POST', '/api/oauth/verify', { userCode, approve }),
+  // A form post: it's OpenIddict's end-user verification endpoint.
+  decideDevice: (userCode: string, approve: boolean) =>
+    call<{ ok: boolean }>('POST', '/api/oauth/verify', new URLSearchParams({ user_code: userCode, approve: String(approve) })),
+}
+
+/** Error codes from the backend, shown in the UI language; anything else keeps the server's message. */
+const ERROR_KEYS: Record<string, string> = {
+  invalid_credentials: 'acct.err.invalidCredentials',
+  locked_out: 'acct.lockedOut',
+  rate_limited: 'acct.err.rateLimited',
+  email_taken: 'acct.err.emailTaken',
+  invalid_email: 'acct.err.invalidEmail',
+  invalid_name: 'acct.err.invalidName',
+  password_too_short: 'acct.passwordTooShort',
+  password_too_common: 'acct.err.passwordTooCommon',
+  password_has_email: 'acct.err.passwordHasEmail',
+  wrong_password: 'acct.err.wrongPassword',
+  invalid_token: 'acct.resetInvalid',
+  invalid_code: 'device.notFound',
+  github_taken: 'acct.githubTakenElsewhere',
+  github_rejected: 'acct.err.githubRejected',
+  classic_pat: 'acct.err.classicPat',
+}
+
+export function errorText(e: unknown): string {
+  const err = e as AccountApiError
+  const key = err.code ? ERROR_KEYS[err.code] : undefined
+  return key ? t(key, { n: MIN_PASSWORD }) : err.message
 }
 
 /** Minimum password length, mirrored from the backend (planning/12 §2.1). */
