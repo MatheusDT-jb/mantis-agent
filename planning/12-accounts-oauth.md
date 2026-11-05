@@ -1,6 +1,6 @@
 # 12 — User accounts, per-user data and OAuth (plan)
 
-**Status: U1 (accounts) and U3 (OAuth device flow + CLI) implemented; U2 (per-user data), U4 (MCP authorization), U5 (e2e) and U6 (remove personal tokens) are next. Decisions answered on 2026-11-05 (§9); what the implementation settled is in §10.** Three steps, each one built on the previous:
+**Status: U1 (accounts) and U3 (OAuth device flow + CLI) implemented; U2 (per-user data) moves into [13 — Runs and executions](./13-runs-and-executions.md) §4, which reshapes the same tables; U4 (MCP authorization), U5 (e2e) and U6 (remove personal tokens) are next. Decisions answered on 2026-11-05 (§9); what the implementation settled is in §10.** Three steps, each one built on the previous:
 
 1. **Accounts.** Every user has a Mantis account (name, email and password), created in a few seconds by anyone. A Mantis account and a GitHub account are separate things: GitHub is only *linked* to an account to give it Copilot (and the profile photo).
 2. **Per-user data.** Every user sees only their own documents, golden records, runs, reviews, outputs, telemetry and settings. There is no sharing between users.
