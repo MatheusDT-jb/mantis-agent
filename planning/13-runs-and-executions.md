@@ -1,6 +1,6 @@
 # 13 — Runs own their documents (and the MCP tools to fill and execute them)
 
-**Status: plan, decisions answered on 2026-11-05 (§15).** Today a *run* is a single execution: you pick documents from one global list, press *Run agent*, and the run stores what happened. This plan turns the **run into a container**:
+**Status: plan, all decisions answered on 2026-11-05 (§15).** Today a *run* is a single execution: you pick documents from one global list, press *Run agent*, and the run stores what happened. This plan turns the **run into a container**:
 
 1. **A run owns its documents.** Each run has its own isolated document set. Switching runs switches the documents you see, and you can add or remove documents in a run at any time.
 2. **A run is executed as many times as needed.** Every *Execute* is an **execution** of the run (steps, results, outputs, reviews, chat, AI usage); the run shows the latest one and keeps the history.
@@ -46,9 +46,9 @@ erDiagram
 
 | Concept | What it is | Lifetime |
 |---|---|---|
-| **Run** | A named container: its documents, the golden set it uses, its executions. *"Q4 dividend notices"* | Until the user deletes it |
+| **Run** | A named container: its documents, the golden set it uses, its executions. *"Q4 dividend notices"* | Until the user archives it (restorable, E9) |
 | **Document** | A file **inside one run** (blob + metadata). De-duplicated **within the run**. The same file added to two runs is two documents sharing one blob | Until removed from the run (kept, hidden, while an execution refers to it) |
-| **Golden set** | A versioned golden-records CSV in the **account's library**. One set is the account's **default** (today's *active*), preselected for new runs | Until deleted (refused while a run uses it) |
+| **Golden set** | A versioned golden-records CSV in the **account's library**. One set is the account's **default** (today's *active*), preselected for new runs | Until deleted (refused while a run uses it, archived runs included) |
 | **Execution** | One *Execute* of a run: the documents processed, the settings and golden-set version used, steps, records, outputs, reviews, chat, AI usage, MCP tasks. Numbered per run (#1, #2…) | Kept as history; the latest is what the run shows |
 
 **Executing again:** an execution processes **all the run's current documents** by default, or a chosen subset (the UI's checkboxes, `documents` in MCP). Results of a later execution replace the run's *current* view; older executions stay browsable. Open human reviews of an older execution become **superseded** when a newer execution processes the same document.
@@ -64,7 +64,7 @@ The existing `Run` table *is* an execution, so it becomes one; a new `Run` table
 | Today | After | Notes |
 |---|---|---|
 | `Runs` (an execution) | **`Executions`** (renamed table and entity) + `RunId` (FK to the new `Runs`), `Number` (1, 2, … per run), `GoldenSetVersion` | Columns stay: status, settings, source, investigator, summary, timings, `ShortId` |
-| — | **`Runs`** (new): `Id`, `OwnerId`, `Name`, `ShortId`, `GoldenSetId` (picked), `CreatedAt`, `UpdatedAt`, `LastExecutionId` | One active execution per run at a time (409 while one is running or awaiting the client) |
+| — | **`Runs`** (new): `Id`, `OwnerId`, `Name`, `ShortId`, `GoldenSetId` (picked), `CreatedAt`, `UpdatedAt`, `LastExecutionId`, `ArchivedAt` (null = active, E9) | One active execution per run at a time (409 while one is running or awaiting the client) |
 | `RunDocuments` | **`ExecutionDocuments`** (`ExecutionId`) | The snapshot of which documents an execution processed |
 | `RunSteps`, `Records`, `ReviewTasks`, `ChatMessages`, `Artifacts`, `AiUsages`, `DelegatedTasks` | Column `RunId` → **`ExecutionId`** | Renames only; indexes renamed with them |
 | `Documents` | + `RunId` (required), `OwnerId` | De-duplication index becomes `(RunId, ContentHmac)` |
@@ -122,7 +122,7 @@ Run with `--dry-run` in the start script's log first: counts of runs, executions
 | What the run shows | Per document, the result of the **latest execution that processed it**, so executing only two new documents doesn't hide the results of the others. The executions list shows every execution with its summary |
 | Reviews | A review belongs to the execution that raised it. When a later execution processes the same document, its open reviews from older executions become `superseded` (kept, read-only) |
 | Golden set changes | Picking another set for the run (or a new version of it) marks documents *validated against an older set*; *Execute* again to re-validate. No silent re-validation |
-| Delete a run | Deletes its documents, executions and outputs after a confirmation (refused while an execution is in progress) |
+| Archive a run | **Archives** it after a confirmation (refused while an execution is in progress): hidden from the run list, the MCP tools and telemetry by default, and **restorable** with everything in it. Archived runs are listed under *Archived runs*. Only deleting the account removes them for good |
 
 ---
 
@@ -130,7 +130,7 @@ Run with `--dry-run` in the start script's log first: counts of runs, executions
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ Mantis · Run: [Q4 dividend notices ▾] [+ New run] ✎ 🗑     Execution #3 ● completed   … (AS) ▾ │
+│ Mantis · Run: [Q4 dividend notices ▾] [+ New run] ✎ 🗄     Execution #3 ● completed   … (AS) ▾ │
 ├────────────────────────┬──────────────────────────────┬────────────────────────────────────────┤
 │ DOCUMENTS · this run   │ GOLDEN RECORDS · library     │ COPILOT        [Dashboard | Chat]      │
 │ Drop notices here      │ Used by this run:            │ Executions: [#3 · today 14:02 ▾]       │
@@ -140,7 +140,7 @@ Run with `--dry-run` in the start script's log first: counts of runs, executions
 └────────────────────────┴──────────────────────────────┴────────────────────────────────────────┘
 ```
 
-- **Run bar** (header): pick a run (search, most recent first), **New run** (name; golden set preselected), rename, delete. The selected run is remembered per browser; `?run=<id>` opens one.
+- **Run bar** (header): pick a run (search, most recent first), **New run** (name; golden set preselected), rename, **archive** (and *Archived runs* to restore one). The selected run is remembered per browser; `?run=<id>` opens one.
 - **Documents column:** the selected run's documents; uploads go into it. Each document shows its state in the run: *not executed yet*, the latest decision, or *validated against an older set*.
 - **Execute button:** *Execute run* (all), or *Execute N selected*; a hint shows how many documents are new since the last execution.
 - **Golden records column:** the account's library. The top selector is **the set this run uses**; a star marks the **default for new runs**. Uploading a CSV adds a version to the library (and offers to use it in this run).
@@ -154,7 +154,7 @@ Run with `--dry-run` in the start script's log first: counts of runs, executions
 
 | Area | Endpoints |
 |---|---|
-| Runs | `GET /api/runs` (the caller's runs, with document count and latest execution) · `POST /api/runs` {name, goldenSetId?} · `GET /api/runs/{id}` (documents with their latest result, golden set, executions) · `PATCH /api/runs/{id}` {name?, goldenSetId?} · `DELETE /api/runs/{id}` |
+| Runs | `GET /api/runs` (the caller's runs, with document count and latest execution; `?archived=true` for archived ones) · `POST /api/runs` {name, goldenSetId?} · `GET /api/runs/{id}` (documents with their latest result, golden set, executions) · `PATCH /api/runs/{id}` {name?, goldenSetId?} · `POST /api/runs/{id}/archive` · `POST /api/runs/{id}/restore` |
 | Run documents | `GET /api/runs/{id}/documents` · `POST /api/runs/{id}/documents` (multipart, same limits as today) · `DELETE /api/runs/{id}/documents/{docId}` · `GET /api/runs/{id}/documents/{docId}/content` · `…/text` |
 | Executions | `POST /api/runs/{id}/executions` {documentIds?, settings?} → 202 · `GET /api/runs/{id}/executions` · `GET /api/executions/{id}` (today's `GET /api/runs/{id}` payload) · `…/steps/log`, `…/cancel`, `…/records/{recordId}`, `…/artifacts/{name}`, `…/artifacts.zip`, `…/chat` (today's run sub-resources, moved) |
 | Golden library | `GET /api/golden-sets` (the caller's) · `POST /api/golden-sets/validate` · `POST /api/golden-sets` · `GET /api/golden-sets/{id}/records` · `POST /api/golden-sets/{id}/default` (was `/activate`) · `DELETE /api/golden-sets/{id}` (409 when a run uses it) |
@@ -176,7 +176,7 @@ New tools in **bold**; existing ones keep their names and now take a **`run_id`*
 | **`create-run`** | {name, golden_set_id?} → run | `runs:write` |
 | `list-runs` | The account's runs with document counts and the latest execution (status, decisions) | `runs:read` |
 | **`get-run`** | Documents (id, name, size, type, state, latest decision), the golden set used, executions | `runs:read` |
-| **`rename-run`** / **`delete-run`** | Manage runs | `runs:write` |
+| **`rename-run`** / **`archive-run`** / **`restore-run`** | Manage runs (archived runs are hidden from `list-runs` unless `include_archived`) | `runs:write` |
 | **`add-documents`** | {run_id, documents: [{name, content_base64 \| text}] (1–50)} → stored, duplicates, rejected (same checks as an upload) | `documents:write` |
 | **`remove-document`** | {run_id, document_id} | `documents:write` |
 | **`list-documents`** | {run_id} → the run's documents | `documents:read` |
@@ -266,7 +266,7 @@ The verified execution looks like any other in the UI (badge *MCP · local*), wi
 | Limits | `add-documents` and `POST /api/runs/{id}/documents` apply the document limits of [10 §3](./10-security.md); a run holds at most `Cae:MaxDocumentsPerRun` (default 500); `get-document` with `base64` is limited to `Mcp:MaxCallBytes` |
 | Local results | Untrusted input: schema-validated, size-limited, quotes re-found, decisions recomputed (§8.3); stored with provenance (`mcp-local`, client model) |
 | Prompt injection | `get-document` returns document text marked as untrusted data, like the packets of [11 §5](./11-mcp-interface.md) |
-| Audit | Runs created/renamed/deleted, documents added/removed, golden set picked, executions started (UI / CLI / MCP remote / MCP local) |
+| Audit | Runs created/renamed/archived/restored, documents added/removed, golden set picked, executions started (UI / CLI / MCP remote / MCP local) |
 
 ---
 
@@ -292,7 +292,7 @@ R0 → R1 → R2 → R3; R4 follows each phase for its part.
 
 ## 14. Testing
 
-- **Backend:** migration of a seeded database (ids preserved, documents copied, owners, *Earlier documents*, golden defaults) and its re-run (idempotent); isolation matrix (two accounts × every endpoint and tool → `404`, lists never mixed); execute again with new documents (latest results per document, superseded reviews, 409 while running); golden set in use can't be deleted.
+- **Backend:** migration of a seeded database (ids preserved, documents copied, owners, *Earlier documents*, golden defaults) and its re-run (idempotent); isolation matrix (two accounts × every endpoint and tool → `404`, lists never mixed); execute again with new documents (latest results per document, superseded reviews, 409 while running); archive and restore a run (hidden from lists and MCP, everything back on restore); golden set in use can't be deleted.
 - **Worker:** `verify` with fabricated quotes (fields unresolved), a claimed `AUTO_APPROVED` that fails a blocking rule (recomputed to review), wrong schema (rejected); `kit` matches the prompts the pipeline uses.
 - **MCP:** JSON-RPC tests over `/mcp` for every new tool; the remote and local paths end to end with a fake worker.
 - **Live:** the e2e MCP harness (`e2e/mcp-client.mjs`) gets a `--local` mode that executes locally and submits.
@@ -311,14 +311,9 @@ Answered on 2026-11-05:
 | E4 | Existing documents | **Migrate**: each past run keeps the documents it used (as a run with one execution); unused documents go to *Earlier documents* |
 | E5 | Per-account isolation | **Now**, with this change (12 U2 is absorbed here) |
 | E6 | Local execution over MCP | **The results are stored in the app automatically and returned to the client** (after server verification, §8.3) |
-
-Open, with the recommended default:
-
-| # | Question | Recommended |
-|---|---|---|
 | E7 | What *Execute* processes by default | **All the run's documents**; *only new* and *selected* are options (UI hint, `documents: "new"` in MCP, `--new` in the CLI) |
 | E8 | The same file in two runs | **Two documents, one shared blob** (isolated in each run, no extra storage) |
-| E9 | Deleting a run | **Deletes its documents, executions and outputs** after a confirmation (no archive) |
+| E9 | Deleting a run | **Archive** it: hidden, restorable with everything in it (§5); only deleting the account removes it for good |
 | E10 | Open reviews when the document is executed again | **Superseded** (kept, read-only) |
 | E11 | Local results the server can't verify | **Stored as `HUMAN_REVIEW`** with the reasons (unverified quotes, failed rules), never dropped, never auto-approved |
 | E12 | Naming in the UI | **Run** (the container) and **Execution #n**; the MCP tool names keep `run` |
