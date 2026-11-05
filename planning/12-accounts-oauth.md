@@ -253,6 +253,8 @@ The user registers in the normal interface, then installs Mantis in VS Code from
 
 The configuration holds **no secret**: on the first connection VS Code sees the `401`, reads the protected resource metadata, opens the browser on the Mantis approval page, and keeps the tokens in its own secret storage. The URL must be stable, so this relies on the fixed MCP port and nginx route of [11 M0](./11-mcp-interface.md) (the Development backend port changes at every start).
 
+**Built ahead of U4, with a personal token:** *Account → Connected devices → VS Code (MCP)* has the three options above ([AccountModal.tsx](../frontend/src/account/AccountModal.tsx) `VsCodeMcp`, [mcpConfig.ts](../frontend/src/mcpConfig.ts)) and a *Create a VS Code token* button (preset `mcp-workflow`, shown once). Until MCP OAuth exists, the entry carries `"headers": {"Authorization": "Bearer ${input:mantis-token}"}` and an `inputs` prompt instead of `oauth`: VS Code asks for the token on first start and keeps it in its secret storage, so the link, `mcp.json` and the command still hold no secret. U4 swaps the header and input for `"oauth": {"clientId": "mantis-vscode"}`; nothing else changes.
+
 ---
 
 ## 7. CLI changes (follow-up to PR #10)
@@ -322,4 +324,4 @@ U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in
 | Replay | Entering an already used code again is treated by OpenIddict as a leak and revokes that device's grant; the /device page removes the code from the address after a decision, so a reload can't do it by accident |
 | Logout | `mantis -logout` revokes the refresh token (RFC 7009); a custom handler then revokes the whole grant, access token included |
 | CLI scopes | `offline_access`, every resource scope the CLI uses, and `copilot`: Copilot-only runs use the linked GitHub account server-side, which tokens may only do with that scope ([10 D11](./10-security.md)) |
-| Not yet | Per-user data (U2: until then documents, golden records and runs are shared by all accounts); authorization code + PKCE, Client ID Metadata Documents, audience binding and *Use in VS Code* (U4); the `mantis-mcp-bridge` client; a real Gmail send (tested with a local SMTP server and the log sender) |
+| Not yet | Per-user data (U2: until then documents, golden records and runs are shared by all accounts); authorization code + PKCE, Client ID Metadata Documents, audience binding and *Use in VS Code* with OAuth (U4; the token version is built, §6.1); the `mantis-mcp-bridge` client; a real Gmail send (tested with a local SMTP server and the log sender) |

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AccessTokenItem } from '../api'
 import { addStrings, locale, t } from '../i18n'
+import { mcpJson, mcpUrl } from '../mcpConfig'
 import { Modal } from './common'
 
 addStrings('en', {
@@ -81,13 +82,6 @@ addStrings('pt', {
   'scope.copilot': 'Usar seu login do Copilot no servidor',
 })
 
-const MCP_SNIPPET = (url: string) => JSON.stringify({
-  servers: {
-    mantis: { type: 'http', url, headers: { Authorization: 'Bearer ${input:mantis-token}' } },
-  },
-  inputs: [{ id: 'mantis-token', type: 'promptString', password: true, description: 'Mantis access token' }],
-}, null, 2)
-
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(locale(), { dateStyle: 'medium' }) : '')
 
 export default function AccessTokensModal({ onClose }: { onClose: () => void }) {
@@ -126,8 +120,7 @@ export default function AccessTokensModal({ onClose }: { onClose: () => void }) 
   }
   const toggle = (s: string) => setScopes(chosen.includes(s) ? chosen.filter((x) => x !== s) : [...chosen, s])
   const status = useQuery({ queryKey: ['status'], queryFn: api.status })
-  // The server tells where MCP lives (a fixed port in Dev); this origin + /mcp also works (proxied).
-  const snippet = MCP_SNIPPET(status.data?.mcp?.url ?? `${window.location.origin}/mcp`)
+  const snippet = mcpJson(mcpUrl(status.data) ?? `${window.location.origin}/mcp`)
 
   return (
     <Modal wide icon="key" title={t('tokens.title')} onClose={onClose}

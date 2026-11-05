@@ -254,7 +254,10 @@ revogado; trocar ou redefinir a senha desconecta todos os dispositivos.
 <summary><b>Usar via MCP</b> (terminal, IDE, harness)</summary>
 
 O mesmo fluxo roda por qualquer cliente MCP, em `http://localhost:8765/mcp` (estilo Produção:
-`http://localhost:8088/mcp`; o script de início mostra a URL). Crie um token no ícone de chave do cabeçalho (predefinição
+`http://localhost:8088/mcp`; o script de início mostra a URL). **No VS Code:** *Sua conta → Dispositivos conectados →
+VS Code (MCP)* cria um token para o VS Code e tem os botões *Instalar no VS Code* (ou Insiders), *Baixar mcp.json* e
+*Copiar comando* (`code --add-mcp`). O VS Code pede o token na primeira vez e o guarda no armazenamento seguro dele; o
+token nunca fica no link nem no arquivo. Para outros clientes, crie um token no ícone de chave do cabeçalho (predefinição
 *mcp-workflow*) e envie `Authorization: Bearer <token>`. A ferramenta mais simples é **`execute-workflow`**: documentos em
 base64 ou texto + o CSV dos golden records, num lote novo. Tudo é guardado como uma execução normal (aparece no painel com o selo *MCP*).
 As etapas que precisam de IA (a investigação, e também classificação e extração com `classification: client`) voltam

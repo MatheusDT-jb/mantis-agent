@@ -438,7 +438,7 @@ What was built, and where it differs from the plan above.
 - **Unsupported files** are reported in `rejected_documents` and don't join the run (the upload rules of 10 §3 apply), instead of joining as `REJECTED`.
 - **`/mcp` accepts access tokens only** (policy `token-only`), not the browser session. Rate limit: `Cae:Mcp:CallsPerMinute` (120) per token. Request body limit on `/mcp` only: 4/3 × `Mcp:MaxCallBytes` (base64).
 - **M4:** `classification: client` (or `auto` in a `-Models Copilot` environment) hands classification and extraction over as `classify` / `extract` tasks; their answers go through `classify_with_model` / `build_fields` (keyword guard, grounding, 0.90 self-confidence cap). A skipped / expired classify or extract task ends in `HUMAN_REVIEW` (`LLM_UNAVAILABLE`).
-- **Not built yet (M5 leftovers):** Tasks extension, MCP prompts / resources, stdio bridge, `scripts/mcp-config.*` (the token modal shows the VS Code snippet), UI *Resolve with Copilot* takeover, sampling, *waiting for client* time in telemetry, `Mcp:AllowClientDelegation`, `client_verdict_cap`.
+- **Not built yet (M5 leftovers):** Tasks extension, MCP prompts / resources, stdio bridge, `scripts/mcp-config.*` (replaced by *Account → Connected devices → VS Code (MCP)*: install links, `mcp.json` download and the `code --add-mcp` command, [12 §6.1](./12-accounts-oauth.md)), UI *Resolve with Copilot* takeover, sampling, *waiting for client* time in telemetry, `Mcp:AllowClientDelegation`, `client_verdict_cap`.
 
 **Verified**
 

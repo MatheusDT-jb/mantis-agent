@@ -4,8 +4,12 @@
 // Executions come from the welcome-tour demo (POST /api/demo/run: no model calls); the only real execution is a
 // 1-document one started and cancelled at once to check that archiving is refused while it is in progress.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { chromium } from 'playwright'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ROOT, REPO, RESULTS, SHOTS, Suite, sleep, waitFor, click, englishNoTour } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
@@ -427,6 +431,93 @@ await suite.step(pageA, 'Access tokens: revoke it (stops working)', async (t) =>
   t.check(r.status === 401, `GET /api/runs with the revoked token → ${r.status}`)
   delete ids.token
   t.note(`after revoking: GET /api/runs with the token → ${r.status}`)
+})
+await suite.step(pageA, 'Connected devices → VS Code (MCP): a token, the install links, mcp.json and the code --add-mcp command (token prompted, never in them); VS Code adds the server; MCP accepts the token', async (t) => {
+  await closeModal(pageA)
+  await openAccount(pageA, 'devices')
+  const card = pageA.locator('.modal [data-testid="mcp-vscode"]')
+  await card.waitFor({ timeout: 10_000 })
+  const mcpUrl = (await getJson(ctxA, '/api/status')).mcp.url
+  t.check((await card.innerText()).includes(mcpUrl), `the card does not show the server ${mcpUrl}`)
+  await click(card.locator('[data-testid="mcp-create-token"]'))
+  const value = card.locator('[data-testid="mcp-token"] .token-value')
+  await value.waitFor({ timeout: 10_000 })
+  const token = (await value.innerText()).trim()
+  await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
+  t.check(token.startsWith('cae_pat_'), 'no access token shown')
+  const listed = (await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.name === 'VS Code MCP' && x.status === 'active')
+  t.check(!!listed, 'the "VS Code MCP" token is not listed')
+  t.check(['runs:write', 'documents:write', 'golden:write'].every((s) => listed?.scopes.includes(s)), `scopes: ${listed?.scopes}`)
+
+  const decode = (href) => JSON.parse(decodeURIComponent(href.slice(href.indexOf('?') + 1)))
+  const stable = await card.locator('[data-testid="mcp-install-vscode"]').getAttribute('href')
+  const insiders = await card.locator('[data-testid="mcp-install-insiders"]').getAttribute('href')
+  t.check(stable.startsWith('vscode:mcp/install?') && insiders.startsWith('vscode-insiders:mcp/install?'), `links: ${stable.slice(0, 30)} · ${insiders.slice(0, 40)}`)
+  const install = decode(stable)
+  t.capture('json', 'VS Code install link payload (decoded)', JSON.stringify(install, null, 2))
+  t.check(install.name === 'mantis' && install.type === 'http' && install.url === mcpUrl, 'wrong name, type or url in the install link')
+  t.check(install.headers?.Authorization === 'Bearer ${input:mantis-token}', `Authorization: ${install.headers?.Authorization}`)
+  t.check(install.inputs?.[0]?.id === 'mantis-token' && install.inputs[0].password === true, 'no password input for the token')
+  t.check(JSON.stringify(decode(insiders)) === JSON.stringify(install), 'the Insiders link differs')
+  t.check(!stable.includes(token) && !stable.includes('cae_pat_'), 'the install link contains a token')
+
+  const [download] = await Promise.all([pageA.waitForEvent('download'), click(card.locator('[data-testid="mcp-download"]'))])
+  const file = path.join(SHOTS, '..', 'mcp.json')
+  await download.saveAs(file)
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.rmSync(file)
+  t.capture('json', 'Downloaded mcp.json', JSON.stringify(json, null, 2))
+  t.check(download.suggestedFilename() === 'mcp.json', `file name ${download.suggestedFilename()}`)
+  t.check(json.servers?.mantis?.url === mcpUrl && json.servers.mantis.headers.Authorization === install.headers.Authorization, 'mcp.json differs from the install link')
+  t.check(!JSON.stringify(json).includes('cae_pat_'), 'mcp.json contains a token')
+
+  // Copy command: record what goes to the clipboard.
+  await pageA.evaluate(() => { window.__copied = []; navigator.clipboard.writeText = async (s) => { window.__copied.push(s) } })
+  await click(card.locator('[data-testid="mcp-copy-command"]'))
+  const command = (await pageA.evaluate(() => window.__copied)).at(-1) ?? ''
+  t.capture('terminal', 'Copied command', command)
+  const m = command.match(/^code --add-mcp '(.*)'$/)
+  t.check(!!m && JSON.stringify(JSON.parse(m[1])) === JSON.stringify(install), 'the command does not carry the install payload')
+
+  // VS Code itself (when installed) adds the server from that payload: a throwaway profile, never the user's.
+  const vscodeDir = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code')
+  const cli = fs.existsSync(vscodeDir)
+    ? [path.join(vscodeDir, 'resources', 'app', 'out', 'cli.js'), ...fs.readdirSync(vscodeDir).map((d) => path.join(vscodeDir, d, 'resources', 'app', 'out', 'cli.js'))].find((f) => fs.existsSync(f))
+    : undefined
+  if (cli) {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mantis-vscode-'))
+    const r = spawnSync(path.join(vscodeDir, 'Code.exe'), [cli, '--user-data-dir', profile, '--add-mcp', m?.[1] ?? '{}'],
+      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60_000 })
+    const added = path.join(profile, 'User', 'mcp.json')
+    const written = fs.existsSync(added) ? JSON.parse(fs.readFileSync(added, 'utf8')) : null
+    fs.rmSync(profile, { recursive: true, force: true })
+    t.capture('terminal', 'code --add-mcp (throwaway profile)', `${(r.stdout + r.stderr).trim()}\n\nUser/mcp.json:\n${JSON.stringify(written, null, 2)}`)
+    t.check(r.status === 0 && JSON.stringify(written?.servers?.mantis) === JSON.stringify(json.servers.mantis), `VS Code did not add the server as mcp.json has it (exit ${r.status})`)
+    t.check(written?.inputs?.[0]?.id === 'mantis-token', 'VS Code did not keep the token input')
+  } else {
+    t.note('VS Code is not installed here: the code --add-mcp check was skipped')
+  }
+
+  // What VS Code does with that config once the token is pasted: connect and list the tools.
+  const headers = { Authorization: install.headers.Authorization.replace('${input:mantis-token}', token) }
+  const client = new Client({ name: 'vscode-install-check', version: '1.0.0' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(install.url), { requestInit: { headers } }))
+  const tools = (await client.listTools()).tools.map((x) => x.name)
+  await client.close()
+  t.check(tools.includes('execute-run') && tools.includes('add-documents'), `tools: ${tools.join(', ')}`)
+  t.note(`MCP ${install.url} with the "VS Code MCP" token: ${tools.length} tools (${tools.slice(0, 5).join(', ')}…)`)
+  ids.vscodeToken = listed?.id
+  ids.vscodeMcp = { url: install.url, headers }
+})
+await suite.step(null, 'Revoke the VS Code token: MCP refuses it', async (t) => {
+  const r = await call(ctxA, 'DELETE', `/api/me/tokens/${ids.vscodeToken}`)
+  t.check(r.status === 200 || r.status === 204, `DELETE /api/me/tokens → ${r.status}`)
+  t.check((await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.id === ids.vscodeToken)?.status === 'revoked', 'not revoked')
+  const res = await fetch(ids.vscodeMcp.url, { method: 'POST', headers: { ...ids.vscodeMcp.headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  t.check(res.status === 401, `MCP with the revoked token → ${res.status}`)
+  t.note(`MCP tools/list with the revoked token → ${res.status}`)
+  delete ids.vscodeMcp
 })
 await closeModal(pageA)
 
@@ -886,13 +977,15 @@ await suite.step(pageA, 'Delete account with the password: back to the sign-in p
   const section = pageA.locator('.modal .account-section')
   for (let i = 0; i < 4; i++) {
     await section.locator('input[autocomplete="current-password"]').fill(pwA)
-    await click(section.locator('button[type=submit]'))
-    await waitFor(async () => (await auth(pageA).count()) > 0 || ((await section.locator('.error-text').count()) > 0 && !(await section.locator('button[type=submit]').isDisabled())),
-      { timeout: 30_000, interval: 250, what: 'the account deletion' })
-    if (await auth(pageA).count()) break
-    const err = await section.locator('.error-text').innerText()
-    if (/Wait a minute/.test(err)) { await sleep(61_000); continue }
-    throw new Error(`delete refused: ${err}`)
+    // The wrong-password error of the previous step is still shown: wait for this request's answer, not for the page.
+    const [res] = await Promise.all([
+      pageA.waitForResponse((r) => r.url().endsWith('/api/auth/account') && r.request().method() === 'DELETE', { timeout: 30_000 }),
+      click(section.locator('button[type=submit]')),
+    ])
+    if (res.ok()) break
+    const body = await res.json().catch(() => ({}))
+    if (res.status() === 429) { await sleep(61_000); continue }
+    throw new Error(`delete refused: ${res.status()} ${body.message ?? body.error ?? ''}`)
   }
   await auth(pageA).waitFor()
   t.check(await authTitle(pageA) === 'Sign in to Mantis', `title: ${await authTitle(pageA)}`)
