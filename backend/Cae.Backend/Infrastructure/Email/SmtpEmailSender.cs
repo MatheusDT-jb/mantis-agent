@@ -30,9 +30,9 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, IHttpClientF
         {
             await client.ConnectAsync(GmailHost, 587, SecureSocketOptions.StartTls, ct);
             if (o.Gmail.UsesOAuth)
-                await client.AuthenticateAsync(new SaslMechanismOAuth2(o.Gmail.Address, await GoogleAccessTokenAsync(o.Gmail, ct)), ct);
+                await client.AuthenticateAsync(new SaslMechanismOAuth2(from, await GoogleAccessTokenAsync(o.Gmail, ct)), ct);
             else
-                await client.AuthenticateAsync(o.Gmail.Address, o.Gmail.AppPassword!.Replace(" ", ""), ct); // shown by Google in groups of 4
+                await client.AuthenticateAsync(from, o.Gmail.AppPassword!.Replace(" ", ""), ct); // shown by Google in groups of 4
         }
         else
         {
@@ -42,8 +42,8 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, IHttpClientF
                 "sslonconnect" => SecureSocketOptions.SslOnConnect,
                 _ => SecureSocketOptions.StartTls,
             };
-            await client.ConnectAsync(o.Smtp.Host, o.Smtp.Port, security, ct);
-            if (!string.IsNullOrEmpty(o.Smtp.UserName)) await client.AuthenticateAsync(o.Smtp.UserName, o.Smtp.Password, ct);
+            await client.ConnectAsync(o.Smtp.Host!, o.Smtp.Port, security, ct);
+            if (!string.IsNullOrEmpty(o.Smtp.UserName)) await client.AuthenticateAsync(o.Smtp.UserName, o.Smtp.Password ?? "", ct);
         }
         await client.SendAsync(mime, ct);
         await client.DisconnectAsync(true, ct);
@@ -139,7 +139,7 @@ public static class EmailSetup
             services.AddHttpClient(nameof(SmtpEmailSender));
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
         }
-        else if (development && ResolveProvider(o) == "Log")
+        else if ((development || o.AllowLogFallback) && ResolveProvider(o) == "Log")
             services.AddSingleton<IEmailSender, LogEmailSender>();
         else
             throw new InvalidOperationException($"Email sending is required for password recovery: {problem} " +

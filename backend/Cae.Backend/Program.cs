@@ -1,9 +1,12 @@
+using System.Threading.RateLimiting;
 using Cae.Backend.Endpoints;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Email;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
@@ -54,6 +57,41 @@ builder.Services.AddMantisAuthentication();
 builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(
     Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
     o => o.Cookie.SecurePolicy = cae.SecureCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest);
+
+// Accounts (planning/12 §2): Identity for passwords, lockout and reset tokens; the session itself is our cookie.
+builder.Services.AddIdentityCore<User>(o =>
+    {
+        o.User.RequireUniqueEmail = true;
+        o.User.AllowedUserNameCharacters = ""; // the user name is the email
+        o.Password.RequiredLength = AccountRules.MinPassword;
+        o.Password.RequireDigit = o.Password.RequireLowercase = o.Password.RequireUppercase = o.Password.RequireNonAlphanumeric = false;
+        o.Password.RequiredUniqueChars = 1;
+        o.Lockout.MaxFailedAccessAttempts = AccountRules.MaxFailedSignIns;
+        o.Lockout.DefaultLockoutTimeSpan = AccountRules.Lockout;
+        o.Lockout.AllowedForNewUsers = true;
+    })
+    .AddEntityFrameworkStores<CaeDbContext>()
+    .AddDefaultTokenProviders()
+    .AddPasswordValidator<PasswordRules>();
+builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = AccountRules.ResetLinkLifetime);
+builder.Services.AddMantisOAuth(cae, isDev, dataDir);
+builder.Services.AddMantisEmail(builder.Configuration, isDev);
+builder.Services.AddSingleton<EmailOutbox>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailOutbox>());
+// Sign-in, sign-up and recovery per client IP; device-code lookups per signed-in user (planning/12 §2.1, §4.2).
+var authPerMinute = builder.Configuration.GetValue("Cae:AuthRequestsPerMinute", 20);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = (ctx, ct) => new ValueTask(ctx.HttpContext.Response.WriteAsJsonAsync(
+        new { error = "Too many attempts. Wait a minute and try again.", code = "rate_limited" }, ct));
+    o.AddPolicy(AuthEndpoints.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = authPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(OAuthEndpoints.CodeRateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+        UserClaims.UserId(http.User)?.ToString() ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 builder.Services.AddSignalR();
@@ -109,6 +147,7 @@ using (var scope = app.Services.CreateScope())
 }
 await Seeder.SeedAsync(app.Services);
 await TelemetryBackfill.RunAsync(app.Services);
+await MantisOAuth.SeedClientsAsync(app.Services);
 
 app.UseExceptionHandler();
 if (!isDev) app.UseHsts();
@@ -129,6 +168,7 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // CSRF guard: cookie-authenticated, state-changing /api calls must carry a custom header (it can't be sent cross-site
 // without a CORS preflight). Bearer requests are exempt: they carry no automatic credentials. "web" is the browser UI,
@@ -166,6 +206,8 @@ app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, Ca
         worker = await worker.HealthAsync(ct),
     })).AllowAnonymous();
 app.MapAuth();
+app.MapGitHub();
+app.MapOAuth();
 app.MapTokens();
 app.MapMe();
 app.MapDocuments();

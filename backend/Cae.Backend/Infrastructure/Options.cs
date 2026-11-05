@@ -36,6 +36,18 @@ public class CaeOptions
     public bool WriteCliDiscovery { get; set; } = true;
     /// <summary>Overrides the discovery file location (default: $MANTIS_HOME/app.json or ~/.mantis/app.json).</summary>
     public string? CliDiscoveryPath { get; set; }
+    /// <summary>
+    /// The web UI's address as users see it (Aspire passes the frontend endpoint). Used for password reset links and the
+    /// device-flow page <c>{PublicUrl}/device</c>; never taken from request headers.
+    /// </summary>
+    public string PublicUrl { get; set; } = "http://localhost:5173";
+    /// <summary>
+    /// OAuth issuer (planning/12 §4). Empty: a fixed logical issuer in Development, so CLI sign-ins survive the random
+    /// ports of every start, and <see cref="PublicUrl"/> elsewhere.
+    /// </summary>
+    public string? OAuthIssuer { get; set; }
+
+    public string PublicBase => PublicUrl.TrimEnd('/');
 }
 
 public class BlobOptions

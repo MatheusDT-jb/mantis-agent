@@ -16,6 +16,11 @@ public class EmailOptions
     /// <summary>Gmail | Smtp | Log. Empty: Gmail when its address is set, otherwise Log (Development only).</summary>
     public string Provider { get; set; } = "";
     public string FromName { get; set; } = "Mantis";
+    /// <summary>
+    /// Write account emails to the log when no sender is configured, outside Development too. Set by the AppHost for
+    /// local Production-style runs without Gmail; cloud environments leave it off and must configure a sender.
+    /// </summary>
+    public bool AllowLogFallback { get; set; }
     public GmailOptions Gmail { get; set; } = new();
     /// <summary>Any SMTP server (tests, local mail catchers, a company relay).</summary>
     public SmtpOptions Smtp { get; set; } = new();

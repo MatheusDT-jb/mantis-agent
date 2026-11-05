@@ -1,128 +1,251 @@
-using System.Collections.Concurrent;
-using System.Security.Claims;
+using System.Net.Mail;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Email;
+using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
 
 namespace Cae.Backend.Endpoints;
 
+/// <summary>
+/// Mantis accounts (planning/12 §2): email + password, open sign-up, password recovery by email. GitHub is linked
+/// separately (<see cref="GitHubEndpoints"/>).
+/// </summary>
 public static class AuthEndpoints
 {
-    private record DeviceFlowState(string DeviceCode, DateTime ExpiresAt, int Interval);
-    private static readonly ConcurrentDictionary<string, DeviceFlowState> Flows = new();
+    public const string RateLimitPolicy = "auth";
 
-    public record PollRequest(string FlowId);
-    public record PatRequest(string Token);
-    public record CopilotStatus(bool Ok, string Detail, string[] Models, DateTime CheckedAt);
+    public record SignUpRequest(string? Name, string? Email, string? Password, string? Lang);
+    public record SignInRequest(string? Email, string? Password);
+    public record ForgotRequest(string? Email, string? Lang);
+    public record ResetRequest(string? Email, string? Token, string? Password, string? Lang);
+    public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword, string? Lang);
+    public record ProfileRequest(string? Name);
+    public record DeleteRequest(string? Password);
+
+    /// <summary>A hash to verify against when the email is unknown, so both cases take the same time.</summary>
+    private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<User>().HashPassword(new User(), Guid.NewGuid().ToString()));
 
     public static void MapAuth(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/auth").WithTags("Auth");
-
-        g.MapGet("/config", (GitHubClient gh) => Results.Ok(new { deviceFlowEnabled = gh.DeviceFlowEnabled, patEnabled = true })).AllowAnonymous();
-
-        g.MapPost("/device/start", async (GitHubClient gh, CancellationToken ct) =>
-        {
-            if (!gh.DeviceFlowEnabled)
-                return Results.Problem("Device Flow is not configured (GitHub OAuth App client id missing). Use a PAT.", statusCode: 400);
-            var r = await gh.StartDeviceFlowAsync(ct);
-            var flowId = Guid.NewGuid().ToString("N");
-            Flows[flowId] = new DeviceFlowState(r.DeviceCode, DateTime.UtcNow.AddSeconds(r.ExpiresIn), r.Interval);
-            return Results.Ok(new { flowId, userCode = r.UserCode, verificationUri = r.VerificationUri, expiresIn = r.ExpiresIn, interval = r.Interval });
-        }).AllowAnonymous();
-
-        g.MapPost("/device/poll", async (PollRequest req, GitHubClient gh, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
-        {
-            if (!Flows.TryGetValue(req.FlowId, out var flow)) return Results.Ok(new { status = "expired", error = "Unknown or finished flow" });
-            if (DateTime.UtcNow > flow.ExpiresAt) { Flows.TryRemove(req.FlowId, out _); return Results.Ok(new { status = "expired", error = "The code expired. Start again." }); }
-            var res = await gh.PollAsync(flow.DeviceCode, ct);
-            if (res.Status == "slow_down") Flows[req.FlowId] = flow with { Interval = res.Interval ?? flow.Interval + 5 };
-            if (res.Status != "authorized") return Results.Ok(new { status = res.Status, interval = res.Interval, error = res.Error });
-            Flows.TryRemove(req.FlowId, out _);
-            return await CompleteLoginAsync(res.AccessToken!, "DEVICE", http, sp, ct);
-        }).AllowAnonymous();
-
-        g.MapPost("/pat", async (PatRequest req, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(req.Token)) return Results.BadRequest(new { error = "Token is required" });
-            if (req.Token.Trim().StartsWith("ghp_", StringComparison.Ordinal))
-                return Results.BadRequest(new { error = "Classic personal access tokens (ghp_…) are rejected by the Copilot API. Create a fine-grained PAT (github_pat_…) with the 'Copilot Requests' permission, or use Sign in with GitHub." });
-            return await CompleteLoginAsync(req.Token.Trim(), "PAT", http, sp, ct);
-        }).AllowAnonymous();
+        var g = app.MapGroup("/api/auth").WithTags("Account");
 
         g.MapGet("/me", async (CurrentUser cu, CaeDbContext db, IMemoryCache cache, CancellationToken ct) =>
-        {
-            if (cu.UserId is not { } id) return Results.Ok(new { authenticated = false });
-            var user = await db.Users.FindAsync([id], ct);
-            if (user is null) return Results.Ok(new { authenticated = false });
-            var hasToken = await cu.GetTokenAsync(ct) is not null;
-            var copilot = cache.Get<CopilotStatus>($"copilot:{id}");
-            return Results.Ok(new { authenticated = hasToken, login = user.GitHubLogin, name = user.Name, avatarUrl = user.AvatarUrl, copilot });
-        }).AllowAnonymous();
+            cu.UserId is { } id && await db.Users.FindAsync([id], ct) is { PasswordHash: not null } user
+                ? Results.Ok(Me(user, cache))
+                : Results.Ok(new { authenticated = false })).AllowAnonymous();
 
-        g.MapPost("/copilot/recheck", async (CurrentUser cu, WorkerClient worker, IMemoryCache cache, CancellationToken ct) =>
+        g.MapPost("/signup", async (SignUpRequest req, UserManager<User> users, CaeDbContext db, HttpContext http, Audit audit,
+            IMemoryCache cache) =>
         {
-            var token = await cu.GetTokenAsync(ct);
-            if (token is null || cu.UserId is not { } id) return Results.Unauthorized();
-            var (ok, detail, models) = await worker.CopilotCheckAsync(token, ct);
-            var st = new CopilotStatus(ok, detail, models, DateTime.UtcNow);
-            cache.Set($"copilot:{id}", st, TimeSpan.FromHours(12));
-            return Results.Ok(st);
-        });
+            var name = (req.Name ?? "").Trim();
+            var email = (req.Email ?? "").Trim();
+            if (name.Length is 0 or > AccountRules.MaxName) return Error(400, $"Enter a name of 1 to {AccountRules.MaxName} characters.", "invalid_name");
+            if (!IsEmail(email)) return Error(400, "Enter a valid email address.", "invalid_email");
+            var user = new User { UserName = email, Email = email, Name = name, LockoutEnabled = true };
+            var created = await users.CreateAsync(user, req.Password ?? "");
+            if (!created.Succeeded) return IdentityProblem(created);
+            audit.Add(email, "account.create", "User", user.Id.ToString());
+            await db.SaveChangesAsync();
+            await AccountSession.SignInAsync(http, user);
+            return Results.Ok(Me(user, cache));
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
 
-        g.MapPost("/logout", async (HttpContext http, CurrentUser cu, CaeDbContext db, Audit audit, CancellationToken ct) =>
+        g.MapPost("/login", async (SignInRequest req, UserManager<User> users, CaeDbContext db, HttpContext http, Audit audit,
+            IMemoryCache cache) =>
         {
-            if (cu.UserId is { } id)
+            var email = (req.Email ?? "").Trim();
+            var password = req.Password ?? "";
+            var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
+            if (user is null || user.PasswordHash is null)
             {
-                await db.Credentials.Where(c => c.UserId == id && c.RevokedAt == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.RevokedAt, DateTime.UtcNow), ct);
+                new PasswordHasher<User>().VerifyHashedPassword(new User(), DummyHash.Value, password);
+                return Error(401, "Email or password is incorrect.", "invalid_credentials");
+            }
+            if (await users.IsLockedOutAsync(user)) return LockedOut();
+            if (!await users.CheckPasswordAsync(user, password))
+            {
+                await users.AccessFailedAsync(user);
+                if (await users.IsLockedOutAsync(user))
+                {
+                    audit.Add(UserClaims.Actor(user), "account.locked_out", "User", user.Id.ToString());
+                    await db.SaveChangesAsync();
+                    return LockedOut();
+                }
+                return Error(401, "Email or password is incorrect.", "invalid_credentials");
+            }
+            await users.ResetAccessFailedCountAsync(user);
+            user.LastLoginAt = DateTime.UtcNow;
+            audit.Add(UserClaims.Actor(user), "auth.login", "User", user.Id.ToString());
+            await db.SaveChangesAsync();
+            await AccountSession.SignInAsync(http, user);
+            return Results.Ok(Me(user, cache));
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+
+        g.MapPost("/logout", async (HttpContext http, CurrentUser cu, Audit audit, CaeDbContext db) =>
+        {
+            if (cu.UserId is { } id && http.User.Identity?.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme)
+            {
                 audit.Add(cu.Login, "auth.logout", "User", id.ToString());
-                await db.SaveChangesAsync(ct);
+                await db.SaveChangesAsync();
             }
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok(new { ok = true });
         }).AllowAnonymous();
+
+        // Always the same answer, whether or not the email has an account (no account discovery).
+        g.MapPost("/password/forgot", async (ForgotRequest req, UserManager<User> users, EmailOutbox outbox, IMemoryCache cache,
+            IOptions<CaeOptions> o, Audit audit, CaeDbContext db) =>
+        {
+            var email = (req.Email ?? "").Trim();
+            var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
+            if (user is { PasswordHash: not null, Email: { } to } && WithinResetLimit(cache, user.Id))
+            {
+                var token = await users.GeneratePasswordResetTokenAsync(user);
+                var link = $"{o.Value.PublicBase}/?reset=1&email={Uri.EscapeDataString(to)}&token={Uri.EscapeDataString(token)}";
+                outbox.Enqueue(AccountEmails.PasswordReset(to, user.Name, link, req.Lang ?? "en", AccountRules.ResetLinkLifetime));
+                audit.Add(UserClaims.Actor(user), "account.password_reset_requested", "User", user.Id.ToString());
+                await db.SaveChangesAsync();
+            }
+            return Results.Ok(new { ok = true });
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+
+        g.MapPost("/password/reset", async (ResetRequest req, UserManager<User> users, CaeDbContext db, EmailOutbox outbox,
+            IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
+        {
+            var email = (req.Email ?? "").Trim();
+            var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
+            if (user?.PasswordHash is null || string.IsNullOrEmpty(req.Token)) return InvalidResetLink();
+            var reset = await users.ResetPasswordAsync(user, req.Token, req.Password ?? "");
+            if (!reset.Succeeded)
+                return reset.Errors.Any(e => e.Code == "InvalidToken") ? InvalidResetLink() : IdentityProblem(reset);
+            await users.ResetAccessFailedCountAsync(user);
+            await users.SetLockoutEndDateAsync(user, null);
+            await AfterPasswordChangeAsync(user, sp, db, cache, outbox, req.Lang, "account.password_reset", audit, ct);
+            return Results.Ok(new { ok = true });
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+
+        var session = g.MapGroup("").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+
+        session.MapPost("/password/change", async (ChangePasswordRequest req, CurrentUser cu, UserManager<User> users, CaeDbContext db,
+            HttpContext http, EmailOutbox outbox, IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
+        {
+            if (await CurrentAsync(cu, db, ct) is not { } user) return Results.Unauthorized();
+            var changed = await users.ChangePasswordAsync(user, req.CurrentPassword ?? "", req.NewPassword ?? "");
+            if (!changed.Succeeded) return IdentityProblem(changed);
+            await AfterPasswordChangeAsync(user, sp, db, cache, outbox, req.Lang, "account.password_change", audit, ct);
+            await AccountSession.SignInAsync(http, user); // this browser stays signed in with the new stamp
+            return Results.Ok(new { ok = true });
+        }).RequireRateLimiting(RateLimitPolicy);
+
+        session.MapPut("/profile", async (ProfileRequest req, CurrentUser cu, CaeDbContext db, IMemoryCache cache, Audit audit, CancellationToken ct) =>
+        {
+            if (await CurrentAsync(cu, db, ct) is not { } user) return Results.Unauthorized();
+            var name = (req.Name ?? "").Trim();
+            if (name.Length is 0 or > AccountRules.MaxName) return Error(400, $"Enter a name of 1 to {AccountRules.MaxName} characters.", "invalid_name");
+            if (name != user.Name)
+            {
+                user.Name = name;
+                audit.Add(UserClaims.Actor(user), "account.profile_update", "User", user.Id.ToString());
+                await db.SaveChangesAsync(ct);
+            }
+            return Results.Ok(Me(user, cache));
+        });
+
+        // Deletes the account, its GitHub link, settings, personal tokens and OAuth grants (planning/12 §3.3). Documents
+        // and runs become per-user data in U2 (§3), which deletes them here too.
+        session.MapDelete("/account", async ([FromBody] DeleteRequest req, CurrentUser cu, UserManager<User> users, CaeDbContext db, HttpContext http,
+            IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
+        {
+            if (await CurrentAsync(cu, db, ct) is not { } user) return Results.Unauthorized();
+            if (!await users.CheckPasswordAsync(user, req.Password ?? "")) return Error(400, "The password is incorrect.", "wrong_password");
+            await DeleteOAuthDataAsync(sp, user.Id, ct);
+            var deleted = await users.DeleteAsync(user);
+            if (!deleted.Succeeded) return IdentityProblem(deleted);
+            AccountSession.Forget(cache, user.Id);
+            cache.Remove(GitHubEndpoints.CopilotKey(user.Id));
+            audit.Add(UserClaims.Actor(user), "account.delete", "User", user.Id.ToString());
+            await db.SaveChangesAsync(ct);
+            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.Ok(new { ok = true });
+        }).RequireRateLimiting(RateLimitPolicy);
     }
 
-    private static async Task<IResult> CompleteLoginAsync(string token, string kind, HttpContext http, IServiceProvider sp, CancellationToken ct)
+    /// <summary>The <c>/api/auth/me</c> shape (frontend <c>AccountMe</c>, CLI <c>current_account</c>).</summary>
+    public static object Me(User user, IMemoryCache cache) => new
     {
-        var gh = sp.GetRequiredService<GitHubClient>();
-        var db = sp.GetRequiredService<CaeDbContext>();
-        var worker = sp.GetRequiredService<WorkerClient>();
-        var protector = sp.GetRequiredService<TokenProtector>();
-        var cache = sp.GetRequiredService<IMemoryCache>();
-        var audit = sp.GetRequiredService<Audit>();
+        authenticated = true,
+        account = new { id = user.Id, name = user.Name ?? "", email = user.Email ?? "", createdAt = user.CreatedAt },
+        github = new { linked = user.GitHubId is not null, login = user.GitHubLogin, avatarUrl = user.AvatarUrl },
+        copilot = user.GitHubId is null ? null : cache.Get<GitHubEndpoints.CopilotStatus>(GitHubEndpoints.CopilotKey(user.Id)),
+    };
 
-        var ghUser = await gh.GetUserAsync(token, ct);
-        if (ghUser is null) return Results.BadRequest(new { status = "error", error = "GitHub rejected the token (invalid or expired)." });
+    public static IResult Error(int status, string message, string code) => Results.Json(new { error = message, code }, statusCode: status);
 
-        (bool ok, string detail, string[] models) copilot;
-        try { copilot = await worker.CopilotCheckAsync(token, ct); }
-        catch (Exception e) { copilot = (false, $"AI worker unavailable: {e.Message}", []); }
+    private static IResult LockedOut() => Error(429,
+        $"Too many failed attempts. Try again in {(int)AccountRules.Lockout.TotalMinutes} minutes, or reset the password.", "locked_out");
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.GitHubId == ghUser.Id, ct);
-        if (user is null) { user = new User { GitHubId = ghUser.Id }; db.Users.Add(user); }
-        user.GitHubLogin = ghUser.Login;
-        user.Name = ghUser.Name;
-        user.AvatarUrl = ghUser.AvatarUrl;
-        user.LastLoginAt = DateTime.UtcNow;
-        await db.Credentials.Where(c => c.UserId == user.Id && c.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.RevokedAt, DateTime.UtcNow), ct);
-        db.Credentials.Add(new Credential { UserId = user.Id, Kind = kind, TokenEncrypted = protector.Protect(token) });
-        audit.Add(ghUser.Login, "auth.login", "User", user.Id.ToString(), new { kind, copilot = copilot.ok });
+    private static IResult InvalidResetLink() =>
+        Error(400, "This reset link is invalid or has expired. Ask for a new one.", "invalid_token");
+
+    private static IResult IdentityProblem(IdentityResult r)
+    {
+        var codes = r.Errors.Select(e => e.Code).ToList();
+        if (codes.Any(c => c is "DuplicateEmail" or "DuplicateUserName"))
+            return Error(409, "An account with this email already exists. Sign in, or use Forgot password.", "email_taken");
+        if (codes.Any(c => c is "InvalidEmail" or "InvalidUserName")) return Error(400, "Enter a valid email address.", "invalid_email");
+        if (codes.Contains("PasswordMismatch")) return Error(400, "The current password is incorrect.", "wrong_password");
+        var code = codes.FirstOrDefault(c => c.StartsWith("Password", StringComparison.Ordinal)) switch
+        {
+            "PasswordTooShort" => "password_too_short",
+            "PasswordTooCommon" or "PasswordRequiresUniqueChars" => "password_too_common",
+            "PasswordHasEmail" => "password_has_email",
+            "PasswordTooLong" => "password_too_long",
+            _ => "invalid",
+        };
+        return Error(400, string.Join(" ", r.Errors.Select(e => e.Description)), code);
+    }
+
+    private static bool IsEmail(string email) =>
+        email.Length is > 3 and <= AccountRules.MaxEmail && MailAddress.TryCreate(email, out var a) && a.Address == email;
+
+    private static bool WithinResetLimit(IMemoryCache cache, Guid userId)
+    {
+        var key = $"reset-mails:{userId}";
+        var sent = cache.GetOrCreate(key, e => { e.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1); return new int[1]; })!;
+        return Interlocked.Increment(ref sent[0]) <= AccountRules.ResetEmailsPerHour;
+    }
+
+    private static async Task<User?> CurrentAsync(CurrentUser cu, CaeDbContext db, CancellationToken ct) =>
+        cu.UserId is { } id ? await db.Users.FindAsync([id], ct) : null;
+
+    /// <summary>Password changed or reset: every other session, device and token is signed out, and the owner is told.</summary>
+    private static async Task AfterPasswordChangeAsync(User user, IServiceProvider sp, CaeDbContext db, IMemoryCache cache, EmailOutbox outbox,
+        string? lang, string action, Audit audit, CancellationToken ct)
+    {
+        await AccountGrants.RevokeAllAsync(sp, db, user.Id, ct);
+        AccountSession.Forget(cache, user.Id);
+        if (user.Email is { } to) outbox.Enqueue(AccountEmails.PasswordChanged(to, user.Name, lang ?? "en"));
+        audit.Add(UserClaims.Actor(user), action, "User", user.Id.ToString());
         await db.SaveChangesAsync(ct);
+    }
 
-        var status = new CopilotStatus(copilot.ok, copilot.detail, copilot.models, DateTime.UtcNow);
-        cache.Set($"copilot:{user.Id}", status, TimeSpan.FromHours(12));
-
-        var identity = new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()), new Claim(ClaimTypes.Name, user.GitHubLogin)],
-            CookieAuthenticationDefaults.AuthenticationScheme);
-        await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
-            new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.AddDays(7) });
-        return Results.Ok(new { status = "authorized", login = user.GitHubLogin, name = user.Name, avatarUrl = user.AvatarUrl, copilot = status });
+    private static async Task DeleteOAuthDataAsync(IServiceProvider sp, Guid userId, CancellationToken ct)
+    {
+        var subject = userId.ToString();
+        var tokens = sp.GetRequiredService<IOpenIddictTokenManager>();
+        var authorizations = sp.GetRequiredService<IOpenIddictAuthorizationManager>();
+        var tokenList = new List<object>();
+        await foreach (var t in tokens.FindBySubjectAsync(subject, ct)) tokenList.Add(t);
+        foreach (var t in tokenList) await tokens.DeleteAsync(t, ct);
+        var authorizationList = new List<object>();
+        await foreach (var a in authorizations.FindBySubjectAsync(subject, ct)) authorizationList.Add(a);
+        foreach (var a in authorizationList) await authorizations.DeleteAsync(a, ct);
     }
 }

@@ -77,5 +77,5 @@ public static class TokenEndpoints
         });
     }
 
-    private static Guid UserId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private static Guid UserId(ClaimsPrincipal user) => UserClaims.UserId(user)!.Value;
 }
