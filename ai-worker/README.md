@@ -1,13 +1,14 @@
 # AI Worker (Python 3.12)
 
-Agent pipeline + HTTP service used by the backend, and the `cae` CLI.
+Agent pipeline + HTTP service used by the backend, the `mantis` command line, and developer tools.
 
 ```powershell
 uv sync
-uv run cae run [--no-copilot] [-i <files or folders>] [-o <out dir>] [--profile case|production]
-uv run cae eval          # compare ../output with tests/eval/expected/expected.json
-uv run cae check         # Ollama + Copilot connectivity
-uv run cae schema        # export schemas/corporate_action_record.schema.json
+uv tool install --editable .   # the global `mantis` command (scripts/start.* offer this); `mantis -help` lists the commands
+uv run python -m app.devtools run [--no-copilot] [-i <files or folders>] [-o <out dir>] [--profile case|production]
+uv run python -m app.devtools eval     # compare ../output with tests/eval/expected/expected.json
+uv run python -m app.devtools check    # Ollama + Copilot connectivity
+uv run python -m app.devtools schema   # export schemas/corporate_action_record.schema.json
 uv run pytest            # unit tests
 uv run python tests/eval/calibrate_laya.py   # refit Laya's temperature (writes config/laya_calibration.json)
 uv run uvicorn app.main:app --port 8000   # HTTP API (normally started by Aspire)
@@ -27,7 +28,11 @@ uv run uvicorn app.main:app --port 8000   # HTTP API (normally started by Aspire
 | `core/usage.py` | Telemetry: `UsageCollector` (Copilot `assistant.usage` events → tokens, premium requests, AI credits) and context-bound recording of local Ollama/Laya calls at $0; emitted as `usage` events, summarized in `audit.llm_usage` |
 | `agents/` | Copilot investigator, run-scoped chat agent, shared tools |
 | `ports/` | Provider-agnostic interfaces (Copilot locally, Bedrock on AWS) |
-| `app/main.py`, `app/cli.py` | FastAPI service and CLI |
+| `app/main.py` | FastAPI service |
+| `app/mantis_cli/` | The `mantis` command: `main.py` (arguments, help), `commands.py` (`-auth`, `-r`, `-simple -r`, `-tel`), `app_client.py` (backend REST API), `github_auth.py` (Device Flow), `credentials.py` (OS credential store, file fallback), `config.py` (`~/.mantis`, app discovery) |
+| `app/devtools.py` | Developer commands (`run`, `eval`, `check`, `schema`), formerly the `cae` CLI |
+
+The `mantis` command keeps its files in `$MANTIS_HOME` (default `~/.mantis`): `app.json` (written by the Development backend so the command finds the app), `settings.json` (the Run settings last read from the app, used by `-simple`) and, only without a usable OS credential store or with `MANTIS_CREDENTIAL_STORE=file`, `credentials.json`. Other variables: `MANTIS_URL` (app address), `MANTIS_GITHUB_CLIENT_ID` (OAuth App for `-auth`).
 
 Environment: `OLLAMA_HOST` (default `http://localhost:11434`), `CAE_LLM_MODEL` (`llama3.1:8b`), `CAE_LAYA` (`1`; `0` disables Laya), `CAE_LAYA_MODEL` (`multilingual`), `CAE_LAYA_MAX_LEN` (`2048`), `COPILOT_GITHUB_TOKEN` (fine-grained PAT with *Copilot Requests*), `CAE_COPILOT_MODEL` / `CAE_COPILOT_MODEL_PREFERENCE`, `CAE_INTERNAL_KEY`, `CAE_BACKEND_URL`.
 

@@ -23,9 +23,20 @@ public static class TelemetryEndpoints
             Results.Ok(TelemetryCalculator.Documents(await LoadAsync(db, from, to, runId, ct), rates.Value)
                 .OrderByDescending(d => d.RunCreatedAt).ThenBy(d => d.DocumentName)));
 
-        g.MapGet("/runs", async (CaeDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Runs.OrderByDescending(r => r.CreatedAt)
-                .Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.Status, documents = r.Documents.Count }).Take(200).ToListAsync(ct)));
+        // mine=true: only the runs started by the signed-in user (the mantis CLI's `-tel`).
+        g.MapGet("/runs", async (bool? mine, CurrentUser cu, CaeDbContext db, CancellationToken ct) =>
+        {
+            var q = db.Runs.AsQueryable();
+            if (mine == true)
+            {
+                if (cu.UserId is null) return Results.Unauthorized();
+                var login = cu.Login;
+                q = q.Where(r => r.StartedBy == login);
+            }
+            return Results.Ok(await q.OrderByDescending(r => r.CreatedAt)
+                .Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.Status, documents = r.Documents.Count, r.StartedBy, r.PipelineMode })
+                .Take(200).ToListAsync(ct));
+        });
     }
 
     /// <summary>Documents/records/reviews/steps are scoped by run creation time; AI usage by call time.</summary>

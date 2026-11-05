@@ -1,6 +1,6 @@
 # 11 — MCP interface (plan)
 
-**Status: planned, not implemented.** Run the whole workflow from any MCP client (a terminal agent, an IDE, a test harness) instead of the web UI. The pipeline and the storage stay the same; MCP is just another interface, like the UI and the `cae` CLI.
+**Status: planned, not implemented.** Run the whole workflow from any MCP client (a terminal agent, an IDE, a test harness) instead of the web UI. The pipeline and the storage stay the same; MCP is just another interface, like the UI and the `mantis` command.
 
 > **Relation to [10 — Security hardening](./10-security.md):** 10 owns the **access tokens** (§2.2–2.3: `cae_pat_` tokens, `CaePat` handler, scopes), authentication on every `/api` endpoint, the document size limit (§3), and the service refactor (§2.4). This document owns the **MCP tool surface for the workflow**: `execute-workflow`, delegated tasks, outputs and telemetry. It replaces the run tools sketched in 10 §2.4 (`runs_start`, `runs_get`, …). See §16 for how the two fit together.
 
@@ -299,6 +299,8 @@ sequenceDiagram
 ```
 
 ## 8. Authentication (access tokens from 10)
+
+> **Updated by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) §6:** MCP clients sign in with Mantis OAuth (authorization code + PKCE, with protected resource metadata and audience-bound tokens), and stdio clients through the `mantis mcp` bridge with the CLI's device-flow tokens. The personal tokens below are temporary: accepted behind `Mcp:AllowPersonalTokens` only until OAuth ships, then removed (12 §5). Tools always run as the signed-in user, on that user's data only.
 
 The tokens are designed in [10 §2.2–2.3](./10-security.md) and built separately: `cae_pat_…` personal access tokens, shown once, stored as a SHA-256 hash, with expiry and revocation, read by the `CaePat` handler, which issues the same user claims as the cookie session. The MCP server relies on that and adds only this:
 

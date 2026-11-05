@@ -580,6 +580,36 @@ setup_project() {
   return $rc
 }
 
+# ---- The global `mantis` command ------------------------------------------------------------------------------------
+# An editable uv tool install of ai-worker: `mantis` works from any folder and always runs this checkout's code.
+# Optional: declining (or a failure) only prints a warning.
+install_mantis_cli() {
+  command -v uv >/dev/null 2>&1 || return 0
+  local receipt here
+  receipt="$(uv tool dir 2>/dev/null)/mantis/uv-receipt.toml"
+  here="$ROOT/ai-worker"
+  if [ -f "$receipt" ] && grep -qF "editable = \"$here\"" "$receipt"; then
+    ok "mantis command" "global, from this checkout"
+    return 0
+  fi
+  if [ -f "$receipt" ]; then status "[!]" "mantis command: installed from another folder" "$C_WARN"
+  else status "[!]" "mantis command: not installed" "$C_WARN"; fi
+  if ! confirm "Install the global mantis command from this checkout? (uv tool install --editable ai-worker)"; then
+    dim "Later: uv tool install --editable \"$here\" --force"
+    return 0
+  fi
+  if ! uv tool install --editable "$here" --force; then
+    status "[!]" "mantis command could not be installed (see above)" "$C_WARN"
+    return 0
+  fi
+  refresh_path
+  if command -v mantis >/dev/null 2>&1; then ok "mantis command" "type mantis -help in any folder"
+  else
+    uv tool update-shell >/dev/null 2>&1
+    ok "mantis command" "installed; open a new shell so $(uv tool dir --bin 2>/dev/null) is on PATH"
+  fi
+}
+
 # ---- Project package updates (--check-updates, report only) ---------------------------------------------------------
 PY_NUGET='import json, os, sys
 d = json.load(sys.stdin)
@@ -764,6 +794,7 @@ if [ "$SKIP_UPDATES" = 1 ]; then printf '\n%sSkipping the update check (--skip-u
 apply_updates
 
 if [ "$MODE" = Dev ] && ! setup_project; then printf '\n%sFix the items above and run again.%s\n' "$C_WARN" "$C_OFF"; exit 1; fi
+install_mantis_cli
 if [ "$SETUP_ONLY" = 1 ]; then
   if OUT=$(cd "$ROOT" && dotnet restore CorporateActions.sln 2>&1); then ok ".NET packages" "dotnet restore"
   else status "[x]" ".NET packages (dotnet restore)" "$C_ERR"; show_tail "$OUT"; exit 1; fi

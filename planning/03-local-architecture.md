@@ -231,7 +231,8 @@ erDiagram
 ```
 ai-worker/
   app/main.py                 FastAPI: runs (+cancel), preview, chat, review assist, revalidate, reports, health
-  app/cli.py                  `uv run cae run --input ../documents --golden ... --mode hybrid|copilot`
+  app/mantis_cli/             `mantis` command: -auth · -r (through the app) · -simple -r (local, Copilot) · -tel
+  app/devtools.py             `uv run python -m app.devtools run --input ../documents --golden ... --mode hybrid|copilot`
   core/pipeline.py            LangGraph StateGraph per document; RunConfig (mode, models); RunCancelled guard
   core/runner.py              runs the documents of a run one at a time, posts events / records / artifacts
   core/parsing/               registry (magic-byte detection, ZIP / e-mail expansion) + ParsedDocument
