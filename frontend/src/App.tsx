@@ -15,7 +15,7 @@ import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
 import Tour from './components/Tour'
 import AccessTokensModal from './components/AccessTokensModal'
-import { StatusIcon } from './components/common'
+import RunBar from './components/RunBar'
 import { MantisMark } from './components/MantisMark'
 import AuthScreen from './account/AuthScreen'
 import DeviceApproval from './account/DeviceApproval'
@@ -60,6 +60,8 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const theme = useUi((s) => s.theme)
   const toggleTheme = useUi((s) => s.toggleTheme)
   const currentRunId = useUi((s) => s.currentRunId)
+  const executionId = useUi((s) => s.executionId)
+  const setViewedExecutionId = useUi((s) => s.setViewedExecutionId)
   const setCompletionRunId = useUi((s) => s.setCompletionRunId)
   const setTelemetryOpen = useUi((s) => s.setTelemetryOpen)
   const lang = useUi((s) => s.lang)
@@ -71,7 +73,12 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: 15000 })
   useSettingsSync(true)
-  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId })
+  // The selected run (planning/13): its documents, golden set and executions; the dashboard shows one execution.
+  const runs = useQuery({ queryKey: ['runs'], queryFn: () => api.runs() })
+  const container = useQuery({ queryKey: ['runContainer', currentRunId], queryFn: () => api.runDetail(currentRunId!), enabled: !!currentRunId })
+  const viewedId = executionId ?? container.data?.executions[0]?.id
+  const run = useQuery({ queryKey: ['run', viewedId], queryFn: () => api.run(viewedId!), enabled: !!viewedId })
+  useEffect(() => { setViewedExecutionId(viewedId) }, [viewedId, setViewedExecutionId])
   const [tokensOpen, setTokensOpen] = useState(false)
   const refreshMe = useCallback(() => { void qc.invalidateQueries({ queryKey: ['me'] }) }, [qc])
 
@@ -84,8 +91,12 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
   // A run remembered by the browser may not exist anymore (e.g. the "no data" environment is wiped at every start).
   useEffect(() => {
-    if (run.error instanceof ApiError && run.error.status === 404) setCurrentRunId(undefined)
-  }, [run.error, setCurrentRunId])
+    if (container.error instanceof ApiError && container.error.status === 404) setCurrentRunId(undefined)
+  }, [container.error, setCurrentRunId])
+  // Nothing selected: open the most recently changed run.
+  useEffect(() => {
+    if (!currentRunId && runs.data?.length) setCurrentRunId(runs.data[0].id)
+  }, [currentRunId, runs.data, setCurrentRunId])
 
   // Deep link `/?run=<id>` (e.g. ui_url returned to MCP clients): open that run, then tidy the address bar.
   const setRightTab = useUi((s) => s.setRightTab)
@@ -100,13 +111,18 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     window.history.replaceState(null, '', `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`)
   }, [setCurrentRunId, setRightTab])
 
-  useRunHub(currentRunId, {
-    onEvent: () => qc.invalidateQueries({ queryKey: ['run', currentRunId] }),
+  useRunHub(viewedId, {
+    onEvent: () => {
+      qc.invalidateQueries({ queryKey: ['run', viewedId] })
+      qc.invalidateQueries({ queryKey: ['runContainer', currentRunId] })
+    },
     onCompleted: () => {
-      qc.invalidateQueries({ queryKey: ['run', currentRunId] })
-      qc.invalidateQueries({ queryKey: ['chat', currentRunId] })
-      qc.invalidateQueries({ queryKey: ['reviews', currentRunId] })
-      setCompletionRunId(currentRunId)
+      qc.invalidateQueries({ queryKey: ['run', viewedId] })
+      qc.invalidateQueries({ queryKey: ['runContainer', currentRunId] })
+      qc.invalidateQueries({ queryKey: ['runs'] })
+      qc.invalidateQueries({ queryKey: ['chat', viewedId] })
+      qc.invalidateQueries({ queryKey: ['reviews', viewedId] })
+      setCompletionRunId(viewedId)
     },
   })
 
@@ -127,11 +143,7 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           Mantis
           <span className="small" style={{ opacity: 0.7, fontWeight: 400 }}>· {t('header.subtitle')}</span>
         </div>
-        {run.data && (
-          <div className="run-pill" title={t('header.currentRun')}>
-            <StatusIcon status={runStatusToStep(run.data.status)} /> {t('header.run', { id: run.data.shortId, status: run.data.status })}
-          </div>
-        )}
+        <RunBar runs={runs.data} container={container.data} execution={run.data} />
         <div className="spacer" />
         <button className="icon-btn lang-btn" title={t('lang.toggle')} onClick={() => setLang(lang === 'pt' ? 'en' : 'pt')} data-tour="lang">
           <i className="codicon codicon-globe" /> {t('lang.name')}
@@ -156,15 +168,15 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
       <Group orientation="horizontal" className="workspace">
         <Panel defaultSize="27%" minSize="18%">
-          <DocumentsPanel />
+          <DocumentsPanel container={container.data} />
         </Panel>
         <Separator className="separator" />
         <Panel defaultSize="30%" minSize="18%">
-          <GoldenPanel />
+          <GoldenPanel container={container.data} />
         </Panel>
         <Separator className="separator" />
         <Panel defaultSize="43%" minSize="26%">
-          <CopilotPanel me={me} run={run.data} />
+          <CopilotPanel me={me} run={run.data} container={container.data} />
         </Panel>
       </Group>
 
@@ -197,11 +209,4 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       )}
     </div>
   )
-}
-function runStatusToStep(s: string) {
-  if (s === 'completed') return 'success'
-  if (s === 'failed' || s === 'cancelled') return 'failed'
-  if (s === 'awaiting_client') return 'awaiting_client'
-  if (s === 'running' || s === 'finalizing' || s === 'queued') return 'running'
-  return 'queued'
 }

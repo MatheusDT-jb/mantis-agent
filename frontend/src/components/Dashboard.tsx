@@ -1,13 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
 import { formatDuration, parseUtc } from '../hooks'
-import type { RunDetail, RunStep } from '../types'
+import type { RunContainer, RunDetail, RunStep } from '../types'
 import { ConfidenceBar, DecisionBadge, StatusIcon } from './common'
 import StepDetails from './StepDetails'
-import { locale, t } from '../i18n'
+import { sourceBadge } from './runs'
+import { addStrings, locale, t } from '../i18n'
 import { enumLabel, stageLabel } from '../reviewText'
+
+addStrings('en', {
+  'dash.executions': 'Executions',
+  'dash.latestExecution': 'Latest execution',
+  'dash.noExecutions': 'Not executed yet',
+  'dash.executionOption': '#{n} · {status} · {docs} doc(s) · {date}',
+  'dash.executionTitle': 'Execution #{n} · {run}',
+  'dash.mcpLocal': 'MCP · local',
+  'dash.localModels': "Client's own model (verified)",
+})
+addStrings('pt', {
+  'dash.executions': 'Execuções',
+  'dash.latestExecution': 'Última execução',
+  'dash.noExecutions': 'Ainda não executado',
+  'dash.executionOption': 'nº {n} · {status} · {docs} doc(s) · {date}',
+  'dash.executionTitle': 'Execução nº {n} · {run}',
+  'dash.mcpLocal': 'MCP · local',
+  'dash.localModels': 'Modelo do próprio cliente (verificado)',
+})
 
 const SEVERITY: Record<string, number> = { failed: 6, needs_human: 5, awaiting_client: 4.5, running: 4, warning: 3, queued: 2, success: 1, skipped: 0 }
 
@@ -20,12 +40,17 @@ function aggregate(steps: RunStep[]): { status: string; done: number } {
   return { status: steps.some((s) => s.status === 'queued') && worst === 'success' ? 'running' : worst, done }
 }
 
-export default function Dashboard({ run }: { run?: RunDetail }) {
-  const { setCurrentRunId, setReviewOpen, openReview, setRecordView, setCompletionRunId } = useUi()
+export default function Dashboard({ run, container }: { run?: RunDetail; container?: RunContainer }) {
+  const { executionId, setExecutionId, setReviewOpen, openReview, setRecordView, setCompletionRunId } = useUi()
   const qc = useQueryClient()
-  const runs = useQuery({ queryKey: ['runs'], queryFn: api.runs })
   const [selected, setSelected] = useState<{ doc: string; stage: string } | null>(null)
-  const cancel = useMutation({ mutationFn: () => api.cancelRun(run!.id), onSuccess: () => qc.invalidateQueries({ queryKey: ['run', run?.id] }) })
+  const cancel = useMutation({
+    mutationFn: () => api.cancelRun(run!.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['run', run?.id] })
+      qc.invalidateQueries({ queryKey: ['runContainer', container?.id] })
+    },
+  })
   const [elapsed, setElapsed] = useState(0)
 
   useEffect(() => {
@@ -52,15 +77,17 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
     <div>
       <div className="run-header">
         <div className="row">
-          <select className="grow" value={run?.id ?? ''} onChange={(e) => setCurrentRunId(e.target.value || undefined)}>
-            <option value="">{t('dash.selectRun')}</option>
-            {(runs.data ?? []).map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.source === 'mcp' ? 'MCP · ' : ''}{t('dash.runOption', { id: r.shortId, status: enumLabel('runStatus', r.status), docs: r.documents, date: parseUtc(r.createdAt)?.toLocaleString(locale()) })}
+          <label className="small muted" htmlFor="execution-picker">{t('dash.executions')}</label>
+          <select id="execution-picker" className="grow" data-action="pick-execution" value={executionId ?? ''} disabled={!container?.executions.length}
+            onChange={(e) => setExecutionId(e.target.value || undefined)}>
+            <option value="">{container?.executions.length ? t('dash.latestExecution') : t('dash.noExecutions')}</option>
+            {(container?.executions ?? []).map((x) => (
+              <option key={x.id} value={x.id}>
+                {sourceBadge(x.source)}{t('dash.executionOption', { n: x.number, status: enumLabel('runStatus', x.status), docs: x.documents, date: parseUtc(x.createdAt)?.toLocaleString(locale()) })}
               </option>
             ))}
           </select>
-          <button className="icon-btn" title={t('docs.refresh')} onClick={() => { qc.invalidateQueries({ queryKey: ['runs'] }); qc.invalidateQueries({ queryKey: ['run', run?.id] }) }}>
+          <button className="icon-btn" title={t('docs.refresh')} onClick={() => { qc.invalidateQueries({ queryKey: ['runContainer', container?.id] }); qc.invalidateQueries({ queryKey: ['run', run?.id] }) }}>
             <i className="codicon codicon-refresh" />
           </button>
         </div>
@@ -70,22 +97,23 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
           <>
             <h2>
               <StatusIcon status={run.status === 'completed' ? 'success' : run.status === 'failed' || run.status === 'cancelled' ? 'failed' : run.status === 'awaiting_client' ? 'awaiting_client' : 'running'} />
-              {t('dash.runTitle', { id: run.shortId })}
+              {t('dash.executionTitle', { n: run.number ?? 1, run: run.runName ?? container?.name ?? run.shortId })}
               <span className={`badge ${run.status === 'completed' ? 'success' : run.status === 'failed' ? 'failed' : run.status === 'awaiting_client' ? 'awaiting_client' : 'running'}`}>{enumLabel('runStatus', run.status)}</span>
-              {run.source === 'mcp' && (
+              {(run.source === 'mcp' || run.source === 'mcp-local') && (
                 <span className="badge mcp" title={t('dash.mcpTitle', { client: [run.client?.label, run.client?.model].filter(Boolean).join(' · ') || '—' })}>
-                  <i className="codicon codicon-plug" /> MCP
+                  <i className="codicon codicon-plug" /> {run.source === 'mcp-local' ? t('dash.mcpLocal') : 'MCP'}
                 </span>
               )}
+              {run.source === 'cli' && <span className="badge neutral"><i className="codicon codicon-terminal" /> CLI</span>}
             </h2>
             <div className="small muted row" style={{ flexWrap: 'wrap', gap: 12 }}>
               <span><i className="codicon codicon-person" /> {run.startedBy}</span>
               <span><i className="codicon codicon-watch" /> {formatDuration(elapsed)}</span>
-              <span><i className="codicon codicon-database" /> {run.golden.name} v{run.golden.version}</span>
+              {run.golden && <span><i className="codicon codicon-database" /> {run.golden.name} v{run.golden.version}</span>}
               <span><i className="codicon codicon-copilot" /> {run.investigator === 'client' ? t('dash.investigatorClient') : run.useCopilot ? t('dash.copilotOn') : t('dash.copilotOff')}</span>
               <span><i className="codicon codicon-law" /> {t('dash.policy', { profile: run.policyProfile })}</span>
               <span title={run.models ? Object.entries(run.models).map(([k, v]) => `${k}: ${v}`).join('\n') : t('dash.defaultModels')}>
-                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? t('status.copilotOnly') : run.pipelineMode === 'client' ? t('dash.clientModels') : t('dash.hybrid')}
+                <i className="codicon codicon-type-hierarchy" /> {run.pipelineMode === 'copilot' ? t('status.copilotOnly') : run.pipelineMode === 'client' ? t('dash.clientModels') : run.pipelineMode === 'local' ? t('dash.localModels') : t('dash.hybrid')}
                 {run.models && Object.keys(run.models).length > 0 ? ` · ${Object.values(run.models).join(', ')}` : ''}
               </span>
             </div>
@@ -102,7 +130,7 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
                 <button className="btn small danger" onClick={() => cancel.mutate()}><i className="codicon codicon-debug-stop" /> {t('common.cancel')}</button>
               )}
               {run.artifacts.length > 0 && (
-                <a className="btn small" href={`/api/runs/${run.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('dash.downloadAll')}</a>
+                <a className="btn small" href={`/api/executions/${run.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('dash.downloadAll')}</a>
               )}
               {run.status === 'completed' && (
                 <button className="btn small" onClick={() => setCompletionRunId(run.id)}><i className="codicon codicon-checklist" /> {t('dash.summary')}</button>
@@ -205,7 +233,7 @@ export default function Dashboard({ run }: { run?: RunDetail }) {
                       )}</td>
                       <td>
                         <button className="icon-btn" title={t('dash.openRecord')} onClick={() => setRecordView({ runId: run.id, recordId: r.recordId })}><i className="codicon codicon-go-to-file" /></button>
-                        <a className="icon-btn" title={t('dash.downloadJson')} href={`/api/runs/${run.id}/records/${encodeURIComponent(r.recordId)}`} download={`${r.recordId}.json`}><i className="codicon codicon-desktop-download" /></a>
+                        <a className="icon-btn" title={t('dash.downloadJson')} href={`/api/executions/${run.id}/records/${encodeURIComponent(r.recordId)}`} download={`${r.recordId}.json`}><i className="codicon codicon-desktop-download" /></a>
                       </td>
                     </tr>
                   ))}

@@ -6,6 +6,7 @@ using Cae.Backend.Infrastructure;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Protocol;
 
 namespace Cae.Backend.Mcp;
@@ -38,6 +39,7 @@ public static class McpSetup
             })
             .WithHttpTransport(o => o.Stateless = true)
             .WithTools<WorkflowTools>()
+            .WithTools<RunTools>()
             .WithTools<InvestigationTools>();
         services.AddRateLimiter(o =>
         {
@@ -131,4 +133,39 @@ public sealed class McpCall(IHttpContextAccessor http, CurrentUser cu, Audit aud
     public static bool TryRunId(string runId, out Guid id) => Guid.TryParse(runId, out id);
 
     public static CallToolResult BadRunId(string runId) => Error("invalid_argument", $"run_id '{runId}' is not a run id (GUID)");
+
+    /// <summary>
+    /// The execution a tool works on (planning/13 §8.1): <paramref name="executionId"/> when given, else the latest execution
+    /// of the run (an execution id is accepted as run_id too, as before runs held executions).
+    /// </summary>
+    public async Task<(Guid Id, CallToolResult? Error)> ExecutionAsync(string runId, string? executionId, CancellationToken ct)
+    {
+        if (!TryRunId(runId, out var id)) return (default, BadRunId(runId));
+        Guid? eid = null;
+        if (!string.IsNullOrWhiteSpace(executionId))
+        {
+            if (!Guid.TryParse(executionId, out var e)) return (default, Error("invalid_argument", $"execution_id '{executionId}' is not an execution id (GUID)"));
+            eid = e;
+        }
+        var resolved = await RunCatalog.ResolveExecutionAsync(db, id, eid, ct);
+        if (resolved is { } r) return (r, null);
+        return (default, await db.Runs.AnyAsync(x => x.Id == id, ct)
+            ? Error("not_executed", "This run has no execution yet: call execute-run (or submit-local-results)")
+            : Error("not_found", "Run not found"));
+    }
+
+    /// <summary>The caller's run (not archived unless <paramref name="allowArchived"/>), or an error result.</summary>
+    public async Task<(Run? Run, CallToolResult? Error)> RunAsync(string runId, CancellationToken ct, bool allowArchived = false)
+    {
+        if (!TryRunId(runId, out var id)) return (null, BadRunId(runId));
+        var run = await RunCatalog.FindAsync(db, id, ct);
+        if (run is null && await db.Executions.Where(e => e.Id == id).Select(e => e.RunId).FirstOrDefaultAsync(ct) is { } parent)
+            run = await RunCatalog.FindAsync(db, parent, ct); // an execution id designates its run
+        if (run is null) return (null, Error("not_found", "Run not found"));
+        if (run.ArchivedAt is not null && !allowArchived)
+            return (null, Error("run_archived", "This run is archived: restore it first (restore-run)"));
+        return (run, null);
+    }
+
+    public static CallToolResult Error(RunCatalog.RunRuleException e) => Error(e.Code, e.Message);
 }

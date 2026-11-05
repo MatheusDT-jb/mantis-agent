@@ -1,6 +1,6 @@
 import type {
-  ChatMessage, CopilotStatus, CorporateActionRecord, DocumentItem, DocumentText, GoldenRecord, GoldenSet, Me, ReviewAssistProposal, ReviewTask, RunDetail,
-  RunListItem, TelemetryDocument, TelemetryRun, TelemetrySummary, UserSettings,
+  ChatMessage, CopilotStatus, CorporateActionRecord, DocumentText, GoldenRecord, GoldenSet, Me, ReviewAssistProposal, ReviewTask, RunContainer, RunDetail,
+  RunSummary, TelemetryDocument, TelemetryRun, TelemetrySummary, UserSettings,
 } from './types'
 
 export class ApiError extends Error {
@@ -74,16 +74,26 @@ export const api = {
   // run settings saved per user (shared with the mantis CLI)
   mySettings: () => request<{ saved: boolean; settings: UserSettings }>('GET', '/api/me/settings'),
   saveMySettings: (settings: UserSettings) => request<{ saved: boolean; settings: UserSettings }>('PUT', '/api/me/settings', settings),
-  // documents
-  documents: () => request<DocumentItem[]>('GET', '/api/documents'),
-  upload: (files: File[]) => {
+  // runs: containers of documents with a golden set, executed many times (planning/13)
+  runs: (archived = false) => request<RunSummary[]>('GET', `/api/runs${archived ? '?archived=true' : ''}`),
+  createRun: (name: string, goldenSetId?: string) => request<RunContainer>('POST', '/api/runs', { name, goldenSetId }),
+  runDetail: (id: string) => request<RunContainer>('GET', `/api/runs/${id}`),
+  updateRun: (id: string, changes: { name?: string; goldenSetId?: string }) => request<RunContainer>('PATCH', `/api/runs/${id}`, changes),
+  archiveRun: (id: string) => request('POST', `/api/runs/${id}/archive`),
+  restoreRun: (id: string) => request('POST', `/api/runs/${id}/restore`),
+  upload: (runId: string, files: File[]) => {
     const fd = new FormData()
     files.forEach((f) => fd.append('files', f, f.name))
-    return request<{ id?: string; fileName: string; error?: string; code?: string; duplicate?: boolean }[]>('POST', '/api/documents', fd)
+    return request<{ id?: string; fileName: string; error?: string; code?: string; duplicate?: boolean }[]>('POST', `/api/runs/${runId}/documents`, fd)
   },
-  deleteDocument: (id: string) => request('DELETE', `/api/documents/${id}`),
+  deleteDocument: (runId: string, id: string) => request('DELETE', `/api/runs/${runId}/documents/${id}`),
   documentText: (id: string) => request<DocumentText>('GET', `/api/documents/${id}/text`),
-  // golden records
+  /** Execution #n of a run: all its documents, only the new ones, or the selected ones. */
+  execute: (runId: string, body: { documents?: 'all' | 'new' | 'selected'; documentIds?: string[]; useCopilot: boolean; policyProfile: string;
+    pipelineMode: 'hybrid' | 'copilot'; models: Record<string, string> }) =>
+    request<{ id: string; shortId: string; number: number; runId: string; status: string; message?: string; useCopilot: boolean; documents: number }>(
+      'POST', `/api/runs/${runId}/executions`, body),
+  // golden records: the account's library
   goldenSets: () => request<GoldenSet[]>('GET', '/api/golden-sets'),
   goldenRecords: (id: string) => request<GoldenRecord[]>('GET', `/api/golden-sets/${id}/records`),
   validateGolden: (file: File) => {
@@ -91,46 +101,42 @@ export const api = {
     fd.append('file', file, file.name)
     return request<{ valid: boolean; errors: string[]; rows: number }>('POST', '/api/golden-sets/validate', fd)
   },
-  uploadGolden: (file: File, name: string) => {
+  uploadGolden: (file: File, name: string, options: { runId?: string; makeDefault: boolean }) => {
     const fd = new FormData()
     fd.append('file', file, file.name)
     fd.append('name', name)
+    fd.append('makeDefault', String(options.makeDefault))
+    if (options.runId) fd.append('runId', options.runId)
     return request<{ id: string; name: string; version: number; rows: number }>('POST', '/api/golden-sets', fd)
   },
-  activateGolden: (id: string) => request('POST', `/api/golden-sets/${id}/activate`),
-  // runs
-  runs: () => request<RunListItem[]>('GET', '/api/runs'),
-  createRun: (documentIds: string[], goldenSetId: string | undefined, useCopilot: boolean, policyProfile: string,
-    pipelineMode: 'hybrid' | 'copilot' = 'hybrid', models: Record<string, string> = {}) =>
-    request<{ id: string; shortId: string; status: string; message?: string; useCopilot: boolean }>('POST', '/api/runs', {
-      documentIds, goldenSetId, useCopilot, policyProfile, pipelineMode, models,
-    }),
-  run: (id: string) => request<RunDetail>('GET', `/api/runs/${id}`),
-  cancelRun: (id: string) => request('POST', `/api/runs/${id}/cancel`),
+  makeDefaultGolden: (id: string) => request('POST', `/api/golden-sets/${id}/default`),
+  // executions
+  run: (id: string) => request<RunDetail>('GET', `/api/executions/${id}`),
+  cancelRun: (id: string) => request('POST', `/api/executions/${id}/cancel`),
   stepLog: async (id: string, document: string, stage: string) => {
-    const res = await fetch(`/api/runs/${id}/steps/log?document=${encodeURIComponent(document)}&stage=${stage}`)
+    const res = await fetch(`/api/executions/${id}/steps/log?document=${encodeURIComponent(document)}&stage=${stage}`)
     return res.ok ? res.text() : ''
   },
   record: (runId: string, recordId: string) =>
-    request<CorporateActionRecord>('GET', `/api/runs/${runId}/records/${encodeURIComponent(recordId)}`),
-  // reviews
-  reviews: (runId: string) => request<ReviewTask[]>('GET', `/api/reviews?runId=${runId}`),
+    request<CorporateActionRecord>('GET', `/api/executions/${runId}/records/${encodeURIComponent(recordId)}`),
+  // reviews (of one execution)
+  reviews: (executionId: string) => request<ReviewTask[]>('GET', `/api/reviews?executionId=${executionId}`),
   resolveReview: (id: string, action: 'approve' | 'reject' | 'correct', justification: string,
     corrections?: { field: string; value: string | null; justification?: string }[]) =>
     request<{ status: string; decision: string; reviewState: string; reasons?: import('./types').ReviewReason[] }>('POST', `/api/reviews/${id}/resolve`, { action, justification, corrections }),
   reviewAssist: (id: string, message: string, history: { role: string; content: string }[], model?: string) =>
     request<ReviewAssistProposal>('POST', `/api/reviews/${id}/assist`, { message, history, model: model || undefined }),
   // chat
-  chatHistory: (runId: string) => request<ChatMessage[]>('GET', `/api/runs/${runId}/chat`),
-  // welcome tour
-  startDemo: () => request<{ id: string; shortId: string; goldenSetId: string; documentIds: string[] }>('POST', '/api/demo/run'),
+  chatHistory: (runId: string) => request<ChatMessage[]>('GET', `/api/executions/${runId}/chat`),
+  // welcome tour: an execution of the account's "Welcome tour" run
+  startDemo: () => request<{ id: string; shortId: string; number: number; runId: string; goldenSetId: string; documentIds: string[] }>('POST', '/api/demo/run'),
   // telemetry
   telemetrySummary: (f: TelemetryFilter) => request<TelemetrySummary>('GET', `/api/telemetry/summary${telemetryQuery(f)}`),
   telemetryDocuments: (f: TelemetryFilter) => request<TelemetryDocument[]>('GET', `/api/telemetry/documents${telemetryQuery(f)}`),
   telemetryRuns: () => request<TelemetryRun[]>('GET', '/api/telemetry/runs'),
 }
 
-export interface TelemetryFilter { from?: string; to?: string; runId?: string; source?: string }
+export interface TelemetryFilter { from?: string; to?: string; runId?: string; executionId?: string; source?: string }
 
 export interface WorkerHealth {
   status: string
@@ -153,6 +159,7 @@ function telemetryQuery(f: TelemetryFilter) {
     p.set('to', end.toISOString())
   }
   if (f.runId) p.set('runId', f.runId)
+  if (f.executionId) p.set('executionId', f.executionId)
   if (f.source) p.set('source', f.source)
   const s = p.toString()
   return s ? `?${s}` : ''
@@ -167,7 +174,7 @@ export type ChatStreamEvent =
 
 /** POST a chat question; the backend proxies the worker's Server-Sent Events stream. */
 export async function streamChat(runId: string, question: string, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal, model?: string) {
-  const res = await fetch(`/api/runs/${runId}/chat`, {
+  const res = await fetch(`/api/executions/${runId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CAE-Client': 'web', Accept: 'text/event-stream' },
     body: JSON.stringify({ question, model: model || undefined }),

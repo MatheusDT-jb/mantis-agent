@@ -20,7 +20,7 @@ export default function CompletionModal() {
         <>
           <button className="btn" onClick={() => { setRightTab('chat'); close() }}><i className="codicon codicon-comment-discussion" /> {t('completion.openChat')}</button>
           {review.length > 0 && <button className="btn" onClick={() => { setReviewOpen(true); close() }}><i className="codicon codicon-person" /> {t(review.length === 1 ? 'completion.reviewOne' : 'completion.reviewMany', { n: review.length })}</button>}
-          <a className="btn primary" href={`/api/runs/${r.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('completion.downloadAll')}</a>
+          <a className="btn primary" href={`/api/executions/${r.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('completion.downloadAll')}</a>
         </>
       }>
       <div className="kpis">
@@ -47,7 +47,7 @@ export default function CompletionModal() {
                 <td><i className={`codicon codicon-${a.kind === 'record' ? 'json' : a.kind === 'exceptions' ? 'report' : 'note'}`} /> {a.name}</td>
                 <td className="muted">{a.kind}{a.version > 1 ? ` · v${a.version}` : ''}</td>
                 <td className="muted">{formatBytes(a.sizeBytes)}</td>
-                <td><a className="icon-btn" href={`/api/runs/${r.id}/artifacts/${encodeURIComponent(a.name)}`} download={a.name}><i className="codicon codicon-desktop-download" /></a></td>
+                <td><a className="icon-btn" href={`/api/executions/${r.id}/artifacts/${encodeURIComponent(a.name)}`} download={a.name}><i className="codicon codicon-desktop-download" /></a></td>
               </tr>
             ))}
           </tbody>

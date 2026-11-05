@@ -28,13 +28,13 @@ addStrings('en', {
   'tour.doing': 'Applying…',
   'tour.done': 'Done',
   'tour.documentsTitle': 'Documents',
-  'tour.documentsBody': 'Upload notices here: PDF (native or scanned), images, Word, Excel, e-mails… We added 3 fictional notices for this tour: Alfa Energia, Beta Siderurgia and Gama Varejo.',
+  'tour.documentsBody': 'Each run has its own documents: upload notices here (PDF, native or scanned, images, Word, Excel, e-mails…). The tour has its own "Welcome tour" run with 3 fictional notices: Alfa Energia, Beta Siderurgia and Gama Varejo. Switch runs at the top.',
   'tour.goldenTitle': 'Golden records',
-  'tour.goldenBody': 'The reference list of issuers. Every extracted ISIN, ticker and CNPJ is checked against it. The tour uses its own demo set; your active set is not changed.',
+  'tour.goldenBody': 'Your library of reference issuer lists. The selector is the set this run validates every ISIN, ticker and CNPJ against; the star marks the default for new runs. The tour run uses its own demo set.',
   'tour.settingsTitle': 'Run settings',
   'tour.settingsBody': 'Choose how documents are processed: Hybrid (local models + Copilot) or Copilot only, the model of each step, the Copilot double-check and how strict the rules are. Each option explains itself.',
-  'tour.runTitle': 'Run the agent',
-  'tour.runBody': 'Select documents and press here. For the tour, the 3 demo notices were already processed: the result is on the right.',
+  'tour.runTitle': 'Execute the run',
+  'tour.runBody': 'Press here to execute the run (all its documents, the new ones, or the ones you select). A run can be executed again after adding documents. For the tour, execution #1 is already done: the result is on the right.',
   'tour.stagesTitle': 'The pipeline',
   'tour.stagesBody': 'Every document goes through 6 stages: read the text (OCR for scans), classify the event, extract the fields, validate them, investigate what is uncertain (Copilot) and decide the route.',
   'tour.jobsTitle': 'Three possible results',
@@ -77,13 +77,13 @@ addStrings('pt', {
   'tour.doing': 'Aplicando…',
   'tour.done': 'Feito',
   'tour.documentsTitle': 'Documentos',
-  'tour.documentsBody': 'Envie os avisos aqui: PDF (nativo ou digitalizado), imagens, Word, Excel, e-mails… Adicionamos 3 avisos fictícios para este tour: Alfa Energia, Beta Siderurgia e Gama Varejo.',
+  'tour.documentsBody': 'Cada lote tem os seus documentos: envie os avisos aqui (PDF, nativo ou digitalizado, imagens, Word, Excel, e-mails…). O tour tem o seu próprio lote "Welcome tour" com 3 avisos fictícios: Alfa Energia, Beta Siderurgia e Gama Varejo. Troque de lote no topo.',
   'tour.goldenTitle': 'Golden records',
-  'tour.goldenBody': 'A lista de referência de emissores. Todo ISIN, ticker e CNPJ extraído é conferido com ela. O tour usa um conjunto próprio de demonstração; o seu conjunto ativo não é alterado.',
+  'tour.goldenBody': 'Sua biblioteca de listas de referência de emissores. O seletor é o conjunto com que este lote confere cada ISIN, ticker e CNPJ; a estrela marca o padrão para novos lotes. O lote do tour usa um conjunto próprio de demonstração.',
   'tour.settingsTitle': 'Configurações da execução',
   'tour.settingsBody': 'Escolha como os documentos são processados: Híbrido (modelos locais + Copilot) ou só Copilot, o modelo de cada etapa, a verificação do Copilot e o rigor das regras. Cada opção explica a si mesma.',
-  'tour.runTitle': 'Executar o agente',
-  'tour.runBody': 'Selecione os documentos e clique aqui. Para o tour, os 3 avisos de demonstração já foram processados: o resultado está à direita.',
+  'tour.runTitle': 'Executar o lote',
+  'tour.runBody': 'Clique aqui para executar o lote (todos os documentos, só os novos ou os selecionados). Um lote pode ser executado de novo depois de receber mais documentos. Para o tour, a execução nº 1 já foi feita: o resultado está à direita.',
   'tour.stagesTitle': 'O pipeline',
   'tour.stagesBody': 'Cada documento passa por 6 etapas: ler o texto (OCR para digitalizados), classificar o evento, extrair os campos, validá-los, investigar o que é incerto (Copilot) e decidir o encaminhamento.',
   'tour.jobsTitle': 'Três resultados possíveis',
@@ -126,7 +126,7 @@ function el(target?: string): HTMLElement | null {
 }
 
 export default function Tour() {
-  const { tourOpen, setTourOpen, setCurrentRunId, setGoldenSetId, setRightTab, openReview, setReviewOpen, setRecordView,
+  const { tourOpen, setTourOpen, setCurrentRunId, setRightTab, openReview, setReviewOpen, setRecordView,
     setSettingsOpen, setPreviewDocId } = useUi()
   const qc = useQueryClient()
   const [stage, setStage] = useState<'welcome' | 'preparing' | 'steps'>('welcome')
@@ -136,8 +136,8 @@ export default function Tour() {
   const [fixing, setFixing] = useState(false)
   const [fixed, setFixed] = useState(false)
   const [rect, setRect] = useState<DOMRect | null>(null)
-  // golden set selected before the demo switched to its own set; restored when the tour ends
-  const prevGolden = useRef<{ id?: string } | null>(null)
+  // run selected before the tour switched to its own "Welcome tour" run; selected again when the tour ends
+  const prevRun = useRef<{ id?: string } | null>(null)
 
   const clickRow = (doc: string, stageName?: string) => {
     const row = document.querySelector<HTMLElement>(`[data-doc="${doc}"]`)
@@ -168,15 +168,15 @@ export default function Tour() {
   const close = useCallback(() => {
     localStorage.setItem(TOUR_DONE_KEY, '1')
     setTourOpen(false)
-    if (prevGolden.current) {
-      setGoldenSetId(prevGolden.current.id)
-      prevGolden.current = null
+    if (prevRun.current) {
+      if (prevRun.current.id) setCurrentRunId(prevRun.current.id)
+      prevRun.current = null
     }
     setStage('welcome')
     setIndex(0)
     setFixed(false)
     setError(null)
-  }, [setTourOpen, setGoldenSetId])
+  }, [setTourOpen, setCurrentRunId])
 
   const start = async () => {
     setStage('preparing')
@@ -184,11 +184,11 @@ export default function Tour() {
     try {
       const r = await api.startDemo()
       setDemo({ id: r.id })
-      if (!prevGolden.current) prevGolden.current = { id: useUi.getState().goldenSetId }
-      setGoldenSetId(r.goldenSetId)
-      setCurrentRunId(r.id)
+      if (!prevRun.current) prevRun.current = { id: useUi.getState().currentRunId }
+      setCurrentRunId(r.runId)
+      useUi.getState().setExecutionId(undefined)
       setRightTab('dashboard')
-      qc.invalidateQueries({ queryKey: ['documents'] })
+      qc.invalidateQueries({ queryKey: ['runContainer', r.runId] })
       qc.invalidateQueries({ queryKey: ['golden-sets'] })
       qc.invalidateQueries({ queryKey: ['runs'] })
     } catch (e) {

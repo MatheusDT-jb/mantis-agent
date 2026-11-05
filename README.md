@@ -141,8 +141,17 @@ boas-vindas começa na primeira visita.
 entrada, em um passo só. "Esqueci a senha" manda um link por email (válido por 1 hora, uso único). Sem o Gmail
 configurado, o link sai no log do backend (dashboard do Aspire). No canto superior direito ficam a foto do GitHub
 vinculado (ou as iniciais) e o menu da conta: perfil, senha, GitHub e Copilot, dispositivos conectados e excluir a conta.
-Por enquanto, documentos, golden records e execuções ainda são compartilhados entre as contas; separar os dados por conta
-é a próxima fase ([planning/12](planning/12-accounts-oauth.md), U2).
+Cada conta vê só os próprios dados: lotes, documentos, golden records, execuções, revisões e telemetria
+([planning/13](planning/13-runs-and-executions.md)). Excluir a conta apaga tudo isso.
+
+**Lotes e execuções.** O trabalho fica organizado em **lotes** (*runs*): cada lote tem os **seus documentos** e usa um
+conjunto de golden records da sua biblioteca, e pode ser **executado várias vezes** (*Execução nº 1, nº 2…*). No topo,
+escolha, crie, renomeie ou arquive um lote (lotes arquivados podem ser restaurados com tudo o que têm). Os envios vão
+para o lote selecionado; cada documento mostra o resultado da última execução que o processou, *ainda não executado* ou
+*validado com um conjunto anterior*. *Executar lote* processa todos os documentos (ou só os selecionados); o painel da
+direita mostra a última execução e tem um seletor para as anteriores. Na coluna de golden records, o seletor é o
+conjunto que o lote usa e a estrela marca o padrão para novos lotes. Quando um documento é processado de novo, as
+revisões abertas de execuções anteriores ficam *substituídas* (guardadas, só leitura).
 
 **Copilot**: em *Sua conta → GitHub e Copilot* (ou no cartão *Vincule o GitHub* da terceira coluna), de duas formas.
 O GitHub não é o login do Mantis: ele só dá o Copilot e a foto, e uma conta do GitHub fica vinculada a uma conta Mantis
@@ -171,8 +180,9 @@ da pasta atual. Sem o script: `uv tool install --editable ./ai-worker`.
 | Comando | O que faz |
 |---|---|
 | `mantis -auth` | Entra na **sua conta Mantis** pelo código de dispositivo: mostra um link e um código (como `WDJB-MJHT`); você abre o link, entra no Mantis se for preciso, confere o que o dispositivo pede e aprova. O login fica no cofre de credenciais do sistema e se renova sozinho (token de acesso de 1 dia; sem uso por 30 dias, pede o código de novo). Mostra a conta, o GitHub vinculado e o Copilot |
-| `mantis -r -d <documentos> [-gr <golden.csv>]` | Roda o fluxo **pelo app**, com as suas *Run settings* salvas no app (modo do pipeline, modelos, política). Confere o login (se faltar, já mostra o código) e se os modelos estão disponíveis; envia os documentos (e o CSV, que vira o seu conjunto ativo; sem `-gr`, usa o ativo), acompanha a execução e salva os JSONs e o relatório de exceções em `./mantis-output/<run>`. O Copilot vem do GitHub vinculado à conta. Ctrl+C cancela a execução |
-| `mantis -tel [<run>]` | Lista as **suas** execuções no app; escolha uma (ou passe o número ou o id) para ver os KPIs: documentos, decisões, qualidade dos dados, tempos, uso e custo de IA, e os dados por documento |
+| `mantis -r -d <documentos> [-gr <golden.csv>] [-in <lote>] [--new]` | Roda o fluxo **pelo app**, com as suas *Run settings* salvas no app (modo do pipeline, modelos, política). Confere o login (se faltar, já mostra o código) e se os modelos estão disponíveis; põe os documentos num lote e o executa, acompanha a execução e salva os JSONs e o relatório de exceções em `./mantis-output/<execução>`. Sem `-in`, cria um lote novo com o nome da pasta (ou do arquivo) e a data; com `-in` (número em `mantis -runs`, nome ou id), adiciona os documentos a esse lote e o executa de novo, e `--new` executa só os documentos ainda não executados. Com `-gr`, o CSV entra na sua biblioteca e passa a ser usado pelo lote (o padrão para novos lotes não muda). O Copilot vem do GitHub vinculado à conta. Ctrl+C cancela a execução |
+| `mantis -runs` | Lista os **seus** lotes no app: documentos e a última execução |
+| `mantis -tel [<lote>] [--execution <n>]` | Lista os seus lotes; escolha um (ou passe o número, o nome ou o id) para ver os KPIs da última execução (ou da `n`): documentos, decisões, qualidade dos dados, tempos, uso e custo de IA, e os dados por documento |
 | `mantis -logout` | Sai: encerra este dispositivo no app (some de *Dispositivos conectados*) e apaga o login local |
 | `mantis -simple -auth` / `-simple -logout` | Login no GitHub (Copilot) só para o modo simples, com o mesmo código e URL do GitHub |
 | `mantis -simple -r -d <documentos> -gr <golden.csv>` | O mesmo fluxo **só nesta máquina, com o Copilot** do `mantis -simple -auth`: sem conta Mantis, nada é enviado ao app e funciona com o app parado. As opções vêm de flags: `--model`, `--policy`, `--no-check` |
@@ -188,14 +198,26 @@ revogado; trocar ou redefinir a senha desconecta todos os dispositivos.
 
 O mesmo fluxo roda por qualquer cliente MCP, em `http://localhost:8765/mcp` (estilo Produção:
 `http://localhost:8088/mcp`; o script de início mostra a URL). Crie um token no ícone de chave do cabeçalho (predefinição
-*mcp-workflow*) e envie `Authorization: Bearer <token>`. A ferramenta principal é **`execute-workflow`**: documentos em
-base64 ou texto + o CSV dos golden records. Tudo é guardado como uma execução normal (aparece no painel com o selo *MCP*).
+*mcp-workflow*) e envie `Authorization: Bearer <token>`. A ferramenta mais simples é **`execute-workflow`**: documentos em
+base64 ou texto + o CSV dos golden records, num lote novo. Tudo é guardado como uma execução normal (aparece no painel com o selo *MCP*).
 As etapas que precisam de IA (a investigação, e também classificação e extração com `classification: client`) voltam
 para o cliente como **tarefas**: instruções, contexto, texto do documento e o schema da resposta. O cliente usa o próprio
 provedor, consulta o documento com as ferramentas de investigação (`search-document`, `get-page-text`,
 `get-page-image`, …) e responde com `submit-task-result`; o servidor aplica a resposta com as mesmas verificações do
 Copilot. No fim, `get-run-outputs` devolve os JSONs, o relatório de exceções e o manifesto para gravar localmente.
-Exemplo completo: `cd e2e && npm run mcp -- --token <token>`. Detalhes no [planning/11](planning/11-mcp-interface.md).
+
+Também dá para montar um lote em várias chamadas e escolher **onde ele roda**
+([planning/13](planning/13-runs-and-executions.md) §8): `create-run`, `add-documents` (quantas vezes quiser),
+`upload-golden-records` / `set-run-golden-set`, e então
+- **remoto**: `execute-run` (todos, só os novos ou os escolhidos), o mesmo pipeline do servidor; ou
+- **local**: `get-local-execution-kit` (instruções, prompts e schemas das etapas de classificação e extração, campos,
+  política e regras), `get-document` / `get-golden-records` para ler tudo, o modelo do próprio cliente faz o fluxo, e
+  `submit-local-results` envia os resultados. O servidor **verifica** (os valores precisam estar no documento guardado,
+  golden records e regras rodam de novo, a decisão é recalculada) e guarda como uma execução (selo *MCP · local*).
+
+As demais ferramentas (`get-run-status`, `get-run-outputs`, `resolve-review`, …) recebem o `run_id` do lote e trabalham
+na última execução (ou na indicada em `execution_id`). Exemplo completo: `cd e2e && npm run mcp -- --token <token>`.
+Detalhes no [planning/11](planning/11-mcp-interface.md) e no [planning/13](planning/13-runs-and-executions.md).
 </details>
 
 <details>

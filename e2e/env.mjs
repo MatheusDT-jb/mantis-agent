@@ -29,8 +29,27 @@ const api = async (p) => {
   if (!r.ok()) throw new Error(`GET ${p} → ${r.status()}`)
   return (r.headers()['content-type'] ?? '').includes('json') ? r.json() : r.text()
 }
+const postJson = async (p, data) => {
+  const r = await page.request.post(new URL(p, BASE).toString(), { data, headers: { 'X-CAE-Client': 'web' } })
+  if (!r.ok()) throw new Error(`POST ${p} → ${r.status()} ${await r.text()}`)
+  return r.json()
+}
 const docCount = () => page.locator('li.file-item').count()
 const stopped = () => (startLog.match(/Stopping the running environment \((.+?)\)\.\.\./) ?? [])[1]
+const currentRun = () => page.evaluate(() => localStorage.getItem('cae.currentRun'))
+const useRun = async (id) => { await page.evaluate((x) => localStorage.setItem('cae.currentRun', x), id); await page.reload(); await page.locator('header.titlebar').waitFor(); await sleep(1500) }
+// Documents belong to a run (planning/13): selects a run that has `file` (the selected one when it does) and returns its detail
+async function runWith(file) {
+  const cur = await currentRun()
+  const ids = [...new Set([cur, ...(await api('/api/runs')).map((r) => r.id)].filter(Boolean))]
+  for (const id of ids) {
+    const run = await api(`/api/runs/${id}`).catch(() => null)
+    if (!run?.documents?.some((d) => d.fileName === file)) continue
+    if (id !== cur) await useRun(id)
+    return run
+  }
+  throw new Error(`no run has ${file}`)
+}
 
 async function open() {
   await waitFor(() => signIn(page.context(), BASE), { timeout: 180_000, what: 'sign-in (backend up)' })
@@ -40,6 +59,7 @@ async function open() {
 }
 
 async function runOne(file, timeout = 15 * 60_000) {
+  const run = await runWith(file)
   const items = page.locator('li.file-item')
   const n = await items.count()
   for (let i = 0; i < n; i++) {
@@ -47,10 +67,10 @@ async function runOne(file, timeout = 15 * 60_000) {
     const want = (await it.locator('.name').innerText()).trim() === file
     if ((await it.locator('input[type=checkbox]').isChecked()) !== want) await click(it.locator('input[type=checkbox]'))
   }
-  const before = await page.evaluate(() => localStorage.getItem('cae.currentRun'))
-  await click(page.locator('button', { hasText: /Run agent on/ }))
-  const id = await waitFor(async () => { const x = await page.evaluate(() => localStorage.getItem('cae.currentRun')); return x && x !== before ? x : null }, { timeout: 30_000, what: 'run start' })
-  return waitFor(async () => { const r = await api(`/api/runs/${id}`); return ['completed', 'failed', 'cancelled'].includes(r.status) ? r : null }, { timeout, interval: 5000, what: 'run end' })
+  const before = run.executions[0]?.id
+  await click(page.locator('button[data-action="execute-run"]'))
+  const id = await waitFor(async () => { const x = (await api(`/api/runs/${run.id}`)).executions[0]?.id; return x && x !== before ? x : null }, { timeout: 30_000, what: 'execution start' })
+  return waitFor(async () => { const r = await api(`/api/executions/${id}`); return ['completed', 'failed', 'cancelled'].includes(r.status) ? r : null }, { timeout, interval: 5000, what: 'execution end' })
 }
 
 const closeModal = async () => { const b = page.locator('.modal-header button[aria-label="Close"]').last(); if (await b.count()) { await click(b); await sleep(400) } }
@@ -65,34 +85,38 @@ if (phase === 'initial') {
     t.check(s.mode === 'Dev' && s.data === 'Initial', `${s.mode}/${s.data}`)
     t.check((await page.locator('footer').innerText()).includes('initial data'), 'status bar does not show "initial data"')
   })
-  await suite.step(page, 'Seeded or persisted data: documents and the default golden records', async (t) => {
-    const docs = await api('/api/documents')
+  await suite.step(page, 'Seeded or persisted data: a run with the sample documents and the default golden records', async (t) => {
+    const runs = await api('/api/runs')
+    const docs = runs.reduce((n, r) => n + r.documents, 0)
     const golden = await api('/api/golden-sets')
-    t.check(docs.length > 0, 'no documents')
-    t.check(golden.some((g) => g.isActive), 'no active golden set')
-    state.initialDocs = docs.length
-    t.note(`${docs.length} documents · golden sets: ${golden.map((g) => `${g.name} v${g.version}${g.isActive ? ' (active)' : ''}`).join(', ')}`)
+    t.check(docs > 0, 'no run with documents')
+    t.check(golden.some((g) => g.isActive), 'no default golden set')
+    state.initialDocs = docs
+    t.note(`${runs.length} run(s): ${runs.map((r) => `${r.name} (${r.documents} docs)`).join(', ')} · golden sets: ${golden.map((g) => `${g.name} v${g.version}${g.isActive ? ' (default)' : ''}`).join(', ')}`)
   })
   await suite.step(page, 'Run without Copilot (GitHub not linked): local models only', async (t) => {
     const r = await runOne('01_energetica_vale_tiete_dividendo.pdf')
-    t.check(r.status === 'completed', `run ${r.status}`)
-    state.initialRun = r.id
+    t.check(r.status === 'completed', `execution ${r.status}`)
+    state.initialRun = r.runId
+    state.initialExecution = r.id
     await closeModal()
-    t.note(`01: ${r.records[0]?.decision} (${r.records[0]?.eventType}) · Copilot ${r.useCopilot ? 'on' : 'off'}`)
+    t.note(`01: ${r.records[0]?.decision} (${r.records[0]?.eventType}) · ${r.runName} execution #${r.number} · Copilot ${r.useCopilot ? 'on' : 'off'}`)
   })
   saveState()
 }
 
 if (phase === 'initial-restart') {
-  suite.startSection('Restart Initial data: persistence', 'Restarting the same profile keeps documents, runs and results.')
-  await suite.step(page, 'Documents and previous runs survive a restart', async (t) => {
+  suite.startSection('Restart Initial data: persistence', 'Restarting the same profile keeps runs, their documents, executions and results.')
+  await suite.step(page, 'Documents and previous executions survive a restart', async (t) => {
     await open()
     t.check(stopped(), 'start log does not show the previous environment being stopped')
-    const docs = await api('/api/documents')
     const runs = await api('/api/runs')
-    t.check(docs.length === state.initialDocs, `documents ${docs.length}, before restart ${state.initialDocs}`)
+    const docs = runs.reduce((n, r) => n + r.documents, 0)
+    t.check(docs === state.initialDocs, `documents ${docs}, before restart ${state.initialDocs}`)
     t.check(runs.some((r) => r.id === state.initialRun), 'previous run missing')
-    t.note(`${docs.length} documents · ${runs.length} runs (previous run ${state.initialRun} present)`)
+    const run = await api(`/api/runs/${state.initialRun}`)
+    t.check(run.executions.some((e) => e.id === state.initialExecution), 'previous execution missing')
+    t.note(`${docs} documents · ${runs.length} runs (previous run ${run.name}: ${run.executions.length} execution(s), ${state.initialExecution} present)`)
   })
   await suite.step(page, 'Telemetry keeps the history', async (t) => {
     await click(page.locator('button[title="Telemetry"]'))
@@ -112,10 +136,10 @@ if (phase === 'clean-again') {
     t.check(stopped(), 'start log does not show the previous environment being stopped')
     const s = await api('/api/status')
     t.check(s.data === 'Clean', `data ${s.data}`)
-    t.check((await api('/api/documents')).length === 0, 'documents not empty')
-    t.check((await api('/api/golden-sets')).length === 0, 'golden sets not empty')
     t.check((await api('/api/runs')).length === 0, 'runs not empty')
-    t.check(await page.getByText('No documents yet').count() > 0, 'empty state not shown')
+    t.check((await api('/api/runs?archived=true')).length === 0, 'archived runs not empty')
+    t.check((await api('/api/golden-sets')).length === 0, 'golden sets not empty')
+    t.check(await page.locator('[data-testid="no-run"]').count() > 0, 'empty state (no run) not shown')
   })
 }
 
@@ -164,21 +188,22 @@ if (phase === 'copilot-models') {
   })
   await closeModal()
 
-  await suite.step(page, 'A Hybrid run requested through the API is rejected', async (t) => {
-    const docs = await api('/api/documents')
-    const r = await post('/api/runs', { documentIds: [docs[0].id], useCopilot: true, policyProfile: 'case', pipelineMode: 'hybrid' })
+  await suite.step(page, 'A Hybrid execution requested through the API is rejected', async (t) => {
+    const run = await runWith('01_energetica_vale_tiete_dividendo.pdf')
+    const doc = run.documents.find((d) => d.fileName === '01_energetica_vale_tiete_dividendo.pdf')
+    const r = await post(`/api/runs/${run.id}/executions`, { documents: 'selected', documentIds: [doc.id], useCopilot: true, policyProfile: 'case', pipelineMode: 'hybrid' })
     t.check(r.status() === 400, `expected 400, got ${r.status()}`)
     t.note(`${r.status()}: ${(await r.json()).error}`)
   }, { shot: false })
 
-  await suite.step(page, 'Copilot-only run completes without any local model call', async (t) => {
-    t.note(`button: ${(await page.locator('button', { hasText: /Run agent on/ }).innerText()).trim()}`)
+  await suite.step(page, 'Copilot-only execution completes without any local model call', async (t) => {
+    t.note(`button: ${(await page.locator('button[data-action="execute-run"]').innerText()).trim()}`)
     const r = await runOne('01_energetica_vale_tiete_dividendo.pdf')
-    t.check(r.status === 'completed', `run ${r.status}${r.error ? ': ' + r.error : ''}`)
+    t.check(r.status === 'completed', `execution ${r.status}${r.error ? ': ' + r.error : ''}`)
     t.check(r.pipelineMode === 'copilot', `pipeline ${r.pipelineMode}`)
     const rec = r.records[0]
     t.check(rec, 'no record')
-    const full = await api(`/api/runs/${r.id}/records/${encodeURIComponent(rec.recordId)}`)
+    const full = await api(`/api/executions/${r.id}/records/${encodeURIComponent(rec.recordId)}`)
     const usage = full.audit?.llm_usage ?? []
     const providers = [...new Set(usage.map((u) => u.provider))]
     t.check(usage.length > 0, 'no AI usage recorded')
@@ -219,12 +244,12 @@ if (phase === 'local-models') {
     t.check(await modal.locator('input[name="mode"][value="hybrid"]').isChecked(), 'Hybrid is not the default')
   })
   await closeModal()
-  await suite.step(page, 'Hybrid run (GitHub not linked) completes with local models', async (t) => {
+  await suite.step(page, 'Hybrid execution (GitHub not linked) completes with local models', async (t) => {
     const r = await runOne('01_energetica_vale_tiete_dividendo.pdf')
-    t.check(r.status === 'completed', `run ${r.status}`)
+    t.check(r.status === 'completed', `execution ${r.status}`)
     t.check((r.pipelineMode ?? 'hybrid') === 'hybrid', `pipeline ${r.pipelineMode}`)
     const rec = r.records[0]
-    const full = await api(`/api/runs/${r.id}/records/${encodeURIComponent(rec.recordId)}`)
+    const full = await api(`/api/executions/${r.id}/records/${encodeURIComponent(rec.recordId)}`)
     const providers = [...new Set((full.audit?.llm_usage ?? []).map((u) => u.provider))]
     t.check(providers.some((p) => p !== 'copilot'), `no local provider used: ${providers.join(', ')}`)
     t.note(`01: ${rec.decision} (${rec.eventType}) · providers: ${providers.join(', ')}`)
@@ -242,15 +267,24 @@ if (phase === 'prod') {
     t.note(`DB ${s.db} · blob ${s.blob} · worker ${s.worker?.status} · model ${s.worker?.model}`)
   })
   await suite.step(page, 'Upload a notice and the golden records (PostgreSQL + S3)', async (t) => {
+    // documents go into a run: the selected one, else the most recent, else a new one
+    const runs = await api('/api/runs')
+    const cur = await currentRun()
+    const run = runs.find((r) => r.id === cur) ?? runs[0] ?? await postJson('/api/runs', { name: 'Production-style check' })
+    if (run.id !== cur) await useRun(run.id)
     if (!(await api('/api/golden-sets')).some((g) => g.isActive)) {
       await page.locator('input[type=file][accept*="csv"]:not([multiple])').setInputFiles(path.join(REPO, 'golden_records', 'golden records.csv'))
-      await click(page.locator('button', { hasText: 'Save & activate' }))
+      await click(page.locator('button[data-action="save-golden"]'))
+      await waitFor(async () => (await api('/api/golden-sets')).some((g) => g.isActive), { what: 'golden records saved' })
     }
-    if (!(await api('/api/documents')).some((d) => d.fileName.startsWith('02_'))) {
+    if (!(await api(`/api/runs/${run.id}/documents`)).some((d) => d.fileName.startsWith('02_'))) {
       await page.locator('input[type=file][multiple]').setInputFiles(path.join(REPO, 'documents', '02_banco_meridional_jcp.pdf'))
     }
     await waitFor(async () => (await docCount()) > 0, { what: 'document listed' })
-    t.check((await api('/api/golden-sets')).some((g) => g.isActive), 'no active golden set')
+    t.check((await api('/api/golden-sets')).some((g) => g.isActive), 'no default golden set')
+    const detail = await api(`/api/runs/${run.id}`)
+    t.check(detail.golden, 'the run has no golden set')
+    t.note(`run ${detail.name} · golden ${detail.golden?.name} v${detail.golden?.version} · ${detail.documents.length} document(s)`)
   })
   await suite.step(page, 'PDF preview served from S3 (pdf.js worker via nginx)', async (t) => {
     await press(page.locator('button[aria-label="Preview 02_banco_meridional_jcp.pdf"]'))

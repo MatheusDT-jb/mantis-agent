@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
-import type { Me, RunDetail } from '../types'
+import type { Me, RunContainer, RunDetail } from '../types'
 import Dashboard from './Dashboard'
 import Chat from './Chat'
 import { t } from '../i18n'
 
 /** Dashboard and chat of the current run. Copilot comes from the GitHub account linked to the Mantis account. */
-export default function CopilotPanel({ me, run }: { me: Me; run?: RunDetail }) {
+export default function CopilotPanel({ me, run, container }: { me: Me; run?: RunDetail; container?: RunContainer }) {
   const { rightTab, setRightTab } = useUi()
 
   return (
@@ -27,7 +27,7 @@ export default function CopilotPanel({ me, run }: { me: Me; run?: RunDetail }) {
         {rightTab === 'dashboard' ? (
           <>
             {me.github?.linked ? <CopilotStatusBar me={me} /> : <LinkGitHubCard />}
-            <Dashboard run={run} />
+            <Dashboard run={run} container={container} />
           </>
         ) : (
           <Chat run={run} />

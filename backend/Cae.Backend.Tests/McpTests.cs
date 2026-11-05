@@ -33,6 +33,15 @@ public sealed class FakeWorker : HttpMessageHandler
             {
                 ["result"] = new JsonArray(new JsonObject { ["page"] = 1, ["line"] = 4, ["text"] = "Valor bruto R$ 0,10" }),
             },
+            "/v1/kit" => new JsonObject { ["version"] = "local-kit.v1", ["steps"] = new JsonArray("classify", "extract") },
+            "/v1/preview" => new JsonObject
+            {
+                ["parts"] = new JsonArray(new JsonObject
+                {
+                    ["file_name"] = body?["file_name"]?.DeepClone(), ["pages"] = 1, ["text"] = "AVISO page one",
+                    ["page_texts"] = new JsonArray(new JsonObject { ["page"] = 1, ["text"] = "AVISO page one" }),
+                }),
+            },
             _ => null,
         };
         return reply is null
@@ -118,7 +127,7 @@ public class McpTests
         },
     };
 
-    private static string GoldenCsv()
+    internal static string GoldenCsv()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "golden_records"))) dir = dir.Parent;
@@ -129,7 +138,7 @@ public class McpTests
         s.AddHttpClient<WorkerClient>().ConfigurePrimaryHttpMessageHandler(() => worker));
 
     /// <summary>One JSON-RPC call over Streamable HTTP (stateless: no session); the reply may come as JSON or SSE.</summary>
-    private static async Task<(HttpStatusCode Status, JsonNode? Reply)> Rpc(HttpClient c, string method, JsonObject? @params = null)
+    internal static async Task<(HttpStatusCode Status, JsonNode? Reply)> Rpc(HttpClient c, string method, JsonObject? @params = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
@@ -150,7 +159,7 @@ public class McpTests
         return (resp.StatusCode, JsonNode.Parse(text));
     }
 
-    private static async Task<JsonObject> Call(HttpClient c, string tool, JsonObject args, bool expectError = false)
+    internal static async Task<JsonObject> Call(HttpClient c, string tool, JsonObject args, bool expectError = false)
     {
         var (status, reply) = await Rpc(c, "tools/call", new JsonObject { ["name"] = tool, ["arguments"] = args });
         Assert.Equal(HttpStatusCode.OK, status);
@@ -159,7 +168,7 @@ public class McpTests
         return result["structuredContent"]!.AsObject();
     }
 
-    private static async Task Post(ApiHost host, string path, JsonObject body)
+    internal static async Task Post(ApiHost host, string path, JsonObject body)
     {
         using var c = host.Client();
         c.DefaultRequestHeaders.Add("X-Internal-Key", "test-internal-key");
@@ -180,6 +189,7 @@ public class McpTests
         }),
     };
 
+    /// <summary>execute-workflow: creates a run and its execution #1; returns the execution id (the worker's run_id).</summary>
     private static async Task<string> StartRun(HttpClient c, string classification = "auto")
     {
         var res = await Call(c, "execute-workflow", new JsonObject
@@ -190,7 +200,9 @@ public class McpTests
             ["client"] = new JsonObject { ["model"] = "test-model", ["label"] = "unit" },
         });
         Assert.Equal("running", res["status"]!.GetValue<string>());
-        return res["run_id"]!.GetValue<string>();
+        Assert.Equal(1, res["execution_number"]!.GetValue<int>());
+        Assert.NotEqual(res["run_id"]!.GetValue<string>(), res["execution_id"]!.GetValue<string>());
+        return res["execution_id"]!.GetValue<string>();
     }
 
     [Fact]
@@ -209,7 +221,10 @@ public class McpTests
         var names = reply!["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
         foreach (var n in new[] { "execute-workflow", "get-run-status", "get-pending-tasks", "submit-task-result", "skip-task", "get-run-outputs",
                      "get-record", "cancel-run", "list-runs", "list-golden-sets", "get-telemetry", "resolve-review", "search-document",
-                     "get-page-text", "get-page-image", "lookup-golden-record", "check-dates", "check-amounts", "trading-calendar", "validate-identifier" })
+                     "get-page-text", "get-page-image", "lookup-golden-record", "check-dates", "check-amounts", "trading-calendar", "validate-identifier",
+                     "create-run", "get-run", "rename-run", "archive-run", "restore-run", "add-documents", "remove-document", "list-documents",
+                     "get-document", "upload-golden-records", "get-golden-records", "set-run-golden-set", "execute-run",
+                     "get-local-execution-kit", "submit-local-results" })
             Assert.Contains(n, names);
 
         // A browser page on another origin can't drive the endpoint (DNS rebinding guard).
@@ -245,7 +260,7 @@ public class McpTests
         using (var scope = host.Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
-            var run = await db.Runs.Include(r => r.GoldenSet).SingleAsync(r => r.Id == Guid.Parse(runId));
+            var run = await db.Executions.Include(r => r.GoldenSet).SingleAsync(r => r.Id == Guid.Parse(runId));
             Assert.Equal("mcp", run.Source);
             Assert.False(run.GoldenSet!.IsActive); // MCP golden CSVs are stored as a new version, not activated
             Assert.Single(await db.Documents.Where(d => d.FileName == "aviso.md").ToListAsync());
@@ -267,7 +282,8 @@ public class McpTests
         var doc = status["documents"]!.AsArray().Single()!;
         Assert.Equal("awaiting_client", doc["status"]!.GetValue<string>());
         var taskId = doc["task_id"]!.GetValue<string>();
-        Assert.Contains("/?run=" + runId, status["ui_url"]!.GetValue<string>());
+        Assert.Contains("/?run=" + status["run_id"]!.GetValue<string>(), status["ui_url"]!.GetValue<string>());
+        Assert.Equal(runId, status["execution_id"]!.GetValue<string>());
 
         var tasks = await Call(c, "get-pending-tasks", new JsonObject { ["run_id"] = runId });
         var packet = tasks["pending_tasks"]!.AsArray().Single()!;
@@ -327,15 +343,15 @@ public class McpTests
         using (var scope = host.Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
-            var run = await db.Runs.Include(r => r.Steps).SingleAsync(r => r.Id == Guid.Parse(runId));
+            var run = await db.Executions.Include(r => r.Steps).SingleAsync(r => r.Id == Guid.Parse(runId));
             Assert.Equal(RunStatus.Completed, run.Status);
             Assert.Equal("success", run.Steps.Single(s => s.Stage == "investigate").Status);
             var task = await db.DelegatedTasks.SingleAsync();
             Assert.Contains("\"summary\":\"ok\"", task.AnswerJson);
             Assert.Contains("search-document", task.ToolCallsJson);
-            var usage = await db.AiUsages.SingleAsync(u => u.RunId == run.Id);
+            var usage = await db.AiUsages.SingleAsync(u => u.ExecutionId == run.Id);
             Assert.Equal(("mcp-client", "test-model", 1200L), (usage.Provider, usage.Model, usage.InputTokens));
-            Assert.True(await db.ChatMessages.AnyAsync(m => m.RunId == run.Id && m.Author == "system"));
+            Assert.True(await db.ChatMessages.AnyAsync(m => m.ExecutionId == run.Id && m.Author == "system"));
             Assert.Contains(await db.AuditEvents.Select(a => a.Action).ToListAsync(), a => a == "mcp.submit-task-result");
         }
 
@@ -371,7 +387,7 @@ public class McpTests
         var runs = await Call(c, "list-runs", new JsonObject { ["source"] = "mcp" });
         Assert.Equal(2, runs["runs"]!.AsArray().Count);
         var telemetry = await Call(c, "get-telemetry", new JsonObject { ["view"] = "runs", ["source"] = "mcp" });
-        Assert.Equal(2, telemetry["runs"]!.AsArray().Count);
+        Assert.Equal(2, telemetry["executions"]!.AsArray().Count);
     }
 
     [Fact]

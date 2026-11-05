@@ -69,15 +69,16 @@ async function setSettings({ mode, doubleCheck }) {
 
 async function startRun(names) {
   await selectOnly(names)
-  const before = await currentRunId()
-  await click(page.locator('button', { hasText: /Run agent on/ }))
-  return waitFor(async () => { const id = await currentRunId(); return id && id !== before ? id : null }, { timeout: 30_000, what: 'run to start' })
+  const run = await currentRunId()
+  const before = (await api(`/api/runs/${run}`)).executions[0]?.id
+  await click(page.locator('button[data-action="execute-run"]'))
+  return waitFor(async () => { const id = (await api(`/api/runs/${run}`)).executions[0]?.id; return id && id !== before ? id : null }, { timeout: 30_000, what: 'execution to start' })
 }
 async function waitRun(id, timeout) {
   return waitFor(async () => {
-    const r = await api(`/api/runs/${id}`)
+    const r = await api(`/api/executions/${id}`)
     return ['completed', 'failed', 'cancelled'].includes(r.status) ? r : null
-  }, { timeout, interval: 5000, what: `run ${id} to finish` })
+  }, { timeout, interval: 5000, what: `execution ${id} to finish` })
 }
 
 // ------------------------------------------------------------------ A. setup & sign-in
@@ -126,6 +127,7 @@ await suite.step(scalar, 'API reference (Scalar) and OpenAPI document', async (t
   const spec = await api('/openapi/v1.json')
   const paths = Object.keys(spec.paths ?? {})
   t.check(paths.includes('/api/telemetry/summary') && paths.includes('/api/documents/{id}/text'), 'OpenAPI misses new endpoints')
+  t.check(paths.includes('/api/runs/{id}/executions') && paths.includes('/api/executions/{id}'), 'OpenAPI misses the run executions endpoints')
   t.note(`${paths.length} API paths documented`)
   await scalar.goto(new URL('/scalar', BASE).toString())
   await sleep(4000)
@@ -133,16 +135,29 @@ await suite.step(scalar, 'API reference (Scalar) and OpenAPI document', async (t
 await scalar.close()
 
 // ------------------------------------------------------------------ C. empty states & guards
-suite.startSection('Empty environment and guards', 'Nothing seeded: empty states, and a run cannot start without golden records.')
-await suite.step(page, 'Empty states: no documents, no golden records', async (t) => {
-  t.check(await page.getByText('No documents yet').count() > 0, 'documents empty state missing')
+suite.startSection('Empty environment and guards', 'Nothing seeded: empty states, a run is created to hold the documents, and it cannot be executed without golden records.')
+await suite.step(page, 'Empty states: no runs (Documents asks for one), no golden records', async (t) => {
+  t.check((await api('/api/runs')).length === 0, 'runs not empty')
+  t.check(await page.locator('[data-testid="no-run"]').count() > 0, 'documents "no run" empty state missing')
   t.check(await page.getByText(/No golden records yet/).count() > 0, 'golden empty state missing')
 })
-await suite.step(page, 'Run is blocked without golden records', async (t) => {
+await suite.step(page, 'Create a run from the empty Documents panel', async (t) => {
+  const before = await currentRunId()
+  page.once('dialog', (d) => d.accept('E2E app test'))
+  await click(page.locator('[data-action="new-run-empty"]'))
+  const id = await waitFor(async () => { const x = await currentRunId(); return x && x !== before ? x : null }, { timeout: 15_000, what: 'run selected' })
+  await page.locator('[data-testid="no-run"]').waitFor({ state: 'detached' })
+  const run = await api(`/api/runs/${id}`)
+  t.check(run.name === 'E2E app test', `run name ${run.name}`)
+  t.check(run.documents.length === 0 && run.executions.length === 0, 'new run is not empty')
+  t.check(await page.getByText('No documents yet').count() > 0, 'documents empty state missing')
+  t.note(`run ${run.shortId} "${run.name}"`)
+})
+await suite.step(page, 'Execution is blocked without golden records', async (t) => {
   await page.locator('input[type=file][multiple]').setInputFiles(path.join(DOCS, PDFS[0]))
   await waitFor(async () => (await docCount()) === 1, { what: 'upload' })
   await selectOnly([PDFS[0]])
-  await click(page.locator('button', { hasText: /Run agent on/ }))
+  await click(page.locator('button[data-action="execute-run"]'))
   const err = await waitFor(async () => {
     const txt = await page.locator('.panel .error-text').allInnerTexts()
     return txt.find((x) => /golden/i.test(x))
@@ -158,13 +173,15 @@ await suite.step(page, 'Invalid CSV is rejected with the reasons', async (t) => 
   await page.getByText('Required columns').first().waitFor()
   t.note((await page.locator('ul.error-text').first().innerText()).replace(/\n/g, ' · ').slice(0, 300))
 })
-await suite.step(page, 'Valid CSV: validate, save and activate', async (t) => {
+await suite.step(page, 'Valid CSV: validate, save as the default and use it in this run', async (t) => {
   const dismiss = page.locator('button', { hasText: 'Dismiss' })
   if (await dismiss.count()) await click(dismiss)
   await goldenInput.setInputFiles(path.join(FIX, 'golden_records.csv'))
-  await click(page.locator('button', { hasText: 'Save & activate' }))
+  await click(page.locator('button[data-action="save-golden"]'))
   const rows = await waitFor(async () => { const n = await page.locator('table.grid tbody tr').filter({ hasText: /BR[A-Z0-9]{10}/ }).count(); return n >= 12 ? n : 0 }, { what: 'golden rows' })
-  t.note(`${rows} golden records loaded`)
+  const run = await waitFor(async () => { const r = await api(`/api/runs/${await currentRunId()}`); return r.golden ? r : null }, { timeout: 15_000, what: 'run golden set' })
+  t.check((await api('/api/golden-sets')).some((g) => g.isActive && g.id === run.golden.id), 'the new set is not the default')
+  t.note(`${rows} golden records loaded · run uses ${run.golden.name} v${run.golden.version}`)
 })
 await suite.step(page, 'Filter golden records by ticker', async (t) => {
   await page.locator('input[placeholder^="Filter by issuer"]').fill('TLNR')
@@ -269,15 +286,15 @@ await click(page.locator('.modal-footer button', { hasText: 'Done' }))
 
 // ------------------------------------------------------------------ H. main run
 suite.startSection('Full run: 8 notices, Hybrid pipeline with Copilot', 'Parse → classify (Laya + keywords + Llama) → extract (Llama) → validate → Copilot investigation → route.')
-let runId
+let execId
 await suite.step(page, 'Start the run and watch the Actions-style dashboard', async (t) => {
-  runId = await startRun(PDFS)
+  execId = await startRun(PDFS)
   await sleep(25_000)
-  t.note(`run ${runId}`)
+  t.note(`execution ${execId} (run ${await currentRunId()})`)
 })
 let run
 await suite.step(page, 'Run completes; completion pop-up with outputs', async (t) => {
-  run = await waitRun(runId, 35 * 60_000)
+  run = await waitRun(execId, 35 * 60_000)
   t.check(run.status === 'completed', `run ${run.status}: ${run.message ?? ''}`)
   await page.locator('.modal', { hasText: 'Outputs' }).waitFor({ timeout: 60_000 })
   t.check(run.records.length === PDFS.length, `${run.records.length} records`)
@@ -293,12 +310,12 @@ await suite.step(page, 'Decisions and event types vs. the labelled answers', asy
   t.note('Model decisions can vary run to run; mismatches are warnings, not failures.')
 }, { shot: false })
 await suite.step(page, 'Downloads: all outputs (.zip), exceptions report, record JSON', async (t) => {
-  const zip = await page.request.get(new URL(`/api/runs/${runId}/artifacts.zip`, BASE).toString())
+  const zip = await page.request.get(new URL(`/api/executions/${execId}/artifacts.zip`, BASE).toString())
   const body = await zip.body()
   t.check(zip.ok() && body.subarray(0, 2).toString() === 'PK', 'zip not valid')
-  const md = await api(`/api/runs/${runId}/artifacts/exceptions_report.md`)
+  const md = await api(`/api/executions/${execId}/artifacts/exceptions_report.md`)
   t.check(typeof md === 'string' && md.length > 200, 'exceptions report empty')
-  const rec = await api(`/api/runs/${runId}/records/${encodeURIComponent(run.records[0].recordId)}`)
+  const rec = await api(`/api/executions/${execId}/records/${encodeURIComponent(run.records[0].recordId)}`)
   t.check(rec.record_id && rec.fields && rec.routing, 'record JSON incomplete')
   t.note(`zip ${(body.length / 1024).toFixed(1)} KB · exceptions report ${md.length} chars · schema ${rec.schema_version}`)
   await closeModal()
@@ -329,7 +346,7 @@ await closeModal()
 // ------------------------------------------------------------------ I. human review
 suite.startSection('Human review', 'Review queue, record details, review assistant (Copilot proposal), manual correction and rejection.')
 const review = page.locator('.modal', { hasText: 'Human review' })
-const openTasks = async () => (await api(`/api/reviews?runId=${runId}`)).filter((x) => x.status === 'open')
+const openTasks = async () => (await api(`/api/reviews?executionId=${execId}`)).filter((x) => x.status === 'open')
 await suite.step(page, 'Open the review queue', async (t) => {
   await click(page.locator('button', { hasText: /Review queue/ }))
   await review.waitFor()
@@ -346,7 +363,7 @@ const pick = async (docName) => {
   await click(item)
   await waitFor(async () => (await review.locator('section.review-main strong').first().innerText()) === docName, { what: `${docName} selected` })
 }
-const taskStatus = async (id) => (await api(`/api/reviews?runId=${runId}`)).find((x) => x.id === id)
+const taskStatus = async (id) => (await api(`/api/reviews?executionId=${execId}`)).find((x) => x.id === id)
 let assistTarget
 await suite.step(page, 'Review assistant: plain-language instruction → Copilot proposal', async (t) => {
   const tasks = await openTasks()
@@ -396,18 +413,18 @@ await closeModal()
 suite.startSection('Chat with Copilot about the run', 'Run-scoped questions and a correction proposal (never applied without confirmation).')
 await suite.step(page, 'Ask which documents needed human review', async (t) => {
   await click(page.locator('button.tab', { hasText: 'Chat' }))
-  const before = (await api(`/api/runs/${runId}/chat`)).length
+  const before = (await api(`/api/executions/${execId}/chat`)).length
   await page.locator('textarea[placeholder^="Ask about the documents"]').fill('Which documents needed human review and why? Answer in a short table.')
   await click(page.locator('form.chat-input button[type=submit]'))
-  await waitFor(async () => (await api(`/api/runs/${runId}/chat`)).length >= before + 2, { timeout: 240_000, interval: 3000, what: 'chat answer' })
+  await waitFor(async () => (await api(`/api/executions/${execId}/chat`)).length >= before + 2, { timeout: 240_000, interval: 3000, what: 'chat answer' })
   await sleep(1500)
   t.check(await page.locator('.chat-messages').innerText().then((x) => x.length > 100), 'empty answer')
 })
 await suite.step(page, 'Ask for a correction: proposal card shown, nothing applied', async (t) => {
-  const before = (await api(`/api/runs/${runId}/chat`)).length
+  const before = (await api(`/api/executions/${execId}/chat`)).length
   await page.locator('textarea[placeholder^="Ask about the documents"]').fill('Please propose changing the gross amount per share of 02_banco_meridional_jcp.pdf to R$ 0,18 (test).')
   await click(page.locator('form.chat-input button[type=submit]'))
-  await waitFor(async () => (await api(`/api/runs/${runId}/chat`)).length >= before + 2, { timeout: 240_000, interval: 3000, what: 'chat answer' })
+  await waitFor(async () => (await api(`/api/executions/${execId}/chat`)).length >= before + 2, { timeout: 240_000, interval: 3000, what: 'chat answer' })
   await sleep(1500)
   t.warn(await page.getByText('Proposed correction').count() > 0, 'no proposal card (model answered without proposing)')
 })
@@ -464,7 +481,7 @@ await suite.step(page, 'Copilot-only pipeline (no Laya / Ollama)', async (t) => 
   const id = await startRun(['02_banco_meridional_jcp.pdf'])
   const r = await waitRun(id, 15 * 60_000)
   t.check(r.status === 'completed', `status ${r.status}`)
-  const rec = await api(`/api/runs/${id}/records/${encodeURIComponent(r.records[0].recordId)}`)
+  const rec = await api(`/api/executions/${id}/records/${encodeURIComponent(r.records[0].recordId)}`)
   const providers = [...new Set((rec.audit?.llm_usage ?? []).map((u) => `${u.provider}:${u.purpose}`))]
   t.warn(!providers.some((p) => p.startsWith('ollama') || p.startsWith('laya')), `local models used: ${providers}`)
   t.note(`02: ${r.records[0]?.decision} (${r.records[0]?.eventType}) · usage ${providers.join(', ')}`)

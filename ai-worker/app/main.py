@@ -1,6 +1,7 @@
 """AI worker HTTP API (called by the .NET backend only).
 
-POST /v1/runs                 start a batch (documents fetched from the backend, events/artifacts posted back)
+POST /v1/runs                 start a batch (documents fetched from the backend, events/artifacts posted back);
+                              pipeline_mode "local" verifies results an MCP client produced with its own model
 POST /v1/runs/{id}/cancel     cancel a running batch
 POST /v1/records/revalidate   apply human corrections and re-run rules/routing (no LLM)
 POST /v1/chat                 run-scoped Copilot chat (Server-Sent Events)
@@ -11,6 +12,7 @@ POST /v1/runs/{id}/resume     MCP delegation: continue a paused document with th
 POST /v1/runs/{id}/finalize   MCP delegation: write the run outputs once every document is finished
 POST /v1/tools/{name}         MCP delegation: investigation tools over a paused document's snapshot
 POST /v1/pages                MCP delegation: render one page of a document as PNG (get-page-image)
+POST /v1/kit                  MCP local execution: instructions, prompts, schemas and policy (get-local-execution-kit)
 GET  /health                  liveness + dependencies
 """
 
@@ -97,12 +99,15 @@ class RunRequest(BaseModel):
     copilot_model: str | None = None
     use_copilot: bool = True
     # client: classification and extraction are delegated to the MCP client (planning/11 M4)
-    pipeline_mode: Literal["hybrid", "copilot", "client"] = "hybrid"
+    # local: the MCP client already did them with its own model (`local_results`); the server verifies (planning/13 §8.3)
+    pipeline_mode: Literal["hybrid", "copilot", "client", "local"] = "hybrid"
     # per-step models: classify / extract / investigate (Copilot model ids) and local_extract (Ollama model)
     models: dict[str, str | None] = Field(default_factory=dict)
     # Who double-checks uncertain documents: copilot (default, `use_copilot`), the MCP client, or nobody.
     investigator: Literal["copilot", "client", "none"] | None = None
     client_model: str | None = Field(default=None, description="Model the MCP client said it uses (audit only)")
+    # local mode: per document file name, {classification, extraction, model?, usage?} (agents/local.py)
+    local_results: dict[str, dict[str, Any]] | None = None
 
 
 class _Wiring:
@@ -115,12 +120,17 @@ class _Wiring:
 
 
 def _wire(mode: str, use_copilot: bool, investigator: str | None, models: dict[str, str | None], copilot_model: str | None,
-          client_model: str | None, token: str | None) -> _Wiring:
+          client_model: str | None, token: str | None, local_results: dict[str, dict[str, Any]] | None = None) -> _Wiring:
     """Investigator + cloud models for a run (or a resumed MCP document)."""
     from agents.client import ClientInvestigator, ClientPipelineModels
     from agents.factory import build_copilot
     from ports.investigator import NullInvestigator
 
+    if mode == "local":
+        from agents.local import LocalResultModels
+
+        return _Wiring(NullInvestigator("Local execution: the MCP client's results are verified by the rules, not investigated"),
+                       LocalResultModels(local_results or {}, client_model), None)
     copilot_investigates = use_copilot if investigator is None else investigator == "copilot"
     w = build_copilot("hybrid" if mode == "client" else mode, copilot_investigates, token,
                       classify_model=models.get("classify"), extract_model=models.get("extract"),
@@ -189,6 +199,8 @@ async def start_run(req: RunRequest, background: BackgroundTasks, x_internal_key
     _auth(x_internal_key)
     if not LOCAL_MODELS and req.pipeline_mode == "hybrid":
         raise HTTPException(422, NO_LOCAL_MODELS_MSG)
+    if req.pipeline_mode == "local" and not req.local_results:
+        raise HTTPException(422, "local mode needs local_results")
     golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
     if golden.errors:
         raise HTTPException(422, {"golden_errors": golden.errors})
@@ -255,11 +267,12 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
                     files.append(p)
                 golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
                 wiring = _wire(req.pipeline_mode, req.use_copilot, req.investigator, req.models, req.copilot_model,
-                               req.client_model, token)
+                               req.client_model, token, req.local_results)
                 cfg = RunConfig(run_id=req.run_id, policy=load_policy(req.policy_profile), golden=golden,
                                 model=req.models.get("local_extract") or req.model or DEFAULT_MODEL,
                                 investigator=wiring.investigator, emit=emit, cancelled=lambda: req.run_id in CANCELLED,
-                                mode=req.pipeline_mode, cloud=wiring.cloud)
+                                # local results go through the same path as client answers (verified, never trusted)
+                                mode="client" if req.pipeline_mode == "local" else req.pipeline_mode, cloud=wiring.cloud)
                 out_dir = work / "output"
                 try:
                     result = await run_batch(files, out_dir, cfg)
@@ -539,7 +552,9 @@ async def preview(req: PreviewRequest, x_internal_key: str | None = Header(None)
                     parts.append({"file_name": f.name, "error": f"{e.reason}: {e}"})
                     continue
                 parts.append({"file_name": f.name, "parser": d.parser, "source_kind": d.source_kind, "pages": d.pages,
-                              "ocr_mean": d.ocr_mean, "text": d.full_text, "warnings": d.warnings})
+                              "ocr_mean": d.ocr_mean, "text": d.full_text, "warnings": d.warnings,
+                              "page_texts": [{"page": p, "text": "\n".join(ln.text for ln in d.lines if ln.page == p)}
+                                             for p in range(1, max(d.pages, 1) + 1)]})
             return parts
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -549,6 +564,22 @@ async def preview(req: PreviewRequest, x_internal_key: str | None = Header(None)
     except UnsupportedDocument as e:
         raise HTTPException(422, f"{e.reason}: {e}") from e
     return {"parts": parts}
+
+
+class KitRequest(BaseModel):
+    policy_profile: str = "case"
+
+
+@app.post("/v1/kit")
+async def local_kit(req: KitRequest, x_internal_key: str | None = Header(None)):
+    """MCP get-local-execution-kit: the instructions, prompts, schemas, fields and policy of the pipeline (planning/13 §8.3)."""
+    _auth(x_internal_key)
+    from agents.local import kit
+
+    try:
+        return kit(req.policy_profile)
+    except KeyError as e:
+        raise HTTPException(422, f"unknown policy profile {req.policy_profile!r}") from e
 
 
 @app.post("/v1/reports")

@@ -39,7 +39,10 @@ const welcome = page.locator('.tour-card.welcome')
 const tourCard = page.locator('.tour-layer .tour-card')
 const tourTitle = async () => (await tourCard.locator('h3').innerText()).trim()
 const tourNext = () => click(tourCard.locator('button.primary').last())
-const goldenSelected = () => page.locator('[data-tour="golden"] select').first().evaluate((s) => s.selectedOptions[0]?.textContent ?? '')
+const goldenSelected = async () => {
+  const s = page.locator('[data-tour="golden"] select[data-action="run-golden"]')
+  return (await s.count()) ? s.evaluate((x) => x.selectedOptions[0]?.textContent ?? '') : ''
+}
 const details = page.locator('.step-details')
 const detailsStage = async () => (await details.locator('strong').first().innerText()).trim()
 const closeModal = async () => {
@@ -112,33 +115,45 @@ await suite.step(page, 'Tour texts follow the language (Portuguese welcome card)
 
 // ------------------------------------------------------------------ C. welcome tour
 suite.startSection('Welcome tour with the demo run',
-  'Replay of a recorded run of 3 fictional notices against their own golden records (auto-approved, approved with notes, human review), a guided human review and the restore of the user\'s golden records.')
+  'Replay of a recorded run of 3 fictional notices against their own golden records (auto-approved, approved with notes, human review) as a new execution of the account\'s "Welcome tour" run, a guided human review and the return to the run selected before.')
 let demoRunId
+let demoExecId
+let runBefore
 let goldenBefore
-await suite.step(page, 'Start the tour from the ? button: a demo run is created', async (t) => {
+await suite.step(page, 'Start the tour from the ? button: a demo execution is created in the "Welcome tour" run', async (t) => {
   goldenBefore = await goldenSelected()
-  t.note(`golden records selected before: ${goldenBefore}`)
-  const runBefore = await ls('cae.currentRun')
+  runBefore = await ls('cae.currentRun')
+  t.note(`run selected before: ${runBefore ?? 'none'} · golden records selected before: ${goldenBefore || 'none'}`)
+  const lastBefore = Object.fromEntries((await api('/api/runs')).map((r) => [r.id, r.lastExecution?.id]))
   await click(page.locator('[data-tour="tour"]'))
   await welcome.waitFor()
   await click(welcome.locator('button.primary'))
   await page.locator('.tour-layer').waitFor({ timeout: 30_000 })
-  demoRunId = await waitFor(async () => { const id = await ls('cae.currentRun'); return id && id !== runBefore ? id : null }, { timeout: 15_000, what: 'demo run' })
-  const run = await api(`/api/runs/${demoRunId}`)
-  t.check(run.shortId?.startsWith('demo-'), `run ${run.shortId} is not a demo run`)
-  t.check(run.status === 'completed', `demo run status ${run.status}`)
+  // the tour selects its own run; the demo is that run's newest execution
+  const demo = await waitFor(async () => {
+    const id = await ls('cae.currentRun')
+    if (!id) return null
+    const e = (await api(`/api/runs/${id}`)).executions?.[0]
+    return e && e.id !== lastBefore[id] && e.shortId?.startsWith('demo-') ? { runId: id, executionId: e.id } : null
+  }, { timeout: 15_000, what: 'demo execution' })
+  demoRunId = demo.runId
+  demoExecId = demo.executionId
+  const run = await api(`/api/executions/${demoExecId}`)
+  t.check(run.shortId?.startsWith('demo-'), `execution ${run.shortId} is not a demo execution`)
+  t.check(run.runName === 'Welcome tour', `the demo is in run "${run.runName}"`)
+  t.check(run.status === 'completed', `demo execution status ${run.status}`)
   t.check(run.records.length === 3, `${run.records.length} records`)
   for (const [doc, decision] of Object.entries(EXPECTED)) {
     const r = run.records.find((x) => x.documentName === doc)
     t.check(r?.decision === decision, `${doc}: ${r?.decision ?? 'no record'} (expected ${decision})`)
   }
-  t.note(`${run.shortId}: ${run.records.map((r) => `${r.documentName.split('_')[2]} ${r.decision}`).join(' · ')}`)
+  t.note(`${run.runName} execution #${run.number} (${run.shortId}): ${run.records.map((r) => `${r.documentName.split('_')[2]} ${r.decision}`).join(' · ')}`)
   t.check(/Demo golden records/.test(await goldenSelected()), 'the demo golden records are not selected during the tour')
 })
-await suite.step(page, 'The demo run calls no model and adds no AI usage to telemetry', async (t) => {
-  const s = await api(`/api/telemetry/summary?runId=${demoRunId}`)
+await suite.step(page, 'The demo execution calls no model and adds no AI usage to telemetry', async (t) => {
+  const s = await api(`/api/telemetry/summary?executionId=${demoExecId}`)
   t.check((s.usage.total.calls ?? 0) === 0 && (s.usage.total.aiCredits ?? 0) === 0, `usage recorded: ${JSON.stringify(s.usage.total)}`)
-  t.note(`telemetry for the demo run: ${s.documents.total} documents, ${s.usage.total.calls} model calls, ${s.usage.total.aiCredits} AI credits`)
+  t.note(`telemetry for the demo execution: ${s.documents.total} documents, ${s.usage.total.calls} model calls, ${s.usage.total.aiCredits} AI credits`)
 }, { shot: false })
 
 const TOTAL = 15
@@ -163,12 +178,12 @@ await suite.step(page, 'Tour step 11/15: "Do it for me" corrects the Gama paymen
   t.check(await doIt.count() === 1, 'no "Do it for me" button')
   await click(doIt)
   await waitFor(async () => (await tourTitle()) === 'Resolved', { timeout: 180_000, interval: 1000, what: 'the correction to finish' })
-  const tasks = await api(`/api/reviews?runId=${demoRunId}`)
+  const tasks = await api(`/api/reviews?executionId=${demoExecId}`)
   const task = tasks.find((x) => x.recordId?.startsWith('demo_03'))
   t.check(task?.status === 'resolved', `review task status ${task?.status}`)
   const c = task.corrections?.find((x) => x.field === 'payment_date')
   t.check(c?.newValue === '31/08/2026', `payment_date correction: ${JSON.stringify(c)}`)
-  const rec = (await api(`/api/runs/${demoRunId}`)).records.find((r) => r.documentName === DOC.gama)
+  const rec = (await api(`/api/executions/${demoExecId}`)).records.find((r) => r.documentName === DOC.gama)
   t.check(rec.reviewState === 'approved_by_human', `record review state ${rec.reviewState}`)
   t.note(`task ${task.status} (${task.resolution}) · payment_date ${c.oldValue} → ${c.newValue} · record ${rec.decision} / ${rec.reviewState}`)
 })
@@ -182,13 +197,20 @@ for (let i = 12; i <= TOTAL; i++) {
   })
   if (i < TOTAL) await tourNext()
 }
-await suite.step(page, 'Finish: the tour closes and the previous golden records are selected again', async (t) => {
+await suite.step(page, 'Finish: the tour closes and the run selected before (with its golden records) is selected again', async (t) => {
   t.check((await tourCard.locator('button.primary').last().innerText()).includes('Finish'), 'last step has no Finish button')
   await tourNext()
   await page.locator('.tour-layer').waitFor({ state: 'detached' })
   await sleep(800)
+  const runAfter = await ls('cae.currentRun')
   const after = await goldenSelected()
-  t.check(after === goldenBefore, `golden records after the tour: ${after} (before: ${goldenBefore})`)
+  if (runBefore && runBefore !== demoRunId) {
+    t.check(runAfter === runBefore, `run after the tour: ${runAfter} (before: ${runBefore})`)
+    t.check(after === goldenBefore, `golden records after the tour: ${after} (before: ${goldenBefore})`)
+  } else {
+    t.check(runAfter === demoRunId, `run after the tour: ${runAfter} (expected the "Welcome tour" run ${demoRunId})`)
+    t.note(runBefore ? 'the "Welcome tour" run was already selected before the tour' : 'no run was selected before the tour: the "Welcome tour" run stays selected')
+  }
   t.check(await ls('cae.tourDone') === '1', 'cae.tourDone not set')
 })
 
@@ -196,15 +218,21 @@ await suite.step(page, 'Finish: the tour closes and the previous golden records 
 suite.startSection('Review status and job rows',
   'Results follow the human decision, the Result column is a plain badge, rows and phase cells open the details, and every details panel opens the full result.')
 await suite.step(page, 'Result and Route follow the resolved review (approved)', async (t) => {
+  if (await ls('cae.currentRun') !== demoRunId) await useRun(demoRunId)
+  await row(DOC.alfa).waitFor()
   t.check((await resultText(DOC.alfa)).includes('Auto-approved'), `Alfa: ${await resultText(DOC.alfa)}`)
   t.check((await resultText(DOC.beta)).includes('Approved w/ notes'), `Beta: ${await resultText(DOC.beta)}`)
   t.check((await resultText(DOC.gama)).includes('Human review · approved'), `Gama: ${await resultText(DOC.gama)}`)
   t.check((await routeClass(DOC.gama)).includes('success'), `Gama route cell: ${await routeClass(DOC.gama)}`)
   t.check(await page.locator('table.matrix tbody td:last-child button').count() === 0, 'the Result column still has buttons')
 })
-await suite.step(page, 'Documents panel shows no run status', async (t) => {
-  const docs = await text('[data-tour="documents"]')
-  t.check(!/Auto-approved|Approved w\/ notes|Human review/.test(docs), 'the documents panel shows decisions')
+await suite.step(page, 'Documents panel lists the run\'s notices with their state in the run', async (t) => {
+  const items = page.locator('[data-tour="documents"] li.file-item')
+  for (const doc of Object.values(DOC)) {
+    const state = await page.locator(`[data-tour="documents"] li.file-item[data-document="${doc}"]`).getAttribute('data-state', { timeout: 5000 }).catch(() => null)
+    t.check(state === 'executed', `${doc}: state ${state}`)
+  }
+  t.note(`${await items.count()} document(s) in the "Welcome tour" run`)
 })
 await suite.step(page, 'Click blank space in a row: Route details', async (t) => {
   await click(row(DOC.alfa).locator('td.doc'))
@@ -232,14 +260,14 @@ await suite.step(page, '"Open result" in the details opens the full result', asy
 await closeModal()
 await suite.step(page, 'Rejected review: Result shows "Human review · rejected" and Route turns red', async (t) => {
   const demo = await post('/api/demo/run')
-  const task = (await api(`/api/reviews?runId=${demo.id}`)).find((x) => x.status === 'open')
-  t.check(task, 'the second demo run has no open review')
+  const task = (await api(`/api/reviews?executionId=${demo.id}`)).find((x) => x.status === 'open')
+  t.check(task, 'the second demo execution has no open review')
   await post(`/api/reviews/${task.id}/resolve`, { action: 'reject', justification: 'e2e: rejected to check the status label' })
-  await useRun(demo.id)
+  await useRun(demo.runId)
   await row(DOC.gama).waitFor()
   t.check((await resultText(DOC.gama)).includes('Human review · rejected'), `Gama: ${await resultText(DOC.gama)}`)
   t.check((await routeClass(DOC.gama)).includes('failed'), `Gama route cell: ${await routeClass(DOC.gama)}`)
-  t.note(`second demo run ${demo.shortId}: review ${task.id} rejected`)
+  t.note(`second demo execution #${demo.number} (${demo.shortId}) of run ${demo.runId}: review ${task.id} rejected`)
 })
 await suite.step(page, 'Statuses in Portuguese', async (t) => {
   await click(langBtn)

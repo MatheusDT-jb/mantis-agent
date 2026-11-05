@@ -28,59 +28,9 @@ public static class DocumentEndpoints
 
     public static void MapDocuments(this IEndpointRouteBuilder app)
     {
+        // Documents belong to runs (planning/13): they are listed, uploaded and removed under /api/runs/{id}/documents.
+        // Reading one stays here (and under the run); the owner filter makes another account's document a 404.
         var g = app.MapGroup("/api/documents").WithTags("Documents");
-        var opts = app.ServiceProvider.GetRequiredService<IOptions<CaeOptions>>().Value;
-
-        g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
-            Results.Ok((await db.Documents.Where(d => !d.Deleted).OrderByDescending(d => d.CreatedAt).ToListAsync(ct))
-                .Select(d => new { d.Id, d.FileName, d.Sha256, d.ContentType, d.SizeBytes, d.CreatedAt, d.UploadedBy })))
-            .RequireScope(Scopes.DocumentsRead);
-
-        // Streams each file part straight to the (encrypting) blob store: nothing is buffered whole, and an oversized
-        // request is rejected from its Content-Length before any byte is read (planning/10 §3).
-        g.MapPost("/", async (HttpRequest request, DocumentService docs, CaeDbContext db, CurrentUser cu, IOptions<CaeOptions> o,
-            CancellationToken ct) =>
-        {
-            var limits = o.Value;
-            if (request.ContentLength is long total && total > limits.MaxUploadRequestBytes)
-                return TooLarge(limits.MaxDocumentBytes, total, $"The upload is {FileTooLargeException.SizeText(total)}; the limit is "
-                    + $"{FileTooLargeException.SizeText(limits.MaxDocumentBytes)} per document and {limits.MaxDocumentsPerUpload} documents per upload");
-            if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var media) || !media.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { error = "multipart/form-data expected" });
-            var reader = new MultipartReader(HeaderUtilities.RemoveQuotes(media.Boundary).Value!, request.Body);
-            var results = new List<object>();
-            var files = 0;
-            var tooLarge = 0;
-            MultipartSection? section;
-            while ((section = await reader.ReadNextSectionAsync(ct)) is not null)
-            {
-                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var cd) || !cd.IsFileDisposition()) continue;
-                var name = Path.GetFileName(HeaderUtilities.RemoveQuotes(cd.FileNameStar.HasValue ? cd.FileNameStar : cd.FileName).Value ?? "");
-                if (++files > limits.MaxDocumentsPerUpload)
-                {
-                    results.Add(new { fileName = name, code = "TOO_MANY_FILES", error = $"At most {limits.MaxDocumentsPerUpload} documents per upload" });
-                    continue;
-                }
-                try
-                {
-                    var r = await docs.StoreAsync(section.Body, name, section.ContentType, cu.Login, ct);
-                    results.Add(new { r.Document.Id, r.Document.FileName, r.Document.Sha256, r.Document.SizeBytes, duplicate = r.Duplicate });
-                }
-                catch (FileTooLargeException e)
-                {
-                    tooLarge++;
-                    results.Add(new { fileName = name, code = "FILE_TOO_LARGE", error = $"Larger than the {FileTooLargeException.SizeText(e.LimitBytes)} limit", limitBytes = e.LimitBytes });
-                }
-                catch (DocumentRejectedException e)
-                {
-                    results.Add(new { fileName = name, code = e.Code, error = e.Message });
-                }
-            }
-            await db.SaveChangesAsync(ct);
-            if (files == 1 && tooLarge == 1)
-                return TooLarge(limits.MaxDocumentBytes, null, $"Larger than the {FileTooLargeException.SizeText(limits.MaxDocumentBytes)} limit");
-            return Results.Ok(results);
-        }).DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(opts.MaxUploadRequestBytes)).RequireScope(Scopes.DocumentsWrite);
 
         g.MapGet("/{id:guid}/content", async (Guid id, bool? inline, HttpContext http, CaeDbContext db, IBlobStore blobs, CancellationToken ct) =>
         {
@@ -120,16 +70,54 @@ public static class DocumentEndpoints
                 return Results.Json(new { error = "The AI worker is not reachable; extracted text is unavailable" }, statusCode: 503);
             }
         }).RequireScope(Scopes.DocumentsRead);
+    }
 
-        g.MapDelete("/{id:guid}", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
+    /// <summary>
+    /// Multipart upload into a run. Streams each file part straight to the (encrypting) blob store: nothing is buffered
+    /// whole, and an oversized request is rejected from its Content-Length before any byte is read (planning/10 §3).
+    /// </summary>
+    public static async Task<IResult> UploadAsync(HttpRequest request, Run run, DocumentService docs, CaeDbContext db, string login,
+        CaeOptions limits, CancellationToken ct)
+    {
+        if (request.ContentLength is long total && total > limits.MaxUploadRequestBytes)
+            return TooLarge(limits.MaxDocumentBytes, total, $"The upload is {FileTooLargeException.SizeText(total)}; the limit is "
+                + $"{FileTooLargeException.SizeText(limits.MaxDocumentBytes)} per document and {limits.MaxDocumentsPerUpload} documents per upload");
+        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var media) || !media.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { error = "multipart/form-data expected" });
+        var reader = new MultipartReader(HeaderUtilities.RemoveQuotes(media.Boundary).Value!, request.Body);
+        var results = new List<object>();
+        var files = 0;
+        var tooLarge = 0;
+        MultipartSection? section;
+        while ((section = await reader.ReadNextSectionAsync(ct)) is not null)
         {
-            var d = await db.Documents.FindAsync([id], ct);
-            if (d is null) return Results.NotFound();
-            d.Deleted = true; // soft delete: runs keep their audit trail
-            audit.Add(cu.Login, "document.delete", "Document", id.ToString());
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        }).RequireScope(Scopes.DocumentsWrite);
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var cd) || !cd.IsFileDisposition()) continue;
+            var name = Path.GetFileName(HeaderUtilities.RemoveQuotes(cd.FileNameStar.HasValue ? cd.FileNameStar : cd.FileName).Value ?? "");
+            if (++files > limits.MaxDocumentsPerUpload)
+            {
+                results.Add(new { fileName = name, code = "TOO_MANY_FILES", error = $"At most {limits.MaxDocumentsPerUpload} documents per upload" });
+                continue;
+            }
+            try
+            {
+                var r = await docs.StoreAsync(section.Body, name, section.ContentType, login, run, ct);
+                results.Add(new { r.Document.Id, r.Document.FileName, r.Document.Sha256, r.Document.SizeBytes, duplicate = r.Duplicate });
+            }
+            catch (FileTooLargeException e)
+            {
+                tooLarge++;
+                results.Add(new { fileName = name, code = "FILE_TOO_LARGE", error = $"Larger than the {FileTooLargeException.SizeText(e.LimitBytes)} limit", limitBytes = e.LimitBytes });
+            }
+            catch (DocumentRejectedException e)
+            {
+                results.Add(new { fileName = name, code = e.Code, error = e.Message });
+            }
+        }
+        run.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (files == 1 && tooLarge == 1)
+            return TooLarge(limits.MaxDocumentBytes, null, $"Larger than the {FileTooLargeException.SizeText(limits.MaxDocumentBytes)} limit");
+        return Results.Ok(results);
     }
 
     public static IResult TooLarge(long limitBytes, long? sizeBytes, string message) =>
@@ -144,7 +132,11 @@ public static class GoldenEndpoints
 
         g.MapGet("/", async (CaeDbContext db, CancellationToken ct) =>
             Results.Ok(await db.GoldenSets.OrderByDescending(s => s.CreatedAt)
-                .Select(s => new { s.Id, s.Name, s.Version, s.Sha256, s.IsDefault, s.IsActive, s.UploadedBy, s.CreatedAt, rows = s.Records.Count })
+                .Select(s => new
+                {
+                    s.Id, s.Name, s.Version, s.Sha256, s.IsDefault, s.IsActive, isDefaultForNewRuns = s.IsActive, s.UploadedBy, s.CreatedAt,
+                    rows = s.Records.Count, runs = db.Runs.Count(r => r.GoldenSetId == s.Id && r.ArchivedAt == null),
+                })
                 .ToListAsync(ct))).RequireScope(Scopes.GoldenRead);
 
         // Golden columns are encrypted: sorted in memory (a set has at most a few thousand rows).
@@ -169,17 +161,48 @@ public static class GoldenEndpoints
             if (parsed.Errors.Count > 0) return Results.UnprocessableEntity(new { valid = false, errors = parsed.Errors });
             var form = await request.ReadFormAsync(ct);
             var name = form["name"].FirstOrDefault() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(form.Files[0].FileName);
-            var set = await GoldenService.AddAsync(db, audit, parsed, name, cu.Login, activate: true, ct);
-            return Results.Ok(new { set.Id, set.Name, set.Version, rows = parsed.Records.Count, valid = true });
+            // makeDefault: the default for new runs (true unless told otherwise, as before runs owned documents);
+            // runId: also use the new set in that run (planning/13 §6).
+            var makeDefault = !bool.TryParse(form["makeDefault"].FirstOrDefault(), out var md) || md;
+            Run? run = null;
+            if (Guid.TryParse(form["runId"].FirstOrDefault(), out var runId)
+                && (run = await RunCatalog.FindAsync(db, runId, ct)) is null)
+                return Results.NotFound(new { error = "Run not found" });
+            var set = await GoldenService.AddAsync(db, audit, parsed, name, cu.Login, activate: makeDefault, ct);
+            if (run is not null)
+                try { await RunCatalog.SetGoldenAsync(db, audit, cu.Login, run, set.Id, ct); }
+                catch (RunCatalog.RunRuleException e) { return RunContainerEndpoints.Problem(e); }
+            return Results.Ok(new { set.Id, set.Name, set.Version, rows = parsed.Records.Count, valid = true, isDefaultForNewRuns = set.IsActive, runId = run?.Id });
         }).DisableAntiforgery().RequireScope(Scopes.GoldenWrite);
 
-        g.MapPost("/{id:guid}/activate", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
+        // The default golden set for the caller's new runs (planning/13 §7; /activate kept for older clients).
+        foreach (var path in new[] { "/{id:guid}/default", "/{id:guid}/activate" })
+            g.MapPost(path, async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
+            {
+                if (!await db.GoldenSets.AnyAsync(s => s.Id == id, ct)) return Results.NotFound();
+                await db.GoldenSets.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, x => x.Id == id), ct);
+                audit.Add(cu.Login, "golden.default", "GoldenSet", id.ToString());
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(new { id, active = true, isDefaultForNewRuns = true });
+            }).RequireScope(Scopes.GoldenWrite);
+
+        g.MapDelete("/{id:guid}", async (Guid id, CaeDbContext db, CurrentUser cu, Audit audit, CancellationToken ct) =>
         {
-            if (!await db.GoldenSets.AnyAsync(s => s.Id == id, ct)) return Results.NotFound();
-            await db.GoldenSets.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, x => x.Id == id), ct);
-            audit.Add(cu.Login, "golden.activate", "GoldenSet", id.ToString());
+            var set = await db.GoldenSets.FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (set is null) return Results.NotFound();
+            if (await db.Runs.AnyAsync(r => r.GoldenSetId == id, ct))
+                return Results.Conflict(new { error = "golden_in_use", message = "A run uses this golden set: pick another set for it first" });
+            if (await db.Executions.AnyAsync(e => e.GoldenSetId == id, ct))
+                return Results.Conflict(new { error = "golden_in_use", message = "Executions were validated against this golden set: it is kept for their history" });
+            db.GoldenSets.Remove(set);
+            audit.Add(cu.Login, "golden.delete", "GoldenSet", id.ToString(), new { set.Name, set.Version });
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new { id, active = true });
+            if (set.IsActive)
+            {
+                var next = await db.GoldenSets.OrderByDescending(s => s.CreatedAt).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+                if (next is { } nid) await db.GoldenSets.Where(s => s.Id == nid).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, true), ct);
+            }
+            return Results.NoContent();
         }).RequireScope(Scopes.GoldenWrite);
     }
 

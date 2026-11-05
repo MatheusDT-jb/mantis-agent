@@ -15,6 +15,7 @@ namespace Cae.Backend.Endpoints;
 public static class DemoEndpoints
 {
     public const string GoldenSetName = "Demo golden records (welcome tour)";
+    public const string TourRunName = "Welcome tour";
 
     private static string Dir => Path.Combine(AppContext.BaseDirectory, "Demo");
 
@@ -33,32 +34,46 @@ public static class DemoEndpoints
             if (!Available()) return Results.NotFound(new { error = "Demo fixtures are not installed (Demo/ folder)" });
             var user = cu.Login ?? "demo";
 
-            // golden records: a dedicated, inactive set, so the user's active set is not replaced
+            // golden records: a dedicated set that isn't the default, so the user's default for new runs is not replaced
             var parsed = GoldenCsv.Parse(await File.ReadAllBytesAsync(Path.Combine(Dir, "golden_records.csv"), ct));
             if (parsed.Errors.Count > 0) return Results.Problem($"Demo golden records invalid: {string.Join("; ", parsed.Errors)}");
             var golden = await GoldenService.AddAsync(db, audit, parsed, GoldenSetName, "demo", activate: false, ct);
 
-            // documents: reuse by content hash (shown in the Documents panel during the tour)
+            // the tour has its own run in the account (planning/13 §4.7); taking it again adds an execution
+            var container = await db.Runs.Where(r => r.Name == TourRunName && r.ArchivedAt == null).OrderByDescending(r => r.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+            if (container is null)
+            {
+                container = new Run { Name = TourRunName, ShortId = RunsMigration.NewShortId() };
+                db.Runs.Add(container);
+            }
+            container.GoldenSetId = golden.Id;
+            container.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+
+            // documents: reused by content hash within the run (shown in the Documents panel during the tour)
             var docs = new List<Document>();
             foreach (var path in Directory.GetFiles(Path.Combine(Dir, "documents"), "*.pdf").Order())
             {
                 await using var fs = File.OpenRead(path);
-                docs.Add((await docStore.StoreAsync(fs, Path.GetFileName(path), "application/pdf", "demo", ct)).Document);
+                docs.Add((await docStore.StoreAsync(fs, Path.GetFileName(path), "application/pdf", "demo", container, ct)).Document);
             }
 
-            var run = new Run
+            var number = (await db.Executions.Where(e => e.RunId == container.Id).MaxAsync(e => (int?)e.Number, ct) ?? 0) + 1;
+            var run = new Execution
             {
                 ShortId = $"demo-{Guid.NewGuid():N}"[..10], GoldenSetId = golden.Id, StartedBy = user, UseCopilot = true,
-                PolicyProfile = "case", PipelineMode = "hybrid",
+                PolicyProfile = "case", PipelineMode = "hybrid", RunId = container.Id, Number = number, OwnerId = container.OwnerId,
             };
             foreach (var d in docs)
             {
-                run.Documents.Add(new RunDocument { DocumentId = d.Id, FileName = d.FileName });
+                run.Documents.Add(new ExecutionDocument { DocumentId = d.Id, FileName = d.FileName });
                 for (var i = 0; i < RunService.Stages.Length; i++)
-                    run.Steps.Add(new RunStep { DocumentName = d.FileName, Stage = RunService.Stages[i], Order = i });
+                    run.Steps.Add(new ExecutionStep { DocumentName = d.FileName, Stage = RunService.Stages[i], Order = i });
             }
-            db.Runs.Add(run);
-            audit.Add(user, "demo.run", "Run", run.Id.ToString(), new { documents = docs.Count });
+            db.Executions.Add(run);
+            container.LastExecutionId = run.Id;
+            audit.Add(user, "demo.run", "Execution", run.Id.ToString(), new { run = container.Id, number, documents = docs.Count });
             await db.SaveChangesAsync(ct);
 
             // replay the recorded events, shifted so the recorded run starts now (keeps the durations)
@@ -96,7 +111,7 @@ public static class DemoEndpoints
                     await runs.SaveArtifactAsync(run.Id, Path.GetFileName(path), await File.ReadAllBytesAsync(path, ct), ct);
 
             await runs.ApplyEventsAsync(run, [new JsonObject { ["type"] = "run", ["run_id"] = run.Id.ToString(), ["status"] = "artifacts_ready" }], ct);
-            return Results.Ok(new { run.Id, run.ShortId, goldenSetId = golden.Id, documentIds = docs.Select(d => d.Id) });
+            return Results.Ok(new { run.Id, run.ShortId, run.Number, runId = container.Id, goldenSetId = golden.Id, documentIds = docs.Select(d => d.Id) });
         }).RequireScope(Scopes.RunsWrite);
     }
 }

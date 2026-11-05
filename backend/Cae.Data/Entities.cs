@@ -18,6 +18,8 @@ public static class ReviewStatus
 {
     public const string Open = "open";
     public const string Resolved = "resolved";
+    /// <summary>A newer execution of the same run processed the document again (planning/13 E10).</summary>
+    public const string Superseded = "superseded";
 }
 
 /// <summary>
@@ -61,11 +63,15 @@ public class Credential
 public class GoldenSet
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>Owner of this library entry (planning/13: golden records are a library per account).</summary>
+    public Guid? OwnerId { get; set; }
     public string Name { get; set; } = "";
     public int Version { get; set; } = 1;
     public string Sha256 { get; set; } = "";
     public string CsvContent { get; set; } = "";
+    /// <summary>Copied from the seeded golden records file.</summary>
     public bool IsDefault { get; set; }
+    /// <summary>The owner's default set, preselected for new runs (one per owner).</summary>
     public bool IsActive { get; set; }
     public string? UploadedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -88,6 +94,9 @@ public class GoldenRecord
 public class Document
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The run that owns the document (planning/13: each run has its own document set).</summary>
+    public Guid? RunId { get; set; }
+    public Guid? OwnerId { get; set; }
     public string FileName { get; set; } = "";
     /// <summary>SHA-256 of the content (encrypted column; shown to users, never queried).</summary>
     public string Sha256 { get; set; } = "";
@@ -98,13 +107,45 @@ public class Document
     public string BlobKey { get; set; } = "";
     public string? UploadedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Removed from its run; kept while an execution still refers to it.</summary>
     public bool Deleted { get; set; }
 }
 
+/// <summary>
+/// A run (planning/13 §1): a named container that owns its documents, picks a golden set from the owner's library and
+/// is executed as many times as needed. Archived runs are hidden and can be restored (E9).
+/// </summary>
 public class Run
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? OwnerId { get; set; }
+    public string Name { get; set; } = "";
     public string ShortId { get; set; } = "";
+    /// <summary>The golden set this run validates against (a version in the owner's library).</summary>
+    public Guid? GoldenSetId { get; set; }
+    public GoldenSet? GoldenSet { get; set; }
+    public Guid? LastExecutionId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ArchivedAt { get; set; }
+    public List<Document> Documents { get; set; } = [];
+    public List<Execution> Executions { get; set; } = [];
+}
+
+/// <summary>
+/// One execution of a <see cref="Run"/> (planning/13 §1): the documents processed, the settings and golden set used,
+/// steps, records, outputs, reviews, chat, AI usage and MCP delegations. Executions are numbered per run.
+/// </summary>
+public class Execution
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string ShortId { get; set; } = "";
+    /// <summary>The run this execution belongs to (null only before the planning/13 data migration).</summary>
+    public Guid? RunId { get; set; }
+    public Run? Run { get; set; }
+    /// <summary>1, 2, … per run.</summary>
+    public int Number { get; set; } = 1;
+    public Guid? OwnerId { get; set; }
     public string Status { get; set; } = RunStatus.Queued;
     public string PolicyProfile { get; set; } = "case";
     public bool UseCopilot { get; set; }
@@ -112,7 +153,7 @@ public class Run
     public string PipelineMode { get; set; } = "hybrid";
     /// <summary>Models chosen per step: classify / extract / investigate (Copilot) and local_extract (Ollama).</summary>
     public string? ModelsJson { get; set; }
-    /// <summary>Interface that started the run: ui | mcp | cli.</summary>
+    /// <summary>Interface that started the execution: ui | mcp | mcp-local | cli.</summary>
     public string Source { get; set; } = "ui";
     /// <summary>Who double-checks uncertain documents: copilot | client (the MCP caller's provider) | none. Null = legacy (UseCopilot).</summary>
     public string? Investigator { get; set; }
@@ -128,16 +169,16 @@ public class Run
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
-    public List<RunDocument> Documents { get; set; } = [];
-    public List<RunStep> Steps { get; set; } = [];
+    public List<ExecutionDocument> Documents { get; set; } = [];
+    public List<ExecutionStep> Steps { get; set; } = [];
     public List<Record> Records { get; set; } = [];
     public List<Artifact> Artifacts { get; set; } = [];
 }
 
-public class RunDocument
+public class ExecutionDocument
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public Guid DocumentId { get; set; }
     public Document? Document { get; set; }
     public string FileName { get; set; } = "";
@@ -149,10 +190,10 @@ public class RunDocument
     public DateTime? FinishedAt { get; set; }
 }
 
-public class RunStep
+public class ExecutionStep
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public string DocumentName { get; set; } = "";
     public string Stage { get; set; } = "";
     public int Order { get; set; }
@@ -167,7 +208,7 @@ public class RunStep
 public class Record
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public string RecordId { get; set; } = "";
     public string DocumentName { get; set; } = "";
     public string? EventType { get; set; }
@@ -187,7 +228,7 @@ public class Record
 public class ReviewTask
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public Guid RecordRowId { get; set; }
     public string RecordId { get; set; } = "";
     public string DocumentName { get; set; } = "";
@@ -217,7 +258,7 @@ public class Correction
 public class ChatMessage
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public string Role { get; set; } = "user"; // user | assistant | system
     public string Content { get; set; } = "";
     public string? MetaJson { get; set; }
@@ -228,7 +269,7 @@ public class ChatMessage
 public class Artifact
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public string Name { get; set; } = "";
     public string Kind { get; set; } = "record"; // record | exceptions | manifest | other
     public string BlobKey { get; set; } = "";
@@ -253,7 +294,7 @@ public class AuditEvent
 public class AiUsage
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid? RunId { get; set; }
+    public Guid? ExecutionId { get; set; }
     public string? DocumentName { get; set; }
     public string Purpose { get; set; } = "investigate"; // classify | extract | investigate | chat
     public string Provider { get; set; } = "copilot";     // copilot | ollama | laya
@@ -316,7 +357,7 @@ public static class DelegatedTaskStatus
 public class DelegatedTask
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid RunId { get; set; }
+    public Guid ExecutionId { get; set; }
     public string DocumentName { get; set; } = "";
     public string RecordId { get; set; } = "";
     /// <summary>investigate | classify | extract</summary>

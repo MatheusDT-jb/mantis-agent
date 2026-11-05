@@ -21,7 +21,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
         string? TaskStatus = null, string? RecordId = null, string? Decision = null, Guid? NextTaskId = null);
 
     /// <summary>Worker → backend: documents paused at the end of the batch.</summary>
-    public async Task RegisterAsync(Run run, JsonObject body, CancellationToken ct)
+    public async Task RegisterAsync(Execution run, JsonObject body, CancellationToken ct)
     {
         run.WorkerStateJson = new JsonObject
         {
@@ -44,7 +44,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
     {
         var task = new DelegatedTask
         {
-            RunId = runId,
+            ExecutionId = runId,
             RecordId = t["record_id"]?.GetValue<string>() ?? "",
             DocumentName = t["document"]?.GetValue<string>() ?? "",
             Kind = t["kind"]?.GetValue<string>() ?? "",
@@ -58,7 +58,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
     }
 
     public Task<List<DelegatedTask>> PendingAsync(Guid runId, CancellationToken ct) =>
-        db.DelegatedTasks.Where(t => t.RunId == runId && t.Status == DelegatedTaskStatus.Pending)
+        db.DelegatedTasks.Where(t => t.ExecutionId == runId && t.Status == DelegatedTaskStatus.Pending)
             .OrderBy(t => t.DocumentName).ThenBy(t => t.CreatedAt).ToListAsync(ct);
 
     /// <summary>The packet as the client sees it (task id, run id and expiry first).</summary>
@@ -66,7 +66,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
     {
         var p = new JsonObject
         {
-            ["task_id"] = t.Id.ToString(), ["run_id"] = t.RunId.ToString(), ["kind"] = t.Kind, ["document"] = t.DocumentName,
+            ["task_id"] = t.Id.ToString(), ["run_id"] = t.ExecutionId.ToString(), ["kind"] = t.Kind, ["document"] = t.DocumentName,
             ["record_id"] = t.RecordId, ["status"] = t.Status, ["expires_at"] = t.ExpiresAt.ToString("O"),
         };
         if (!full) return p;
@@ -87,7 +87,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
         await gate.WaitAsync(ct);
         try
         {
-            var task = await db.DelegatedTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.RunId == runId, ct);
+            var task = await db.DelegatedTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.ExecutionId == runId, ct);
             if (task is null) return new(Outcome.NotFound, "Task not found in this run");
             if (task.Status != DelegatedTaskStatus.Pending)
                 return new(Outcome.Conflict, $"Task already resolved ({task.Status})", TaskStatus: task.Status);
@@ -97,7 +97,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
                 var errors = JsonSchemaLite.Validate(result, schema);
                 if (errors.Count > 0) return new(Outcome.Invalid, "The result does not match result_schema", errors, task.Status);
             }
-            var run = await db.Runs.Include(r => r.Steps).Include(r => r.Documents).AsSplitQuery().FirstAsync(r => r.Id == runId, ct);
+            var run = await db.Executions.Include(r => r.Steps).Include(r => r.Documents).AsSplitQuery().FirstAsync(r => r.Id == runId, ct);
             var golden = await db.GoldenSets.FindAsync([run.GoldenSetId], ct);
             var clientModel = ClientModel(run);
             var (res, err) = await worker.ResumeAsync(run.Id, new
@@ -164,7 +164,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
             }
             await db.SaveChangesAsync(ct);
 
-            if (await db.DelegatedTasks.AnyAsync(t => t.RunId == run.Id && t.Status == DelegatedTaskStatus.Pending, ct))
+            if (await db.DelegatedTasks.AnyAsync(t => t.ExecutionId == run.Id && t.Status == DelegatedTaskStatus.Pending, ct))
             {
                 run.Status = RunStatus.AwaitingClient;
                 await db.SaveChangesAsync(ct);
@@ -178,7 +178,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
     /// <summary>Records an investigation tool call the client made for a document's pending task (audit in the record).</summary>
     public async Task LogToolCallAsync(Guid runId, string document, string tool, JsonObject args, string summary, CancellationToken ct)
     {
-        var task = await db.DelegatedTasks.Where(t => t.RunId == runId && t.DocumentName == document && t.Status == DelegatedTaskStatus.Pending)
+        var task = await db.DelegatedTasks.Where(t => t.ExecutionId == runId && t.DocumentName == document && t.Status == DelegatedTaskStatus.Pending)
             .OrderByDescending(t => t.CreatedAt).FirstOrDefaultAsync(ct);
         if (task is null) return;
         var calls = JsonNode.Parse(task.ToolCallsJson ?? "[]") as JsonArray ?? [];
@@ -190,11 +190,11 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
 
     /// <summary>The latest paused state of a document (for the investigation tools).</summary>
     public Task<DelegatedTask?> LatestTaskAsync(Guid runId, string document, CancellationToken ct) =>
-        db.DelegatedTasks.Where(t => t.RunId == runId && t.DocumentName == document)
+        db.DelegatedTasks.Where(t => t.ExecutionId == runId && t.DocumentName == document)
             .OrderBy(t => t.Status == DelegatedTaskStatus.Pending ? 0 : 1).ThenByDescending(t => t.CreatedAt).FirstOrDefaultAsync(ct);
 
     /// <summary>cancel-run on a run waiting for the client: pending tasks are cancelled, finished documents keep their outputs.</summary>
-    public async Task<bool> CancelAsync(Run run, string actor, CancellationToken ct)
+    public async Task<bool> CancelAsync(Execution run, string actor, CancellationToken ct)
     {
         var gate = RunService.LockFor(run.Id);
         await gate.WaitAsync(ct);
@@ -217,10 +217,10 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
     }
 
     /// <summary>Every document is finished: the worker writes the same outputs a normal run writes; the run completes.</summary>
-    public async Task FinalizeAsync(Run run, bool cancelled, CancellationToken ct)
+    public async Task FinalizeAsync(Execution run, bool cancelled, CancellationToken ct)
     {
         var state = JsonNode.Parse(run.WorkerStateJson ?? "{}") as JsonObject ?? [];
-        var records = (await db.Records.Where(r => r.RunId == run.Id).ToListAsync(ct))
+        var records = (await db.Records.Where(r => r.ExecutionId == run.Id).ToListAsync(ct))
             .OrderBy(r => r.DocumentName).Select(r => JsonNode.Parse(r.PayloadJson)).ToList();
         var (res, err) = await worker.FinalizeAsync(run.Id, new
         {
@@ -250,7 +250,7 @@ public sealed class DelegationService(CaeDbContext db, RunService runs, WorkerCl
         await runs.Broadcast(run.Id, "runCompleted", await runs.SummaryAsync(run.Id, ct));
     }
 
-    private static string? ClientModel(Run run)
+    private static string? ClientModel(Execution run)
     {
         if (run.ClientInfoJson is null) return null;
         try { return (JsonNode.Parse(run.ClientInfoJson) as JsonObject)?["model"]?.GetValue<string>(); }
@@ -272,11 +272,11 @@ public sealed class DelegationExpiryService(IServiceScopeFactory scopes, ILogger
                 var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
                 var now = DateTime.UtcNow;
                 var expired = await db.DelegatedTasks.Where(t => t.Status == DelegatedTaskStatus.Pending && t.ExpiresAt < now)
-                    .Select(t => new { t.RunId, t.Id }).Take(50).ToListAsync(stoppingToken);
+                    .Select(t => new { t.ExecutionId, t.Id }).Take(50).ToListAsync(stoppingToken);
                 var svc = scope.ServiceProvider.GetRequiredService<DelegationService>();
                 foreach (var t in expired)
                 {
-                    var r = await svc.SubmitAsync(t.RunId, t.Id, null, null, "system", null,
+                    var r = await svc.SubmitAsync(t.ExecutionId, t.Id, null, null, "system", null,
                         "the MCP client did not answer before the task expired", DelegatedTaskStatus.Expired, stoppingToken);
                     log.LogInformation("Delegated task {Task} expired: {Outcome}", t.Id, r.Outcome);
                 }

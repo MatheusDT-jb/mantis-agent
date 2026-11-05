@@ -53,6 +53,11 @@ public static class AuthEndpoints
             if (!created.Succeeded) return IdentityProblem(created);
             audit.Add(email, "account.create", "User", user.Id.ToString());
             await db.SaveChangesAsync();
+            // The first account takes over the data from before accounts (planning/13 §3); every account starts with
+            // the samples of the Initial profile (§4.7).
+            using (http.RequestServices.GetRequiredService<HttpOwnerScope>().AsSystem())
+                await http.RequestServices.GetRequiredService<RunsMigration>().RunAsync();
+            await AccountSamples.EnsureAsync(http.RequestServices, user.Id, email);
             await AccountSession.SignInAsync(http, user);
             return Results.Ok(Me(user, cache));
         }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
@@ -158,13 +163,14 @@ public static class AuthEndpoints
             return Results.Ok(Me(user, cache));
         });
 
-        // Deletes the account, its GitHub link, settings, personal tokens and OAuth grants (planning/12 §3.3). Documents
-        // and runs become per-user data in U2 (§3), which deletes them here too.
+        // Deletes the account and everything it owns: runs, executions, documents, golden sets and their blobs, its GitHub
+        // link, settings, personal tokens and OAuth grants (planning/12 §3.3, 13 §4.9).
         session.MapDelete("/account", async ([FromBody] DeleteRequest req, CurrentUser cu, UserManager<User> users, CaeDbContext db, HttpContext http,
-            IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
+            IMemoryCache cache, Audit audit, IServiceProvider sp, IBlobStore blobs, CancellationToken ct) =>
         {
             if (await CurrentAsync(cu, db, ct) is not { } user) return Results.Unauthorized();
             if (!await users.CheckPasswordAsync(user, req.Password ?? "")) return Error(400, "The password is incorrect.", "wrong_password");
+            await RunCatalog.DeleteOwnedDataAsync(db, blobs, user.Id, ct);
             await DeleteOAuthDataAsync(sp, user.Id, ct);
             var deleted = await users.DeleteAsync(user);
             if (!deleted.Succeeded) return IdentityProblem(deleted);

@@ -16,10 +16,68 @@ export interface GoldenSet {
   version: number
   sha256: string
   isDefault: boolean
+  /** The default golden set for the account's new runs. */
   isActive: boolean
   uploadedBy?: string
   createdAt: string
   rows: number
+  /** Runs (not archived) that validate against this set. */
+  runs?: number
+}
+
+/** A run: a container of documents with a golden set, executed many times (planning/13). */
+export interface RunSummary {
+  id: string
+  shortId: string
+  name: string
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string | null
+  goldenSetId?: string | null
+  documents: number
+  lastExecution?: { id: string; shortId: string; number: number; status: string; source?: string; createdAt: string; finishedAt?: string | null; documents: number } | null
+}
+
+export interface ExecutionItem {
+  id: string
+  shortId: string
+  number: number
+  status: string
+  source?: string
+  pipelineMode?: string
+  startedBy?: string
+  createdAt: string
+  startedAt?: string | null
+  finishedAt?: string | null
+  goldenSetId: string
+  documents: number
+}
+
+/** A document of a run, with the result of the latest execution that processed it. */
+export interface RunDocument {
+  id: string
+  fileName: string
+  sha256: string
+  contentType: string
+  sizeBytes: number
+  createdAt: string
+  uploadedBy?: string
+  latest?: { executionId: string; number: number; executionStatus: string; status: string; decision?: string | null; goldenSetId?: string | null } | null
+  /** Validated against another golden set than the one the run uses now. */
+  stale: boolean
+}
+
+export interface RunContainer {
+  id: string
+  shortId: string
+  name: string
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string | null
+  lastExecutionId?: string | null
+  golden?: { id: string; name: string; version: number } | null
+  documents: RunDocument[]
+  executions: ExecutionItem[]
 }
 
 export interface GoldenRecord {
@@ -78,8 +136,13 @@ export interface RecordSummary {
 }
 
 export interface RunDetail {
+  /** The execution's id (`/api/executions/{id}`). */
   id: string
   shortId: string
+  /** Execution #n of its run, and the run it belongs to (planning/13). */
+  number?: number
+  runId?: string | null
+  runName?: string | null
   status: 'queued' | 'running' | 'finalizing' | 'completed' | 'failed' | 'cancelled' | 'awaiting_client'
   message?: string
   policyProfile: string
@@ -88,10 +151,10 @@ export interface RunDetail {
   createdAt: string
   startedAt?: string
   finishedAt?: string
-  golden: { id: string; name: string; version: number }
-  pipelineMode?: 'hybrid' | 'copilot' | 'client'
+  golden?: { id: string; name: string; version: number } | null
+  pipelineMode?: 'hybrid' | 'copilot' | 'client' | 'local'
   models?: Record<string, string> | null
-  /** Interface that started the run: ui | mcp | cli. */
+  /** Interface that started the execution: ui | mcp | mcp-local | cli. */
   source?: string
   /** Who double-checks uncertain documents: copilot | client (an MCP client's own AI) | none. */
   investigator?: string | null
@@ -115,18 +178,6 @@ export interface PendingTask {
   expires_at: string
 }
 
-export interface RunListItem {
-  id: string
-  shortId: string
-  status: string
-  createdAt: string
-  finishedAt?: string
-  startedBy?: string
-  useCopilot: boolean
-  source?: string
-  documents: number
-}
-
 export interface ReviewReason {
   code: string
   field?: string | null
@@ -136,11 +187,15 @@ export interface ReviewReason {
 
 export interface ReviewTask {
   id: string
-  runId: string
+  /** The execution that raised it, and its run (planning/13). */
+  executionId: string
+  runId?: string | null
+  executionNumber?: number | null
   recordId: string
   documentName: string
   priority: 'HIGH' | 'MEDIUM' | 'LOW'
-  status: 'open' | 'resolved'
+  /** superseded: a later execution processed the document again (kept, read-only). */
+  status: 'open' | 'resolved' | 'superseded'
   resolution?: string
   resolvedBy?: string
   justification?: string
@@ -344,7 +399,10 @@ export interface TelemetryDocument {
   timeToDoneMs: number | null
 }
 
-export interface TelemetryRun { id: string; shortId: string; createdAt: string; status: string; source?: string; documents: number }
+export interface TelemetryRun {
+  id: string; shortId: string; createdAt: string; status: string; source?: string; documents: number
+  runId?: string | null; number?: number; runName?: string | null
+}
 
 /** Text the AI worker extracts from a document (one part per file for zip / e-mail attachments). */
 export interface DocumentText {

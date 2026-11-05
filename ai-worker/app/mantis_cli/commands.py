@@ -311,7 +311,14 @@ def _check_app_models(app: AppClient, me: dict, status: dict, settings: dict) ->
                   + (f" · Copilot: {len(available)} model(s)" if copilot_ok else ""))
 
 
-def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: str | None) -> int:
+def _run_name(documents: list[str]) -> str:
+    """A new run is named after the folder (or file) and the date: `notices 2026-11-05 14:02`."""
+    label = Path(documents[0]).expanduser().resolve().name if len(documents) == 1 else "mantis"
+    return f"{label or 'mantis'} {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+
+
+def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: str | None,
+                run_ref: str | None = None, only_new: bool = False) -> int:
     files = collect_documents(documents)
     csv = golden_path(golden) if golden else None
     app = AppClient.find(url)
@@ -325,39 +332,50 @@ def cmd_run_app(documents: list[str], golden: str | None, out: str | None, url: 
         _describe(settings, "saved in the app" if s.get("saved") else "app defaults")
         _check_app_models(app, me, status, settings)
 
+        # The documents go into a run (planning/13): a new one, or the one given with -in.
+        if run_ref:
+            target = app.find_run(run_ref)
+            console.print(f"Run [bold]{target.get('name')}[/bold] · {target.get('documents', 0)} document(s) already in it")
+        else:
+            target = app.create_run(_run_name(documents))
+            console.print(f"New run [bold]{target.get('name')}[/bold]")
+        run_id = target["id"]
+
         console.print(f"Uploading {len(files)} document(s)...")
-        ids: list[str] = []
-        for r in app.upload_documents(files):
+        accepted = 0
+        for r in app.upload_documents(run_id, files):
             if r.get("error"):
                 console.print(f"  [red]✗[/red] {r.get('fileName')}: {r['error']}")
             elif r.get("id"):
-                ids.append(r["id"])
-                console.print(f"  [green]✓[/green] {r.get('fileName')}" + (" [dim](already in the app)[/dim]" if r.get("duplicate") else ""))
-        if not ids:
+                accepted += 1
+                console.print(f"  [green]✓[/green] {r.get('fileName')}" + (" [dim](already in this run)[/dim]" if r.get("duplicate") else ""))
+        if not accepted and not run_ref:
             raise CliError("The app accepted none of the documents.")
-        golden_id = None
         if csv:
-            g = app.upload_golden(csv)
-            golden_id = g.get("id")
+            g = app.upload_golden(csv, run_id)
             console.print(f"[green]✓[/green] Golden records: {g.get('name')} v{g.get('version')} · {g.get('rows')} rows "
-                          "[dim](now the active set in the app)[/dim]")
+                          "[dim](used by this run; your default for new runs is unchanged)[/dim]")
         else:
-            console.print("Golden records: the app's active set")
+            console.print("Golden records: the run's set" + ("" if run_ref else " (your default)"))
 
-        run = app.start_run(ids, golden_id, settings)
-        if run.get("status") == "failed":
-            raise CliError(f"The run could not start: {run.get('message')}")
-        console.print(f"\nRun [bold]{run.get('shortId')}[/bold] started · {len(ids)} document(s)\n")
-        final = _follow(app, run["id"])
+        started = app.execute(run_id, settings, "new" if only_new else "all")
+        if started.get("status") == "failed":
+            raise CliError(f"The execution could not start: {started.get('message')}")
+        console.print(f"\nExecution [bold]#{started.get('number')}[/bold] of [bold]{target.get('name')}[/bold] started · "
+                      f"{started.get('documents')} document(s)\n")
+        execution_id = started["id"]
+        final = _follow(app, execution_id)
 
-        dest = Path(out).expanduser() if out else Path.cwd() / "mantis-output" / final.get("shortId", run["id"])
-        saved = [app.download_artifact(run["id"], a["name"], dest) for a in final.get("artifacts") or []]
-        _records_table(final.get("shortId", ""), [(r.get("documentName"), r.get("eventType"), r.get("decision"),
-                                                    r.get("priority"), r.get("documentConfidence"))
-                                                   for r in final.get("records") or []])
+        dest = Path(out).expanduser() if out else Path.cwd() / "mantis-output" / final.get("shortId", execution_id)
+        saved = [app.download_artifact(execution_id, a["name"], dest) for a in final.get("artifacts") or []]
+        title = f"{target.get('name')} · #{final.get('number', started.get('number'))}"
+        _records_table(title, [(r.get("documentName"), r.get("eventType"), r.get("decision"),
+                                r.get("priority"), r.get("documentConfidence"))
+                               for r in final.get("records") or []])
         state = final.get("status")
         colour = "green" if state == "completed" else "red"
-        console.print(f"[{colour}]Run {final.get('shortId')} {state}[/{colour}]" + (f": {final.get('message')}" if final.get("message") else ""))
+        console.print(f"[{colour}]Execution #{final.get('number', started.get('number'))} ({final.get('shortId')}) {state}[/{colour}]"
+                      + (f": {final.get('message')}" if final.get("message") else ""))
         if saved:
             console.print(f"{len(saved)} output file(s) in {dest}")
         return 0 if state == "completed" else 1
@@ -387,18 +405,18 @@ def _follow(app: AppClient, run_id: str) -> dict:
                 return r
             time.sleep(1.5)
     except KeyboardInterrupt:
-        console.print("\nCancelling the run...")
+        console.print("\nCancelling the execution...")
         try:
             app.cancel(run_id)
         except AppError:
             pass
-        raise CliError("Run cancelled.", 130) from None
+        raise CliError("Execution cancelled.", 130) from None
 
 
 def _records_table(run: str, rows: list[tuple]) -> None:
     if not rows:
         return
-    t = Table(title=f"Run {run}", box=box.SIMPLE_HEAD)
+    t = Table(title=run, box=box.SIMPLE_HEAD)
     t.add_column("Document", overflow="fold", ratio=3)
     for c in ("Type", "Decision", "Priority", "Conf."):
         t.add_column(c, no_wrap=True)
@@ -486,58 +504,94 @@ def cmd_run_simple(documents: list[str], golden: str | None, out: str | None, *,
     except KeyboardInterrupt:
         raise CliError("Run stopped.", 130) from None
     console.print()
-    _records_table(res.run_id, [(r.document.file_name, r.classification.event_type if r.classification else None,
+    _records_table(f"Run {res.run_id}", [(r.document.file_name, r.classification.event_type if r.classification else None,
                                  r.routing.decision, r.routing.priority, r.routing.document_confidence) for r in res.records])
     console.print(f"[green]Run {res.run_id} finished[/green] · {len(res.outputs)} output file(s) in {dest}")
     return 0
 
 
-# ---------------------------------------------------------------------------------------------------- -tel
-def cmd_telemetry(run_ref: str | None, url: str | None) -> int:
+# ---------------------------------------------------------------------------------------------------- -runs / -tel
+def cmd_runs(url: str | None) -> int:
     app = AppClient.find(url)
     try:
         me = _signed_in(app)
-        runs = app.my_runs()
+        runs = app.runs()
         if not runs:
-            console.print(f"No runs started by {_account_label(me)} yet. Start one with `mantis -r -d <documents>`.")
+            console.print(f"No runs in {_account_label(me)}'s account yet. Create one with `mantis -r -d <documents>`.")
             return 0
-        chosen = _pick_run(runs, run_ref)
-        if chosen is None:
-            return 0
-        _print_telemetry(chosen, app.telemetry_summary(chosen["id"]), app.telemetry_documents(chosen["id"]))
+        _runs_table(runs)
+        console.print("[dim]Add documents to one and execute it: mantis -r -d <documents> -in <# or name>[/dim]")
         return 0
     finally:
         app.close()
 
 
-def _pick_run(runs: list[dict], ref: str | None) -> dict | None:
-    if ref:
-        if ref.isdigit() and 1 <= int(ref) <= len(runs):
-            return runs[int(ref) - 1]
-        matches = [r for r in runs if str(r.get("shortId", "")).lower().startswith(ref.lower()) or r.get("id") == ref]
-        if len(matches) == 1:
-            return matches[0]
-        raise CliError(f"No single run of yours matches '{ref}'.", 2)
+def _runs_table(runs: list[dict]) -> None:
     t = Table(title="Your runs", box=box.SIMPLE_HEAD)
-    for c in ("#", "Run", "Started", "Status", "Docs", "Pipeline"):
-        t.add_column(c)
+    for c in ("#", "Run", "Docs", "Latest execution", "Updated"):
+        t.add_column(c, overflow="fold")
     for i, r in enumerate(runs, 1):
-        t.add_row(str(i), r.get("shortId", ""), _local(r.get("createdAt")), r.get("status", ""), str(r.get("documents", "")),
-                  r.get("pipelineMode") or "")
+        last = r.get("lastExecution") or {}
+        latest = f"#{last.get('number')} {last.get('status')}" + (f" · {last.get('source')}" if last.get("source") not in (None, "ui") else "") \
+            if last else "not executed yet"
+        t.add_row(str(i), r.get("name", ""), str(r.get("documents", 0)), latest, _local(r.get("updatedAt")))
     console.print(t)
+
+
+def cmd_telemetry(run_ref: str | None, url: str | None, execution: int | None = None) -> int:
+    app = AppClient.find(url)
+    try:
+        me = _signed_in(app)
+        runs = app.runs()
+        if not runs:
+            console.print(f"No runs in {_account_label(me)}'s account yet. Start one with `mantis -r -d <documents>`.")
+            return 0
+        chosen = _pick_run(app, runs, run_ref)
+        if chosen is None:
+            return 0
+        detail = app.run_detail(chosen["id"])
+        executions = detail.get("executions") or []
+        if not executions:
+            console.print(f"Run [bold]{detail.get('name')}[/bold] was not executed yet.")
+            return 0
+        if execution is None:
+            picked = executions[0]
+        else:
+            picked = next((e for e in executions if e.get("number") == execution), None)
+            if picked is None:
+                raise CliError(f"Run '{detail.get('name')}' has no execution #{execution} "
+                               f"(it has {', '.join('#' + str(e.get('number')) for e in executions)}).", 2)
+        if len(executions) > 1:
+            console.print(f"Executions of [bold]{detail.get('name')}[/bold]: "
+                          + " · ".join(f"#{e.get('number')} {e.get('status')}" for e in executions)
+                          + "  [dim](another one: --execution <n>)[/dim]")
+        _print_telemetry(detail, picked, app.telemetry_summary(picked["id"]), app.telemetry_documents(picked["id"]))
+        return 0
+    finally:
+        app.close()
+
+
+def _pick_run(app: AppClient, runs: list[dict], ref: str | None) -> dict | None:
+    if ref:
+        try:
+            return app.find_run(ref)
+        except AppError as e:
+            raise CliError(str(e), 2) from None
+    _runs_table(runs)
     answer = _ask(f"Run to show [1-{len(runs)}, Enter = 1, q = quit]: ")
     if answer is None:
-        raise CliError("Choose a run: mantis -tel <number or run id>", 2)
+        raise CliError("Choose a run: mantis -tel <number, name or run id>", 2)
     answer = answer.strip()
     if answer.lower() in ("q", "quit", "exit"):
         return None
-    return _pick_run(runs, answer or "1")
+    return _pick_run(app, runs, answer or "1")
 
 
-def _print_telemetry(run: dict, s: dict, docs: list[dict]) -> None:
+def _print_telemetry(run: dict, execution: dict, s: dict, docs: list[dict]) -> None:
     d, q, tm, u, c = (s.get(k) or {} for k in ("documents", "quality", "timing", "usage", "costPerDocument"))
-    console.print(f"\n[bold]Run {run.get('shortId')}[/bold] · {run.get('status')} · {_local(run.get('createdAt'))} · "
-                  f"{run.get('documents')} document(s) · {run.get('pipelineMode') or ''}\n")
+    console.print(f"\n[bold]{run.get('name')} · execution #{execution.get('number')}[/bold] ({execution.get('shortId')}) · "
+                  f"{execution.get('status')} · {_local(execution.get('createdAt'))} · {execution.get('documents')} document(s) · "
+                  f"{execution.get('pipelineMode') or ''}{' · ' + execution['source'] if execution.get('source') not in (None, 'ui') else ''}\n")
     console.print(f"[bold]Documents[/bold]   total {d.get('total', 0)} · processed {d.get('processed', 0)} · done {d.get('done', 0)} · "
                   f"in review {d.get('inReview', 0)} · investigated by Copilot {d.get('investigated', 0)}")
     console.print(f"  Decisions    {_counts(d.get('byDecision'))}")

@@ -10,16 +10,16 @@ public class TelemetryOptions
 }
 
 // ---------------------------------------------------------------- inputs (plain rows, so the maths is unit-testable)
-public sealed record TDoc(Guid RunId, string RunShortId, DateTime RunCreatedAt, DateTime? RunStartedAt, string DocumentName,
+public sealed record TDoc(Guid ExecutionId, string RunShortId, DateTime RunCreatedAt, DateTime? RunStartedAt, string DocumentName,
     string Status, DateTime? StartedAt, DateTime? FinishedAt);
 
-public sealed record TRecord(Guid RunId, string DocumentName, string RecordId, string? EventType, string Decision,
+public sealed record TRecord(Guid ExecutionId, string DocumentName, string RecordId, string? EventType, string Decision,
     string ReviewState, int FieldsTotal, int FieldsConfident, int FieldsUncertain);
 
-public sealed record TReview(Guid RunId, string RecordId, string DocumentName, string Status, string? Resolution,
+public sealed record TReview(Guid ExecutionId, string RecordId, string DocumentName, string Status, string? Resolution,
     DateTime CreatedAt, DateTime? ResolvedAt, int CorrectedFields);
 
-public sealed record TUsage(Guid? RunId, string? DocumentName, string Purpose, string Provider, string? Model,
+public sealed record TUsage(Guid? ExecutionId, string? DocumentName, string Purpose, string Provider, string? Model,
     long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, double PremiumRequests,
     double NanoAiu, int DurationMs, DateTime At);
 
@@ -57,15 +57,15 @@ public static class TelemetryCalculator
 
     public static List<DocumentRow> Documents(TelemetryInput input, TelemetryOptions rates)
     {
-        var recs = input.Records.ToLookup(r => (r.RunId, r.DocumentName));
-        var reviews = input.Reviews.ToLookup(r => (r.RunId, r.DocumentName));
-        var usage = input.Usage.Where(u => u.Purpose != "chat").ToLookup(u => DocKey(u.RunId, u.DocumentName));
+        var recs = input.Records.ToLookup(r => (r.ExecutionId, r.DocumentName));
+        var reviews = input.Reviews.ToLookup(r => (r.ExecutionId, r.DocumentName));
+        var usage = input.Usage.Where(u => u.Purpose != "chat").ToLookup(u => DocKey(u.ExecutionId, u.DocumentName));
         var rows = new List<DocumentRow>();
         foreach (var d in input.Docs)
         {
-            var rs = recs[(d.RunId, d.DocumentName)].ToList();
-            var rv = reviews[(d.RunId, d.DocumentName)].ToList();
-            var us = usage[DocKey(d.RunId, d.DocumentName)].ToList();
+            var rs = recs[(d.ExecutionId, d.DocumentName)].ToList();
+            var rv = reviews[(d.ExecutionId, d.DocumentName)].ToList();
+            var us = usage[DocKey(d.ExecutionId, d.DocumentName)].ToList();
             var done = d.Status == "done" && rs.Count > 0 && rs.All(IsFinal);
             double? processing = d.StartedAt is { } s && d.FinishedAt is { } f && f >= s ? (f - s).TotalMilliseconds : null;
             double? toDone = null;
@@ -75,7 +75,7 @@ public static class TelemetryCalculator
                 if (end is { } e && e >= start) toDone = (e - start).TotalMilliseconds;
             }
             rows.Add(new DocumentRow(
-                d.RunId, d.RunShortId, d.RunCreatedAt, d.DocumentName, d.Status,
+                d.ExecutionId, d.RunShortId, d.RunCreatedAt, d.DocumentName, d.Status,
                 rs.Count == 0 ? null : string.Join(", ", rs.Select(r => r.EventType).Distinct()),
                 rs.Count == 0 ? null : string.Join(", ", rs.Select(r => r.Decision).Distinct()),
                 rs.Count == 0 ? null : string.Join(", ", rs.Select(r => r.ReviewState).Distinct()),
@@ -99,10 +99,10 @@ public static class TelemetryCalculator
         var confident = input.Records.Sum(r => r.FieldsConfident);
         var uncertain = input.Records.Sum(r => r.FieldsUncertain);
         var corrected = input.Reviews.Sum(r => r.CorrectedFields);
-        var recordsById = input.Records.ToDictionary(r => (r.RunId, r.RecordId));
+        var recordsById = input.Records.ToDictionary(r => (r.ExecutionId, r.RecordId));
         var confirmed = input.Reviews
             .Where(r => r.Status == "resolved" && r.Resolution == "approved" && r.CorrectedFields == 0)
-            .Sum(r => recordsById.TryGetValue((r.RunId, r.RecordId), out var rec) ? rec.FieldsUncertain : 0);
+            .Sum(r => recordsById.TryGetValue((r.ExecutionId, r.RecordId), out var rec) ? rec.FieldsUncertain : 0);
 
         // cost
         var pipeline = input.Usage.Where(u => u.Purpose != "chat").ToList();

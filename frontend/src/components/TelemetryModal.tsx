@@ -4,8 +4,11 @@ import { api, type TelemetryFilter } from '../api'
 import { useUi } from '../store'
 import type { TelemetryStat, TelemetrySummary, UsageTotals } from '../types'
 import { DecisionBadge, Modal } from './common'
-import { locale, t } from '../i18n'
+import { addStrings, locale, t } from '../i18n'
 import { enumLabel, stageLabel } from '../reviewText'
+
+addStrings('en', { 'tele.allExecutions': 'All executions', 'tele.executionOption': '{run} · #{n} · {date} · {docs} doc(s)' })
+addStrings('pt', { 'tele.allExecutions': 'Todas as execuções', 'tele.executionOption': '{run} · nº {n} · {date} · {docs} doc(s)' })
 
 /** Operational metrics: documents, data quality, AI usage/cost, timing (planning/06-telemetry.md). */
 export default function TelemetryModal() {
@@ -23,6 +26,9 @@ export default function TelemetryModal() {
   if (!telemetryOpen) return null
   const s = summary.data
   const refresh = () => { summary.refetch(); runs.refetch(); if (tab === 'documents') docs.refetch() }
+  // KPIs stay per execution; runs group them (planning/13 §12)
+  const runOptions = Array.from(new Map((runs.data ?? []).filter((r) => r.runId)
+    .map((r) => [r.runId!, { id: r.runId!, name: r.runName ?? r.shortId }])).values())
 
   return (
     <Modal wide icon="graph" title={t('header.telemetry')} onClose={() => setTelemetryOpen(false)}
@@ -32,19 +38,26 @@ export default function TelemetryModal() {
         <input type="date" value={filter.from ?? ''} onChange={(e) => setFilter({ ...filter, from: e.target.value || undefined })} />
         <label className="small muted">{t('tele.to')}</label>
         <input type="date" value={filter.to ?? ''} onChange={(e) => setFilter({ ...filter, to: e.target.value || undefined })} />
-        <select value={filter.runId ?? ''} onChange={(e) => setFilter({ ...filter, runId: e.target.value || undefined })}>
+        <select value={filter.runId ?? ''} data-action="telemetry-run" onChange={(e) => setFilter({ ...filter, runId: e.target.value || undefined, executionId: undefined })}>
           <option value="">{t('tele.allRuns')}</option>
-          {(runs.data ?? []).filter((r) => !filter.source || r.source === filter.source).map((r) => (
-            <option key={r.id} value={r.id}>{t('tele.runOption', { id: r.shortId, date: new Date(r.createdAt).toLocaleString(locale()), n: r.documents })}</option>
+          {runOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <select value={filter.executionId ?? ''} data-action="telemetry-execution" onChange={(e) => setFilter({ ...filter, executionId: e.target.value || undefined })}>
+          <option value="">{t('tele.allExecutions')}</option>
+          {(runs.data ?? []).filter((r) => (!filter.source || r.source === filter.source) && (!filter.runId || r.runId === filter.runId)).map((r) => (
+            <option key={r.id} value={r.id}>{t('tele.executionOption', {
+              run: r.runName ?? r.shortId, n: r.number ?? 1, date: new Date(r.createdAt).toLocaleString(locale()), docs: r.documents,
+            })}</option>
           ))}
         </select>
         <select value={filter.source ?? ''} title={t('tele.sourceTitle')} onChange={(e) => setFilter({ ...filter, source: e.target.value || undefined })}>
           <option value="">{t('tele.allSources')}</option>
           <option value="ui">{t('tele.sourceUi')}</option>
           <option value="mcp">MCP</option>
+          <option value="mcp-local">MCP · local</option>
           <option value="cli">CLI</option>
         </select>
-        {(filter.from || filter.to || filter.runId || filter.source) && <button className="btn small" onClick={() => setFilter({})}>{t('tele.clear')}</button>}
+        {(filter.from || filter.to || filter.runId || filter.executionId || filter.source) && <button className="btn small" onClick={() => setFilter({})}>{t('tele.clear')}</button>}
         <span className="grow" />
         <div className="tabs-inline">
           <button className={`btn small ${tab === 'overview' ? 'primary' : ''}`} onClick={() => setTab('overview')}>{t('tele.overview')}</button>
