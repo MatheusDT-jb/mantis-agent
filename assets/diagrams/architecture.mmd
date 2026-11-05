@@ -1,40 +1,40 @@
 flowchart TB
-    user(["Asset manager · browser<br/>English / Portuguese"]):::start
+    user(["Gestor de ativos · navegador<br/>inglês / português"]):::start
 
-    subgraph P["MANTIS PLATFORM — started by the Aspire AppHost (scripts/start.ps1 · start.sh): Development or Production-style, local models or Copilot only"]
+    subgraph P["PLATAFORMA MANTIS — iniciada pelo Aspire AppHost (scripts/start.ps1 · start.sh): Desenvolvimento ou estilo Produção, modelos locais ou só Copilot"]
         direction TB
         subgraph FE["FRONTEND — React + TypeScript · frontend/"]
             direction LR
-            f1["<b>Workspace</b><br/>Documents · Golden records · Copilot"] ~~~ f2["<b>Run dashboard</b><br/>live job rows · step details ·<br/>full result · downloads"] ~~~ f3["<b>Review queue</b><br/>problems in plain language ·<br/>Copilot review assistant"] ~~~ f4["<b>Telemetry</b> · welcome tour ·<br/>chat about the run"]
+            f1["<b>Área de trabalho</b><br/>Documentos · Golden records · Copilot"] ~~~ f2["<b>Painel da execução</b><br/>jobs ao vivo · detalhes das etapas ·<br/>resultado completo · downloads"] ~~~ f3["<b>Fila de revisão</b><br/>problemas em linguagem simples ·<br/>assistente de revisão (Copilot)"] ~~~ f4["<b>Telemetria</b> · tour de boas-vindas ·<br/>chat sobre a execução"]
         end
         subgraph BE["BACKEND — ASP.NET Core (.NET 10) · backend/"]
             direction LR
-            b1["<b>Minimal APIs</b><br/>documents · golden sets · runs ·<br/>reviews · chat · telemetry · demo"] ~~~ b2["<b>RunService</b><br/>worker events → steps, records,<br/>review tasks, artifacts"] ~~~ b3["<b>SignalR</b> /hubs/runs<br/>live progress"] ~~~ b4["<b>Sign-in</b><br/>GitHub device flow / PAT<br/>token encrypted at rest"]
+            b1["<b>Minimal APIs</b><br/>documentos · golden sets · execuções ·<br/>revisões · chat · telemetria · demo"] ~~~ b2["<b>RunService</b><br/>eventos do worker → etapas, registros,<br/>tarefas de revisão, artefatos"] ~~~ b3["<b>SignalR</b> /hubs/runs<br/>progresso ao vivo"] ~~~ b4["<b>Login</b><br/>GitHub device flow / PAT<br/>token criptografado em repouso"]
         end
         subgraph W["AI WORKER — Python · FastAPI · LangGraph · ai-worker/"]
             direction LR
-            w1["<b>Document pipeline</b><br/>parse → classify → extract →<br/>validate → investigate? → route"] ~~~ w2["<b>Rules + confidence</b><br/>~30 deterministic rules ·<br/>code, not prompts"] ~~~ w3["<b>Copilot agents</b><br/>investigator (our tools only) ·<br/>review assistant · chat"] ~~~ w4["<b>CLI</b><br/>cae run · cae eval"]
+            w1["<b>Pipeline do documento</b><br/>leitura → classificação → extração →<br/>validação → investigação? → decisão"] ~~~ w2["<b>Regras + confiança</b><br/>~30 regras determinísticas ·<br/>código, não prompts"] ~~~ w3["<b>Agentes Copilot</b><br/>investigador (só nossas ferramentas) ·<br/>assistente de revisão · chat"] ~~~ w4["<b>CLI</b><br/>cae run · cae eval"]
         end
     end
 
-    subgraph M["MODELS"]
+    subgraph M["MODELOS"]
         direction LR
-        m1["<b>Laya</b> · local<br/>calibrated event classifier"] ~~~ m2["<b>Llama via Ollama</b> · local<br/>verbatim extraction + logprobs"] ~~~ m3["<b>GitHub Copilot</b><br/>investigation · chat ·<br/>Copilot-only pipeline"]
+        m1["<b>Laya</b> · local<br/>classificador de eventos calibrado"] ~~~ m2["<b>Llama via Ollama</b> · local<br/>extração literal + logprobs"] ~~~ m3["<b>GitHub Copilot</b><br/>investigação · chat ·<br/>pipeline só Copilot"]
     end
 
-    subgraph S["STORAGE"]
+    subgraph S["ARMAZENAMENTO"]
         direction TB
-        s1[("SQLite (Development)<br/>PostgreSQL (Production)")]:::store ~~~ s2[("Files<br/>disk / S3")]:::store
+        s1[("SQLite (Desenvolvimento)<br/>PostgreSQL (Produção)")]:::store ~~~ s2[("Arquivos<br/>disco / S3")]:::store
     end
 
     GH["GitHub<br/>OAuth device flow"]:::ext
 
     user --> FE
-    FE <-- "REST /api · SSE (chat) ⇄ SignalR events" --> BE
-    BE <-- "/v1/* run · revalidate · assist · chat ⇄<br/>/internal/* callbacks: events · records · artifacts" --> W
-    W -- "classify · extract · investigate" --> M
-    BE -- "EF Core · blobs" --> S
-    BE -. "sign-in" .-> GH
+    FE <-- "REST /api · SSE (chat) ⇄ eventos SignalR" --> BE
+    BE <-- "/v1/* execução · revalidação · assistente · chat ⇄<br/>/internal/* callbacks: eventos · registros · artefatos" --> W
+    W -- "classificar · extrair · investigar" --> M
+    BE -- "EF Core · arquivos" --> S
+    BE -. "login" .-> GH
 
     classDef start fill:#0b2a5c,color:#fff,stroke:#0b2a5c
     classDef store fill:#fff3b0,stroke:#c9a400,color:#3d3200
