@@ -14,6 +14,7 @@ import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
 import Tour from './components/Tour'
 import { StatusIcon } from './components/common'
+import { MantisMark } from './components/MantisMark'
 import { t } from './i18n'
 
 export default function App() {
@@ -64,8 +65,8 @@ export default function App() {
     <div className="app">
       <header className="titlebar">
         <div className="brand">
-          <div className="logo">CA</div>
-          Corporate Actions Agent
+          <MantisMark size={22} />
+          Mantis
           <span className="small" style={{ opacity: 0.7, fontWeight: 400 }}>· {t('header.subtitle')}</span>
         </div>
         {run.data && (

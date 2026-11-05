@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up and starts the Corporate Actions Agent with .NET Aspire (Linux / WSL / macOS).
+# Sets up and starts Mantis with .NET Aspire (Linux / WSL / macOS).
 #
 # Usage: ./scripts/start.sh [Dev|Prod] [Clean|Initial] [Local|Copilot] [options]
 #   1. Asks for the environment and, for Development, which AI models to use (local models + Copilot, or Copilot

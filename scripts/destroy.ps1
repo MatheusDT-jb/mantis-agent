@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Destroys the Corporate Actions Agent environment of this repository.
+  Destroys the Mantis environment of this repository.
 .DESCRIPTION
   Takes everything down, in this order (each part can be kept with a -Keep* switch):
     1. Processes: the Aspire AppHost and everything it started (DCP, dashboard, backend, worker, frontend), leftover

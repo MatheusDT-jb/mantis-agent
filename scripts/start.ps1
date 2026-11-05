@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Sets up and starts the Corporate Actions Agent with .NET Aspire.
+  Sets up and starts Mantis with .NET Aspire.
 .DESCRIPTION
   1. Asks for the environment (Development or Production-style) and, for Development, which AI models to use
      (local models + Copilot, or Copilot only for machines that cannot run local models) and which data to start with.

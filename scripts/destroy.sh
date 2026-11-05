@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2086,SC2016  # word splitting of space-separated id/name lists is intended
-# Destroys the Corporate Actions Agent environment of this repository (Linux / WSL / macOS).
+# Destroys the Mantis environment of this repository (Linux / WSL / macOS).
 #
 # Usage: ./scripts/destroy.sh [options]
 #   Takes everything down, in this order (each part can be kept with a --keep-* option):

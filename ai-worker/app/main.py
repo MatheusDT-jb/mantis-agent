@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
     preload.cancel()
 
 
-app = FastAPI(title="CAE AI Worker", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Mantis AI Worker", version="1.0.0", lifespan=lifespan)
 
 
 def _auth(key: str | None) -> None:

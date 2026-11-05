@@ -1,4 +1,4 @@
-// Corporate Actions Agent — Aspire AppHost.
+// Mantis — Aspire AppHost.
 // Mode is chosen at startup: `--mode Dev|Prod` (or APP_MODE env). If missing and the console is interactive, it asks.
 //   Dev  → SQLite + local blob folder, services run natively (dotnet run / uvicorn via uv / npm start), host Ollama.
 //          Data: `--data Clean|Initial` (or APP_DATA). Clean = empty, recreated every start under data/clean/;

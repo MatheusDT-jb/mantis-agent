@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { addStrings, t } from '../i18n'
 import { useUi } from '../store'
+import { MantisMark } from './MantisMark'
 
 /**
  * Welcome tour: offered on the first visit (and from the header). It creates a demo run from 3 fictional notices
@@ -12,8 +13,8 @@ import { useUi } from '../store'
  */
 
 addStrings('en', {
-  'tour.welcomeTitle': 'Welcome to the Corporate Actions Agent',
-  'tour.welcomeBody': 'The agent reads corporate-action notices (dividends, JCP, splits…), extracts every field with evidence, validates it and sends only what is uncertain to a person. In 2 minutes this tour runs 3 fictional notices and shows the three possible results: auto-approved, approved with notes and human review — and you will resolve a human review yourself.',
+  'tour.welcomeTitle': 'Welcome to Mantis',
+  'tour.welcomeBody': 'Mantis reads corporate-action notices (dividends, JCP, splits…), extracts every field with evidence, validates it and sends only what is uncertain to a person. In 2 minutes this tour runs 3 fictional notices and shows the three possible results: auto-approved, approved with notes and human review — and you will resolve a human review yourself.',
   'tour.start': 'Start the tour',
   'tour.skip': 'Skip',
   'tour.next': 'Next',
@@ -61,8 +62,8 @@ addStrings('en', {
 })
 
 addStrings('pt', {
-  'tour.welcomeTitle': 'Bem-vindo ao Corporate Actions Agent',
-  'tour.welcomeBody': 'O agente lê avisos de eventos corporativos (dividendos, JCP, grupamentos…), extrai cada campo com evidência, valida e envia para uma pessoa apenas o que é incerto. Em 2 minutos este tour processa 3 avisos fictícios e mostra os três resultados possíveis: aprovado automaticamente, aprovado com ressalvas e revisão humana — e você mesmo resolverá uma revisão humana.',
+  'tour.welcomeTitle': 'Bem-vindo ao Mantis',
+  'tour.welcomeBody': 'O Mantis lê avisos de eventos corporativos (dividendos, JCP, grupamentos…), extrai cada campo com evidência, valida e envia para uma pessoa apenas o que é incerto. Em 2 minutos este tour processa 3 avisos fictícios e mostra os três resultados possíveis: aprovado automaticamente, aprovado com ressalvas e revisão humana — e você mesmo resolverá uma revisão humana.',
   'tour.start': 'Começar o tour',
   'tour.skip': 'Pular',
   'tour.next': 'Próximo',
@@ -253,7 +254,7 @@ export default function Tour() {
     return createPortal(
       <div className="tour-backdrop">
         <div className="tour-card welcome" role="dialog" aria-modal="true" aria-labelledby="tour-title">
-          <div className="tour-logo">CA</div>
+          <div className="tour-logo"><MantisMark size={48} /></div>
           <h2 id="tour-title">{t('tour.welcomeTitle')}</h2>
           <p>{t('tour.welcomeBody')}</p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
