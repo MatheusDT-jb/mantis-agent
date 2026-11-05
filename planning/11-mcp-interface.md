@@ -1,6 +1,6 @@
 # 11 — MCP interface
 
-**Status: implemented (M0–M4, most of M5, M6 harness).** See §17 for what was built and where it differs from this plan. Run the whole workflow from any MCP client (a terminal agent, an IDE, a test harness) instead of the web UI. The pipeline and the storage stay the same; MCP is just another interface, like the UI and the `mantis` command.
+**Status: implemented (M0–M4, most of M5, M6 harness).** See §17 for what was built and where it differs from this plan. **Next:** [13 — Runs and executions](./13-runs-and-executions.md) §8 adds tools to build a run in several calls (create a run, send documents and golden records), execute it remotely, or read everything and execute it locally. Run the whole workflow from any MCP client (a terminal agent, an IDE, a test harness) instead of the web UI. The pipeline and the storage stay the same; MCP is just another interface, like the UI and the `mantis` command.
 
 > **Relation to [10 — Security hardening](./10-security.md):** 10 owns the **access tokens** (§2.2–2.3: `cae_pat_` tokens, `CaePat` handler, scopes), authentication on every `/api` endpoint, the document size limit (§3), and the service refactor (§2.4). This document owns the **MCP tool surface for the workflow**: `execute-workflow`, delegated tasks, outputs and telemetry. It replaces the run tools sketched in 10 §2.4 (`runs_start`, `runs_get`, …). See §16 for how the two fit together.
 
