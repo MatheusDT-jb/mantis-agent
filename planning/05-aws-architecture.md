@@ -1,6 +1,6 @@
 # 05 — AWS Architecture (Bedrock as the only AI provider)
 
-> Diagram: [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio). Page 1 *Runtime*; page 2 *Delivery & options* (pipeline, environments, and how each local option maps to AWS).
+> Diagram: [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio). Page 1 *Runtime*; page 2 *Delivery & options* (pipeline, environments, and how each local option maps to AWS). The README overview with redundancy and the cache evolutions (§7) is [assets/diagrams/aws-architecture.drawio](../assets/diagrams/aws-architecture.drawio).
 
 ## 1. Constraints
 
@@ -135,3 +135,41 @@ Browser → CloudFront → Backend → Worker over **ECS Service Connect**:
 3. Telemetry: replace the AI-credit conversion with the per-model price table; keep the same `AI_USAGE` rows and Telemetry page.
 4. Import the Llama weights (same family/size validated locally) via Custom Model Import, re-run the Laya and policy calibration, and adjust `policy.yaml` per provider.
 5. CDK stacks and pipeline (§5); run the 8-document evaluation and the e2e suite in staging. They must match the local results before go-live.
+
+## 7. Redundancy and cache evolutions
+
+![AWS overview with redundancy and cache evolutions](../assets/diagrams/aws-architecture.png)
+
+### 7.1 Inside the primary region (sa-east-1)
+
+| Layer | Redundancy | What happens on failure |
+|---|---|---|
+| Edge | CloudFront and WAF are global; Route 53 health checks the ALB origin | An unhealthy origin flips DNS to the DR region (§7.2) |
+| Backend | ECS service with tasks in **at least 2 AZs** behind the internal ALB; SignalR uses the ElastiCache backplane when tasks > 1 | The ALB drains the failed task, ECS replaces it; browsers reconnect to SignalR automatically |
+| AI worker | ECS service in **at least 2 AZs**, scaled on `runs-jobs` depth | SQS visibility timeout returns the message; another task resumes the document. Poison messages land in the **DLQ** after N attempts and the run shows the document as failed (→ `HUMAN_REVIEW`, never a guess) |
+| Queues | SQS is regional (replicated across 3 AZs) | Transparent |
+| Database | **Aurora Multi-AZ**: writer in AZ A, reader in AZ B on the same cluster volume (6 copies across 3 AZs) | Automatic failover to the reader in ~30 s; EF Core retries transient errors |
+| Files | S3 (11 nines, 3 AZs), versioning, Object Lock on final artifacts | Transparent; an overwritten or deleted object is recoverable from a prior version |
+| Cache | ElastiCache (Valkey) with a replica in the other AZ and Multi-AZ failover | The replica is promoted; a cold cache only costs model calls, never correctness |
+| Backups | Aurora PITR (35 days) + **AWS Backup** with a cross-region copy | Restore to a point in time, in either region |
+
+### 7.2 Disaster recovery (us-east-1, pilot light)
+
+- **Aurora Global Database**: a secondary cluster with storage-level replication (typical lag < 1 s, so RPO ≈ 1 s).
+- **S3 Cross-Region Replication** for `documents` and `artifacts` (the destination buckets also have Object Lock enabled), **ECR replication** for the images.
+- **ECS services deployed with 0 tasks** by the same CDK app; the imported Llama and the Converse models enabled in that region.
+- **Failover**: Route 53 health checks fail → runbook (or a Step Functions automation) promotes the Aurora secondary, scales the ECS services up and lets DNS point to the DR CloudFront origin. RTO target: minutes. In-flight runs are re-queued from the database state (each document is idempotent by SHA-256).
+- Bedrock model availability differs per region; the DR region must enable the same models before it counts as a valid target (checked by the staging pipeline).
+
+### 7.3 Cache evolutions
+
+Not needed for the 8-notice case, and none of them changes a result: every key includes the versions that could change the output, so a stale entry is impossible by construction.
+
+| # | Where | What is cached | Key / invalidation | Gain |
+|---|---|---|---|---|
+| **C1** | ElastiCache (Valkey) | The full per-document result, plus the SignalR backplane | `sha256(document) + pipeline_version + policy_profile + golden_set_version + models` | An identical notice (same file sent by two custodians, or re-run of an unchanged batch) skips parsing and every model call |
+| **C2** | CloudFront | Frontend assets, page images served through signed URLs | Content-hashed asset names; signed URL expiry | Lower latency and less backend load on the review screen |
+| **C3** | Bedrock prompt caching | The investigator's system prompt and tool definitions (identical on every call) | Managed by Bedrock (prompt prefix) | Lower input cost and latency for every investigation |
+| **C4** | Worker memory | Parsed text / OCR per document and the golden set | `sha256(document)` / `golden_set_version` | Re-validation after a human correction doesn't re-read or re-OCR the document |
+
+What stays **uncached on purpose**: the rule engine and routing (cheap, and they must always run against the current record), and anything a reviewer changed (corrections always trigger a fresh validation).
