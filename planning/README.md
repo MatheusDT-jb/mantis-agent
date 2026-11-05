@@ -17,6 +17,7 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 | 9 | [Code guide](./09-code-guide.md) | The codebase at a macro level, per service (frontend, backend, AI worker): folder-structure diagrams with design decisions, every file and key symbol as a clickable link, flowcharts of the main workflows, and "where do I change…?" |
 | 10 | [Security hardening](./10-security.md) | **Plan**: encryption at rest (documents, golden records, output JSONs), per-user access tokens and the MCP server hosting, document size limit; current findings, phases and decisions |
 | 11 | [MCP interface](./11-mcp-interface.md) | **Planned.** Run the whole workflow from any MCP client (`execute-workflow`), storing everything like a normal run; AI steps are handed to the client's own provider as delegated tasks (results + instructions + schema), images, local outputs, telemetry tool; uses the access tokens from 10 (security plan); phases M0–M6 |
+| 12 | [Accounts, per-user data and OAuth](./12-accounts-oauth.md) | **Planned (decisions answered).** A Mantis account per user (email + password, open sign-up, password recovery through Gmail; GitHub only linked for Copilot), every user sees only their own data, Mantis as an OAuth server: device code (URL + code) for the `mantis` CLI, the browser flow and an *Install in VS Code* button for MCP; personal tokens only until OAuth ships; standalone `mantis -simple`; phases U0–U6 |
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
 

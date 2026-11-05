@@ -235,6 +235,8 @@ Backed by `GET/POST/DELETE /api/me/tokens`, which accept the **cookie only**: a 
 
 The workspace is shared: every signed-in user sees the same documents, runs and telemetry, and a token acts as its user in that shared workspace. Roles (admin/analyst/viewer) and data ownership are a separate design (decision D9).
 
+> **Superseded by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md):** every user gets a Mantis account and sees only their own data (12 §3). Mantis OAuth (device code for the CLI, authorization code + PKCE for MCP clients) is the way to sign in; the personal tokens above are only a temporary bridge until OAuth ships, and are then removed (12 §5).
+
 ---
 ## 3. Document size limit (C)
 
