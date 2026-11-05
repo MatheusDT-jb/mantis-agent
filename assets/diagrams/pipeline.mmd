@@ -1,0 +1,84 @@
+flowchart LR
+    IN(["Notice<br/>(any format)"]):::start --> S1
+
+    subgraph S1["① INTAKE & PARSE — core/parsing/registry.py"]
+        direction TB
+        a1["<b>SHA-256</b> on upload<br/>duplicates detected"] --> a2["Limits: ≤ 50 MB ·<br/>ZIP ≤ 200 entries / 200 MB<br/><b>magic-byte</b> format sniffing"]
+        a2 --> a3{"Source?"}
+        a3 -- "native PDF" --> a4["<b>pypdfium2</b><br/>text + per-character boxes"]
+        a3 -- "scan / image" --> a5["<b>RapidOCR</b><br/>weak lines re-OCR'd ·<br/>confidence per line"]
+        a3 -- "Office · e-mail ·<br/>HTML · ZIP" --> a6["format parsers<br/>ZIP / attachments expanded"]
+        a4 --> a7["<b>ParsedDocument</b><br/>pages · lines · boxes · OCR quality"]
+        a5 --> a7
+        a6 --> a7
+    end
+
+    subgraph S2["② CLASSIFY — core/classify.py"]
+        direction TB
+        b1{"Pipeline<br/>mode?"}
+        b1 -- "Hybrid" --> b2["<b>Laya</b> decision model<br/>temperature-calibrated p(type)"]
+        b1 -- "Copilot only" --> b3["<b>Copilot</b> classifies<br/>model chosen per step"]
+        b2 --> b4["<b>Second opinion in code</b><br/>keyword + legal markers, title × body<br/>JCP markers beat a 'Dividendos' title"]
+        b3 --> b4
+        b4 --> b5["Disagreement or title ≠ body<br/>→ lower confidence · CL-002"]
+    end
+
+    subgraph S3["③ EXTRACT & GROUND — core/extract.py · grounding.py"]
+        direction TB
+        c1["Hybrid: <b>Llama via Ollama</b><br/>verbatim values, JSON schema<br/>+ token <b>logprobs</b> per value"]
+        c2["Copilot only: <b>Copilot</b><br/>self-confidence capped at 0.90"]
+        c1 --> c3["Focused 2nd pass<br/>re-asks uncertain or<br/>unparseable fields"]
+        c2 --> c3
+        c3 --> c4["<b>Normalize in code</b><br/>dates · Decimal · rates · ratios"]
+        c4 --> c5{"Value found<br/>in the source?"}
+        c5 -- "yes" --> c6["<b>Evidence</b><br/>page · quote · char span ·<br/>bbox · OCR confidence"]
+        c5 -- "no" --> c7["not EXTRACTED<br/>confidence capped at 0.30"]
+    end
+
+    subgraph S4["④ VALIDATE — core/rules/engine.py · confidence.py"]
+        direction TB
+        d1["<b>~30 deterministic rules</b><br/>GR golden · ID identifiers ·<br/>DT dates on the B3 calendar ·<br/>AM amounts · RT ratios · CL class"]
+        d1 --> d2["<b>Golden records</b><br/>issuer · ISIN · ticker · CNPJ<br/>exact / fuzzy match"]
+        d2 --> d3["<b>Confidence fusion</b><br/>min(rule cap, c_llm × c_evidence × c_ocr)<br/>+ cross-field bonus"]
+        d3 --> d4{"Triggers?<br/>low confidence · rule issue ·<br/>conflict · OCR · golden mismatch"}
+    end
+
+    subgraph S5["⑤ INVESTIGATE — agents/copilot_investigator.py"]
+        direction TB
+        e1["<b>Copilot SDK</b> session<br/>only our tools · shell / file tools off<br/>scanned pages attached as images"]
+        e1 --> e2["Calls: search_document · page_text ·<br/>golden lookup · check dates / amounts ·<br/>B3 calendar · validate ISIN / CNPJ"]
+        e2 --> e3["<b>Quotes re-verified by code</b><br/>can raise confidence,<br/>never clear a blocking rule"]
+    end
+
+    subgraph S6["⑥ DECIDE — core/routing.py · config/policy.yaml"]
+        direction TB
+        f1["<b>Review reasons</b><br/>blocking / major rule ·<br/>required field &lt; 0.90 · pending value ·<br/>classification &lt; 0.90 · not a notice"]
+        f1 --> f2["<b>Decision</b><br/>any reason → HUMAN_REVIEW (worst priority)<br/>investigated, no reason → WITH NOTES<br/>otherwise → AUTO_APPROVED"]
+    end
+
+    subgraph S7["⑦ OUTPUT — core/report.py · backend"]
+        direction TB
+        g1["<b>JSON per document</b><br/>fields · evidence · confidence breakdown ·<br/>rules · investigation trace · routing"]
+        g1 --> g2["exceptions_report .md / .csv<br/>run_manifest with SHA-256"]
+        g2 --> g3[("Database + files<br/>runs · records · review queue")]:::store
+    end
+
+    S1 --> S2 --> S3 --> S4
+    S4 -- "triggers" --> S5
+    S4 -- "no triggers" --> S6
+    S5 --> S6
+    S6 --> S7
+    S7 -- "decision" --> o1(["AUTO_APPROVED"]):::ok
+    S7 --> o2(["APPROVED_WITH_NOTES"]):::notes
+    S7 --> o3(["HUMAN_REVIEW<br/>→ review queue"]):::review
+
+    S1 -. "document failure" .-> X["<b>FAILURE PATH</b><br/>unsupported · unreadable · too large<br/>→ REJECTED with the reason<br/>model unavailable · pipeline error<br/>→ HUMAN_REVIEW"]:::fail
+    S2 -.-> X
+    S3 -.-> X
+
+    classDef start fill:#0b2a5c,color:#fff,stroke:#0b2a5c
+    classDef store fill:#fff3b0,stroke:#c9a400,color:#3d3200
+    classDef fail fill:#ffe3e5,stroke:#cf222e,color:#82071e
+    classDef ok fill:#dcf5e3,stroke:#1a7f37,color:#0f5323
+    classDef notes fill:#e3edff,stroke:#1f6feb,color:#0b3d91
+    classDef review fill:#fff4d6,stroke:#bf8700,color:#7d4e00
