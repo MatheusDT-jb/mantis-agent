@@ -5,14 +5,24 @@ namespace Cae.Backend.Infrastructure;
 
 /// <summary>
 /// Development only: writes this backend's URL to <c>~/.mantis/app.json</c> so the mantis CLI finds the app from any
-/// folder (Aspire picks a random port at every start). Removed again on shutdown if it still points to this process.
-/// Production-style runs in a container, where the CLI uses the frontend's fixed port instead.
+/// folder. The URL is the fixed MCP port's origin when there is one (the AppHost's 8765, the same backend through
+/// Aspire's proxy), so it stays valid across restarts and the CLI's sign-in (bound to the URL) keeps working; else the
+/// backend's own address (random at every start under Aspire). Removed again on shutdown if it still points to this
+/// process. Production-style runs in a container, where the CLI uses the frontend's fixed port instead.
 /// </summary>
 public static class CliDiscovery
 {
     public static string DefaultPath =>
         Path.Combine(Environment.GetEnvironmentVariable("MANTIS_HOME") is { Length: > 0 } home ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mantis"), "app.json");
+
+    /// <summary>The address written: the MCP URL's origin, else the first http address this process listens on.</summary>
+    public static string? Url(CaeOptions opts, IEnumerable<string> listening)
+    {
+        if (Uri.TryCreate(opts.Mcp.Url, UriKind.Absolute, out var mcp)) return mcp.GetLeftPart(UriPartial.Authority);
+        var url = listening.FirstOrDefault(u => u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) ?? listening.FirstOrDefault();
+        return url?.TrimEnd('/').Replace("://[::]", "://localhost").Replace("://0.0.0.0", "://localhost").Replace("://+", "://localhost").Replace("://*", "://localhost");
+    }
 
     public static void Register(WebApplication app)
     {
@@ -23,14 +33,14 @@ public static class CliDiscovery
 
         app.Lifetime.ApplicationStarted.Register(() =>
         {
-            var url = app.Urls.FirstOrDefault(u => u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) ?? app.Urls.FirstOrDefault();
+            var url = Url(opts, app.Urls);
             if (url is null) return;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, JsonSerializer.Serialize(new
                 {
-                    url = url.Replace("://[::]", "://localhost").Replace("://0.0.0.0", "://localhost").Replace("://+", "://localhost").Replace("://*", "://localhost"),
+                    url,
                     mode = opts.Mode, data = opts.DataProfile, models = opts.ModelsProfile, pid = Environment.ProcessId,
                     startedAt = DateTime.UtcNow,
                 }, new JsonSerializerOptions { WriteIndented = true }));

@@ -241,12 +241,16 @@ mantis -simple -r -d ~/avisos/julho -gr ~/referencia/golden.csv -o ~/resultados/
 | `mantis -runs` | Lista os **seus** lotes no app: documentos e a última execução |
 | `mantis -tel [<lote>] [--execution <n>]` | Lista os seus lotes; escolha um (ou passe o número, o nome ou o id) para ver os KPIs da última execução (ou da `n`): documentos, decisões, qualidade dos dados, tempos, uso e custo de IA, e os dados por documento |
 | `mantis -logout` | Sai: encerra este dispositivo no app (some de *Dispositivos conectados*) e apaga o login local |
+| `mantis -set-url [<endereço> \| auto]` | Diz **onde está o app**: com um endereço (de produção, como `https://mantis.empresa.com`, ou local, como `http://localhost:8765`), grava-o para todos os comandos; com `auto`, volta a achar sozinho; sem valor, mostra o endereço em uso e de onde ele vem. Cada endereço tem o próprio login (`mantis -auth`): trocar de um para outro não perde o login, e um token nunca vai para outro servidor |
 | `mantis -simple -auth` / `-simple -logout` | Login no GitHub (Copilot) só para o modo simples, com o mesmo código e URL do GitHub |
 | `mantis -simple -r -d <caminho> [<caminho> …] -gr <caminho do CSV>` | O mesmo fluxo **só nesta máquina, com o Copilot** do `mantis -simple -auth`: sem conta Mantis, nada é enviado ao app e funciona com o app parado. As opções vêm de flags: `--model`, `--policy`, `--no-check` |
 | `mantis -help` | A ajuda completa (também `-o <caminho da pasta>` para a saída e `-url` para o endereço do app) |
 
-O `mantis` acha o app sozinho: no Desenvolvimento o backend grava o próprio endereço em `~/.mantis/app.json`; no estilo
-Produção ele usa http://localhost:8088. As *Run settings* ficam salvas por conta no app, então a interface e a CLI usam
+O `mantis` acha o app sozinho: no Desenvolvimento o backend grava o próprio endereço (a porta fixa 8765) em
+`~/.mantis/app.json`; no estilo Produção ele usa http://localhost:8088. Para outro endereço (um servidor de produção, outra
+porta), `mantis -set-url <endereço>`; a ordem é `-url`, `$MANTIS_URL`, o endereço gravado, o do Desenvolvimento e o do
+estilo Produção. O `scripts\start.ps1` reinstala o comando `mantis` a cada início (assim ele sempre roda o código atual) e
+o `scripts\destroy.ps1` o desinstala (`-KeepCli` mantém). As *Run settings* ficam salvas por conta no app, então a interface e a CLI usam
 as mesmas escolhas. Cada `mantis -auth` aprovado aparece em *Sua conta → Dispositivos conectados*, onde pode ser
 revogado; trocar ou redefinir a senha desconecta todos os dispositivos.
 
@@ -268,6 +272,13 @@ para o cliente como **tarefas**: instruções, contexto, texto do documento e o 
 provedor, consulta o documento com as ferramentas de investigação (`search-document`, `get-page-text`,
 `get-page-image`, …) e responde com `submit-task-result`; o servidor aplica a resposta com as mesmas verificações do
 Copilot. No fim, `get-run-outputs` devolve os JSONs, o relatório de exceções e o manifesto para gravar localmente.
+
+**Arquivos desta máquina, sem base64:** com o Mantis rodando na mesma máquina (Desenvolvimento),
+`add-documents-from-paths` recebe caminhos absolutos de arquivos ou pastas (de uma pasta, os arquivos suportados que estão
+direto nela) e o servidor lê os arquivos; `upload-golden-records` aceita `csv_path` no lugar do texto. Só dentro da sua
+pasta de usuário (`Cae:Mcp:LocalFiles:Roots` muda isso), nunca em pastas ou arquivos ocultos ou de sistema (`.ssh`,
+`.mantis`, `AppData`…), atalhos ou links, nem na pasta de dados do Mantis. Num servidor remoto ou em contêiner a
+ferramenta responde `local_files_unavailable` e indica as alternativas (`add-documents` ou a CLI).
 
 Também dá para montar um lote em várias chamadas e escolher **onde ele roda**
 ([planning/13](planning/13-runs-and-executions.md) §8): `create-run`, `add-documents` (quantas vezes quiser),

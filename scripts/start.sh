@@ -13,6 +13,7 @@
 #   4. Stops any environment of this repo that is already running (processes and containers; data is kept).
 #   5. Development: sets up the project (dotnet local tools, Python packages, npm packages) and pre-downloads the
 #      RapidOCR models, the Laya model (local models only) and the Copilot runtime.
+#      Both modes: (re)installs the global `mantis` command from this checkout, so it always runs the current code.
 #   6. Runs the AppHost (Development also gets "--models Local|Copilot").
 # Options:
 #   -y, --yes          answer yes to every install/start/update prompt (unattended setup)
@@ -581,32 +582,30 @@ setup_project() {
 }
 
 # ---- The global `mantis` command ------------------------------------------------------------------------------------
-# An editable uv tool install of ai-worker: `mantis` works from any folder and always runs this checkout's code.
-# Optional: declining (or a failure) only prints a warning.
+# An editable uv tool install of ai-worker: `mantis` works from any folder and runs this checkout's code. Reinstalled at
+# every start (with its dependencies), so a pulled update is always what runs; destroy.sh uninstalls it. A failure only
+# prints a warning.
 install_mantis_cli() {
   command -v uv >/dev/null 2>&1 || return 0
-  local receipt here
+  local receipt here note out
   receipt="$(uv tool dir 2>/dev/null)/mantis/uv-receipt.toml"
   here="$ROOT/ai-worker"
-  if [ -f "$receipt" ] && grep -qF "editable = \"$here\"" "$receipt"; then
-    ok "mantis command" "global, from this checkout"
-    return 0
+  note="installed from this checkout"
+  if [ -f "$receipt" ]; then
+    if grep -qF "editable = \"$here\"" "$receipt"; then note="reinstalled from this checkout"
+    else note="reinstalled from this checkout (was $(sed -n 's/.*editable = "\([^"]*\)".*/\1/p' "$receipt" | head -n 1))"; fi
   fi
-  if [ -f "$receipt" ]; then status "[!]" "mantis command: installed from another folder" "$C_WARN"
-  else status "[!]" "mantis command: not installed" "$C_WARN"; fi
-  if ! confirm "Install the global mantis command from this checkout? (uv tool install --editable ai-worker)"; then
-    dim "Later: uv tool install --editable \"$here\" --force"
-    return 0
-  fi
-  if ! uv tool install --editable "$here" --force; then
-    status "[!]" "mantis command could not be installed (see above)" "$C_WARN"
+  if ! out=$(uv tool install --editable "$here" --force --reinstall 2>&1); then
+    status "[x]" "mantis command could not be (re)installed" "$C_ERR"
+    printf '%s\n' "$out" | tail -n 15 | sed 's/^/        /'
+    dim "Later: uv tool install --editable \"$here\" --force --reinstall"
     return 0
   fi
   refresh_path
-  if command -v mantis >/dev/null 2>&1; then ok "mantis command" "type mantis -help in any folder"
+  if command -v mantis >/dev/null 2>&1; then ok "mantis command" "$note; type mantis -help in any folder"
   else
     uv tool update-shell >/dev/null 2>&1
-    ok "mantis command" "installed; open a new shell so $(uv tool dir --bin 2>/dev/null) is on PATH"
+    ok "mantis command" "$note; open a new shell so $(uv tool dir --bin 2>/dev/null) is on PATH"
   fi
 }
 

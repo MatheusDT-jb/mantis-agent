@@ -76,6 +76,20 @@ public class McpOptions
     public bool AllowPersonalTokens { get; set; } = true;
     /// <summary>MCP clients identified by a Client ID Metadata Document URL (planning/12 §4.4) are registered on first use.</summary>
     public bool AllowClientMetadataDocuments { get; set; } = true;
+    /// <summary>add-documents-from-paths / upload-golden-records csv_path: the server reads files from its own disk.</summary>
+    public LocalFilesOptions LocalFiles { get; set; } = new();
+}
+
+/// <summary>
+/// Files read by path for MCP clients (planning/11 §6.1). Only meaningful when the client and the server share a
+/// disk: the Development environment on the user's machine. Bound from <c>Cae:Mcp:LocalFiles</c>.
+/// </summary>
+public class LocalFilesOptions
+{
+    /// <summary>Null: on in Development (Cae:Mode=Dev), off elsewhere (a container or a remote server can't see the client's files).</summary>
+    public bool? Enabled { get; set; }
+    /// <summary>Folders the paths must be inside. Empty: the user profile folder of the account running the backend.</summary>
+    public List<string> Roots { get; set; } = [];
 }
 
 public class BlobOptions

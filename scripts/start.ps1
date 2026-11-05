@@ -14,6 +14,7 @@
   4. Stops any environment of this repo that is already running (processes and containers; data is kept).
   5. Development: sets up the project (dotnet local tools, Python packages, npm packages) and pre-downloads the
      RapidOCR models, the Laya model (local models only) and the Copilot runtime so the first run does not wait.
+     Both modes: (re)installs the global `mantis` command from this checkout, so it always runs the current code.
   6. Runs the AppHost (Development also gets "--models Local|Copilot").
 .PARAMETER Models
   Development only: Local (Llama via Ollama + Laya on this machine, Copilot for investigation/chat) or Copilot (no
@@ -479,8 +480,9 @@ function Initialize-DevProject {
 }
 
 # ---- The global `mantis` command ----------------------------------------------------------------------------------
-# An editable uv tool install of ai-worker: `mantis` works from any folder and always runs this checkout's code.
-# Optional: declining (or a failure) only prints a warning.
+# An editable uv tool install of ai-worker: `mantis` works from any folder and runs this checkout's code. Reinstalled
+# at every start (with its dependencies), so a pulled update is always what runs; destroy.ps1 uninstalls it. A
+# failure only prints a warning.
 function Install-MantisCli {
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return }
     $ErrorActionPreference = 'Continue'
@@ -490,25 +492,20 @@ function Install-MantisCli {
     $here = ($worker -replace '\\', '/').TrimEnd('/')
     # ReadAllText reads UTF-8 (the receipt may hold non-ASCII folder names); Get-Content would use the ANSI code page.
     $text = if ($receipt -and (Test-Path $receipt)) { [IO.File]::ReadAllText($receipt) } else { '' }
-    if ($text -match ('(?i)editable = "' + [regex]::Escape($here) + '"')) {
-        Write-Ok 'mantis command' 'global, from this checkout'
-        return
-    }
-    $why = if ($text) { 'installed from another folder' } else { 'not installed' }
-    Write-Status '[!]' "mantis command: $why" Yellow
-    if (-not (Confirm-Action 'Install the global mantis command from this checkout? (uv tool install --editable ai-worker)')) {
-        Write-Host "        Later: uv tool install --editable `"$worker`" --force" -ForegroundColor DarkGray
-        return
-    }
-    if (-not (Invoke-Native { uv tool install --editable $worker --force })) {
-        Write-Status '[!]' 'mantis command could not be installed (see above)' Yellow
+    $other = if ($text -and $text -notmatch ('(?i)editable = "' + [regex]::Escape($here) + '"') -and $text -match 'editable = "([^"]+)"') { $Matches[1] } else { $null }
+    $r = Invoke-Captured { uv tool install --editable $worker --force --reinstall }
+    if (-not $r.Ok) {
+        # On Windows a `mantis` that is still running locks mantis.exe: close it and start again.
+        Write-Failure 'mantis command could not be (re)installed (is a mantis command still running?)' $r
+        Write-Host "        Later: uv tool install --editable `"$worker`" --force --reinstall" -ForegroundColor DarkGray
         return
     }
     Update-SessionPath
-    if (Get-Command mantis -ErrorAction SilentlyContinue) { Write-Ok 'mantis command' 'type mantis -help in any folder' }
+    $note = if ($other) { "reinstalled from this checkout (was $other)" } elseif ($text) { 'reinstalled from this checkout' } else { 'installed from this checkout' }
+    if (Get-Command mantis -ErrorAction SilentlyContinue) { Write-Ok 'mantis command' "$note; type mantis -help in any folder" }
     else {
         $null = Invoke-Native { uv tool update-shell }
-        Write-Ok 'mantis command' "installed; open a new terminal so $(uv tool dir --bin 2>$null) is on PATH"
+        Write-Ok 'mantis command' "$note; open a new terminal so $(uv tool dir --bin 2>$null) is on PATH"
     }
 }
 

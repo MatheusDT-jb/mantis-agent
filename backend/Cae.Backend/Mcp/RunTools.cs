@@ -119,7 +119,8 @@ public sealed class RunTools
 
     [McpServerTool(Name = "add-documents", Title = "Add documents to a run", Destructive = false, OpenWorld = false)]
     [Description("Add documents to a run (content as base64 or text, or document_id of a document of another of your runs). " +
-                 "Same limits as the web UI; the same content twice in a run is stored once. Call again to add more.")]
+                 "Same limits as the web UI; the same content twice in a run is stored once. Call again to add more. " +
+                 "Files on this machine: add-documents-from-paths is cheaper (no base64).")]
     public static async Task<CallToolResult> AddDocuments(McpCall call, CaeDbContext db, DocumentService docService, string run_id,
         [Description("1..50 documents")] List<DocumentInput> documents, CancellationToken ct = default)
     {
@@ -139,6 +140,69 @@ public sealed class RunTools
         return stored.Count == 0
             ? McpCall.Error("no_documents", "No document could be stored", new { rejected })
             : McpCall.Ok(result, $"{stored.Count} document(s) in the run{(rejected.Count > 0 ? $", {rejected.Count} rejected" : "")}.");
+    }
+
+    [McpServerTool(Name = "add-documents-from-paths", Title = "Add documents from file paths", Destructive = false, OpenWorld = false)]
+    [Description("Add documents to a run by their path on this machine: the server reads the files itself, so nothing " +
+                 "travels as base64 (use this instead of add-documents for files on disk). Absolute paths of files and/or " +
+                 "folders (a folder: the supported files directly inside it). Only when Mantis runs on this machine " +
+                 "(Development), for files inside your user folder, not in hidden folders. Same limits as add-documents.")]
+    public static async Task<CallToolResult> AddDocumentsFromPaths(McpCall call, CaeDbContext db, DocumentService docService, LocalFiles local,
+        string run_id,
+        [Description("Absolute paths of files or folders, e.g. C:\\Users\\ana\\notices or /home/ana/notices/aviso.pdf")] List<string> paths,
+        CancellationToken ct = default)
+    {
+        if (call.Require(Scopes.DocumentsWrite) is { } denied) return denied;
+        if (!local.Enabled) return McpCall.Error("local_files_unavailable", LocalFiles.DisabledMessage);
+        if (paths is not { Count: > 0 }) return McpCall.Error("invalid_argument", "paths must contain at least one file or folder");
+        var (run, bad) = await call.RunAsync(run_id, ct);
+        if (bad is not null) return bad;
+        var o = call.Options;
+        var (files, problems, skipped) = local.Resolve(paths);
+        var rejected = problems.Select(p => (object)new { path = p.Path, error = p.Error, message = p.Message }).ToList();
+        if (files.Count > o.Mcp.MaxDocumentsPerCall)
+            return McpCall.Error("too_many_documents", $"{files.Count} files: at most {o.Mcp.MaxDocumentsPerCall} per call (split the folder or the list)");
+        var tooBig = files.Where(f => f.Size > o.MaxDocumentBytes).ToList();
+        foreach (var f in tooBig)
+            rejected.Add(new { path = f.FullPath, error = "TOO_LARGE", message = $"Larger than the {FileTooLargeException.SizeText(o.MaxDocumentBytes)} limit per document" });
+        files = files.Except(tooBig).ToList();
+        if (files.Sum(f => f.Size) > o.Mcp.MaxCallBytes)
+            return McpCall.Error("call_too_large", $"The files add up to more than {FileTooLargeException.SizeText(o.Mcp.MaxCallBytes)}: split them across several calls");
+
+        var stored = new List<(Document Doc, string Path)>();
+        foreach (var f in files)
+        {
+            try
+            {
+                await using var stream = LocalFiles.Open(f.FullPath);
+                var res = await docService.StoreAsync(stream, f.Name, null, call.Login, run!, ct);
+                await db.SaveChangesAsync(ct);
+                if (stored.All(x => x.Doc.Id != res.Document.Id)) stored.Add((res.Document, f.FullPath));
+            }
+            catch (DocumentRejectedException e) { rejected.Add(new { path = f.FullPath, error = e.Code, message = e.Message }); }
+            catch (FileTooLargeException e) { rejected.Add(new { path = f.FullPath, error = "TOO_LARGE", message = e.Message }); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { rejected.Add(new { path = f.FullPath, error = "UNREADABLE", message = "The file could not be read (in use or no permission)" }); }
+        }
+        if (stored.Count > 0)
+        {
+            run!.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        // Audit: counts and sizes only (paths can say a lot about a person's machine).
+        await call.AuditAsync("add-documents-from-paths", new { run = run!.Id, paths = paths.Count, stored = stored.Count, rejected = rejected.Count,
+            bytes = stored.Sum(s => s.Doc.SizeBytes) }, ct);
+        var result = new
+        {
+            run_id = run.Id,
+            documents = stored.Select(s => new { document_id = s.Doc.Id, file_name = s.Doc.FileName, path = s.Path, size_bytes = s.Doc.SizeBytes, sha256 = s.Doc.Sha256 }),
+            rejected,
+            skipped_unsupported = skipped,
+        };
+        return stored.Count == 0
+            ? McpCall.Error("no_documents", "No document could be stored", new { rejected, skipped_unsupported = skipped })
+            : McpCall.Ok(result, $"{stored.Count} document(s) in the run{(rejected.Count > 0 ? $", {rejected.Count} rejected" : "")}" +
+                                 $"{(skipped.Count > 0 ? $", {skipped.Count} unsupported file(s) skipped" : "")}.");
     }
 
     [McpServerTool(Name = "remove-document", Title = "Remove a document from a run", Destructive = true, OpenWorld = false)]
@@ -229,14 +293,18 @@ public sealed class RunTools
 
     [McpServerTool(Name = "upload-golden-records", Title = "Upload golden records", Destructive = false, OpenWorld = false)]
     [Description("Add a golden-records CSV to your library (validated; errors listed when invalid). Optionally make it " +
-                 "the default for new runs, and use it in a run.")]
-    public static async Task<CallToolResult> UploadGoldenRecords(McpCall call, CaeDbContext db, Audit audit,
-        [Description("CSV text (columns emissor, cnpj, isin, ticker, classe, status, ...)")] string csv,
+                 "the default for new runs, and use it in a run. Give the CSV text (csv) or, when Mantis runs on this " +
+                 "machine, its absolute path (csv_path).")]
+    public static async Task<CallToolResult> UploadGoldenRecords(McpCall call, CaeDbContext db, Audit audit, LocalFiles local,
+        [Description("CSV text (columns emissor, cnpj, isin, ticker, classe, status, ...)")] string? csv = null,
         [Description("Set name (default mcp_golden_records); the same name and content is reused")] string? name = null,
         [Description("Make it the default for your new runs (default false)")] bool make_default = false,
-        [Description("Also use it in this run")] string? run_id = null, CancellationToken ct = default)
+        [Description("Also use it in this run")] string? run_id = null,
+        [Description("Instead of csv: the absolute path of the .csv file on this machine (Development only, inside your user folder)")] string? csv_path = null,
+        CancellationToken ct = default)
     {
         if (call.Require(Scopes.GoldenWrite) is { } denied) return denied;
+        if ((csv is null) == (csv_path is null)) return McpCall.Error("invalid_argument", "Give either csv (the text) or csv_path (a file path)");
         Run? run = null;
         if (run_id is not null)
         {
@@ -245,7 +313,27 @@ public sealed class RunTools
             (run, bad) = await call.RunAsync(run_id, ct);
             if (bad is not null) return bad;
         }
-        var bytes = Encoding.UTF8.GetBytes(csv ?? "");
+        byte[] bytes;
+        if (csv_path is not null)
+        {
+            if (!local.Enabled) return McpCall.Error("local_files_unavailable", LocalFiles.DisabledMessage);
+            var (files, problems, _) = local.Resolve([csv_path], new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".csv" });
+            if (problems.Count > 0) return McpCall.Error("invalid_path", problems[0].Message, new { path = csv_path, error = problems[0].Error });
+            if (files.Count != 1) return McpCall.Error("invalid_path", "csv_path must be one .csv file", new { path = csv_path });
+            if (files[0].Size > call.Options.MaxGoldenBytes)
+                return McpCall.Error("golden_too_large", $"Golden records CSV larger than the {FileTooLargeException.SizeText(call.Options.MaxGoldenBytes)} limit");
+            try
+            {
+                await using var stream = LocalFiles.Open(files[0].FullPath);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer, ct);
+                bytes = buffer.ToArray();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { return McpCall.Error("invalid_path", "The file could not be read (in use or no permission)", new { path = csv_path }); }
+            name ??= Path.GetFileNameWithoutExtension(files[0].Name);
+        }
+        else bytes = Encoding.UTF8.GetBytes(csv ?? "");
         if (bytes.Length > call.Options.MaxGoldenBytes)
             return McpCall.Error("golden_too_large", $"Golden records CSV larger than the {FileTooLargeException.SizeText(call.Options.MaxGoldenBytes)} limit");
         var parsed = GoldenEndpoints.Parse(bytes, call.Options);

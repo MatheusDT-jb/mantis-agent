@@ -13,16 +13,19 @@
 #   5. Local data: the data/ folder (SQLite database, blobs, clean profiles, keys).
 #   6. The encryption master key in the AppHost user secrets, when both the data and the volumes go (crypto-shredding).
 #   7. Project dependencies and build outputs: ai-worker/.venv, frontend/node_modules, frontend/dist, bin/obj, caches.
-#   Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models) and installed tools are not touched.
+#   8. The global `mantis` command when it was installed from this checkout (--keep-cli), and the Development app's
+#      address file ~/.mantis/app.json when no app runs anymore. The CLI's sign-ins and saved address are kept.
+#   Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime, Ollama models) and other installed tools are not
+#   touched.
 #   The plan is shown first and nothing changes until you type "destroy" (or pass --yes).
 # Options:
 #   -n, --dry-run      show what would be destroyed and exit
 #   -y, --yes          do not ask for confirmation
-#   --keep-volumes  --keep-images  --keep-data  --keep-deps  --keep-ollama
+#   --keep-volumes  --keep-images  --keep-data  --keep-deps  --keep-ollama  --keep-cli
 #   -h, --help         show this help
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DRY_RUN=0 YES=0 KEEP_VOLUMES=0 KEEP_IMAGES=0 KEEP_DATA=0 KEEP_DEPS=0 KEEP_OLLAMA=0
+DRY_RUN=0 YES=0 KEEP_VOLUMES=0 KEEP_IMAGES=0 KEEP_DATA=0 KEEP_DEPS=0 KEEP_OLLAMA=0 KEEP_CLI=0
 usage() { sed -n '3,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 for arg in "$@"; do
   case "$arg" in
@@ -33,6 +36,7 @@ for arg in "$@"; do
     --keep-data | -KeepData) KEEP_DATA=1 ;;
     --keep-deps | -KeepDeps) KEEP_DEPS=1 ;;
     --keep-ollama | -KeepOllama) KEEP_OLLAMA=1 ;;
+    --keep-cli | -KeepCli) KEEP_CLI=1 ;;
     -h | --help) usage; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; usage >&2; exit 2 ;;
   esac
@@ -154,6 +158,23 @@ HAS_MASTER_KEY=0 SHRED_KEY=0
 [ "$HAS_MASTER_KEY" = 1 ] && [ "$KEEP_DATA" = 0 ] && [ "$KEEP_VOLUMES" = 0 ] && SHRED_KEY=1
 HAS_BINOBJ=0
 printf '%s\n' "$DEP_DIRS" | grep -qE '/(bin|obj)$' && HAS_BINOBJ=1
+# The global `mantis` command: removed only when it runs this checkout's code (start.sh reinstalls it).
+CLI_INSTALLED=0 CLI_OTHER="" REMOVE_CLI=0
+if command -v uv >/dev/null 2>&1; then
+  RECEIPT="$(uv tool dir 2>/dev/null)/mantis/uv-receipt.toml"
+  if [ -f "$RECEIPT" ]; then
+    if grep -qF "editable = \"$ROOT/ai-worker\"" "$RECEIPT"; then CLI_INSTALLED=1
+    else CLI_OTHER=$(sed -n 's/.*editable = "\([^"]*\)".*/\1/p' "$RECEIPT" | head -n 1); fi
+  fi
+fi
+[ "$CLI_INSTALLED" = 1 ] && [ "$KEEP_CLI" = 0 ] && REMOVE_CLI=1
+# The Development app's address for the CLI: stale once the backend that wrote it is gone.
+APP_FILE="${MANTIS_HOME:-$HOME/.mantis}/app.json"
+STALE_APP_FILE=0
+if [ -f "$APP_FILE" ]; then
+  WRITER=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$APP_FILE" | head -n 1)
+  if [ -z "$WRITER" ] || ! kill -0 "$WRITER" 2>/dev/null || known "$WRITER"; then STALE_APP_FILE=1; fi
+fi
 
 # ---- Plan -----------------------------------------------------------------------------------------------------------
 count() { printf '%s\n' "$1" | grep -c .; }
@@ -199,6 +220,11 @@ elif [ -n "$DEP_DIRS" ]; then
   dim "$(printf '%s\n' "$DEP_DIRS" | sed "s#^$ROOT/##" | paste -sd, - | sed 's/,/, /g')"
   TOTAL=$((TOTAL + $(count "$DEP_DIRS")))
 else status "[--]" "Dependencies: none installed" "$C_DIM"; fi
+if [ "$REMOVE_CLI" = 1 ]; then status "[x]" "mantis command: uninstalled (start.sh installs it again)" "$C_WARN"; TOTAL=$((TOTAL + 1))
+elif [ "$CLI_INSTALLED" = 1 ]; then status "[--]" "mantis command: kept (--keep-cli)" "$C_DIM"
+elif [ -n "$CLI_OTHER" ]; then status "[--]" "mantis command: kept (installed from another checkout: $CLI_OTHER)" "$C_DIM"
+else status "[--]" "mantis command: not installed" "$C_DIM"; fi
+[ "$STALE_APP_FILE" = 1 ] && { status "[x]" "CLI discovery file: $APP_FILE (the Development app's address)" "$C_WARN"; TOTAL=$((TOTAL + 1)); }
 
 if [ "$TOTAL" -eq 0 ]; then printf '\n%sNothing to destroy.%s\n' "$C_OK" "$C_OFF"; exit 0; fi
 if [ "$DRY_RUN" = 1 ]; then printf '\n%sDry run: nothing was changed.%s\n' "$C_OK" "$C_OFF"; exit 0; fi
@@ -210,6 +236,11 @@ fi
 
 # ---- Destroy --------------------------------------------------------------------------------------------------------
 FAILED=0
+if [ "$REMOVE_CLI" = 1 ]; then
+  heading "Uninstalling the mantis command..."
+  if OUT=$(uv tool uninstall mantis 2>&1); then status "[ok]" "mantis command uninstalled" "$C_OK"
+  else status "[!]" "mantis command could not be uninstalled" "$C_WARN"; printf '%s\n' "$OUT" | tail -n 5 | sed 's/^/        /'; FAILED=$((FAILED + 1)); fi
+fi
 if [ "${#P_IDS[@]}" -gt 0 ] || [ "$OLLAMA_SERVICE" = 1 ]; then
   heading "Stopping processes..."
   # The AppHost first: DCP notices and shuts its resources down cleanly (containers included).
@@ -260,8 +291,13 @@ if [ "$DOCKER_UP" = 1 ] && [ -n "$CONTAINERS$NETWORKS${VOLUMES// /}${IMAGES// /}
   done
 fi
 
-if [ -n "$DATA_DIRS$DEP_DIRS" ]; then
+if [ -n "$DATA_DIRS$DEP_DIRS" ] || [ "$STALE_APP_FILE" = 1 ]; then
   heading "Deleting files..."
+  if [ "$STALE_APP_FILE" = 1 ]; then
+    rm -f "$APP_FILE"
+    if [ -e "$APP_FILE" ]; then status "[!]" "$APP_FILE could not be deleted" "$C_WARN"; FAILED=$((FAILED + 1))
+    else status "[ok]" "$APP_FILE deleted" "$C_OK"; fi
+  fi
   while IFS= read -r d; do
     [ -z "$d" ] && continue
     rm -rf "$d" 2>/dev/null
@@ -286,4 +322,4 @@ PY
 fi
 
 if [ "$FAILED" -gt 0 ]; then printf '\n%sDone with %s problem(s) - see above.%s\n' "$C_WARN" "$FAILED" "$C_OFF"; exit 1; fi
-printf '\n%sEnvironment destroyed. Start again with ./scripts/start.sh (it reinstalls the dependencies and recreates the data).%s\n' "$C_OK" "$C_OFF"
+printf '\n%sEnvironment destroyed. Start again with ./scripts/start.sh (it reinstalls the dependencies and the mantis command and recreates the data).%s\n' "$C_OK" "$C_OFF"

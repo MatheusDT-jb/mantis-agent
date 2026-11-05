@@ -266,6 +266,7 @@ The configuration holds **no secret**: on the first connection VS Code sees the 
 | `mantis -r`, `-tel` | App session cookie | `Authorization: Bearer` with automatic refresh. Without a valid sign-in: starts the device flow right away ("you'll be asked to sign in") |
 | `mantis -simple -r` | GitHub token; reads the Run settings cached from the app | **Standalone** (D10): no Mantis account, no app, no backend or worker needed. Only the agent (pipeline, prompts and instructions, rules, policy), the context given on the command line (documents, golden records, options) and Copilot through the GitHub sign-in. Runs even when the application is not running. Prompts `mantis -simple -auth` on first use |
 | `mantis -logout` | — | Revokes the grant (`/oauth/revoke`) and deletes the local tokens (`mantis -simple -logout` for the GitHub token) |
+| `mantis -set-url` | — | Saves the app address (`$MANTIS_HOME/config.json`): a production URL or a local port; `auto` goes back to discovery. **Sign-ins are kept per app address** (`mantis-oauth:<address>`), so switching keeps both and a token is only ever sent to the app that issued it |
 
 - Copilot for app runs comes from the account's linked GitHub (§2.3), so `-r` no longer needs a GitHub token on the machine.
 - `-simple` takes its options from flags with defaults instead of the app's cached Run settings, so nothing about it depends on the app having run before.

@@ -42,10 +42,22 @@ class AppClient:
             except (httpx.HTTPError, ValueError) as e:
                 tried.append(f"{loc.url} ({loc.source}): {type(e).__name__}")
             client.close()
-            if loc.source in ("-url", "MANTIS_URL"):
+            if loc.explicit:
                 break  # an explicit address is not silently replaced by another one
-        raise AppError("The Mantis app is not reachable. Start it with scripts\\start.ps1 (or ./scripts/start.sh), "
-                       "pass -url, or use `mantis -simple`.\n  Tried: " + "\n         ".join(tried))
+        raise AppError("The Mantis app is not reachable. Start it with scripts\\start.ps1 (or ./scripts/start.sh), set its "
+                       "address with `mantis -set-url <address>` (or pass -url), or use `mantis -simple`.\n"
+                       "  Tried: " + "\n         ".join(tried))
+
+    @staticmethod
+    def probe(url: str, transport: httpx.BaseTransport | None = None) -> dict | None:
+        """/api/status of the app at `url` (no token), or None when it doesn't answer as a Mantis app."""
+        try:
+            with httpx.Client(base_url=url, headers=HEADERS, timeout=15.0, transport=transport) as http:
+                r = http.get("/api/status")
+                body = r.json() if r.status_code == 200 else None
+                return body if isinstance(body, dict) and "mode" in body else None
+        except (httpx.HTTPError, ValueError):
+            return None
 
     def close(self) -> None:
         self.http.close()
@@ -73,7 +85,7 @@ class AppClient:
 
     def current_account(self) -> dict | None:
         """/api/auth/me when the saved Mantis tokens are valid (renewed if needed), otherwise None."""
-        if not credentials.load_mantis():
+        if not credentials.load_mantis(self.url):
             return None
         me = self.me()
         if me.get("authenticated"):
