@@ -80,6 +80,8 @@ builder.Services.AddIdentityCore<User>(o =>
     .AddPasswordValidator<PasswordRules>();
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = AccountRules.ResetLinkLifetime);
 builder.Services.AddMantisOAuth(cae, isDev, dataDir);
+builder.Services.AddScoped<ClientMetadataDocuments>();
+ClientMetadataDocuments.AddHttpClient(builder.Services);
 builder.Services.AddMantisEmail(builder.Configuration, isDev);
 builder.Services.AddSingleton<EmailOutbox>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailOutbox>());
@@ -177,7 +179,9 @@ app.Use(async (ctx, next) =>
 });
 
 if (cae.Mcp.Enabled) app.UseMcpOriginCheck(cae);
+ClientMetadataDocuments.UseClientMetadataDocuments(app);
 app.UseAuthentication();
+app.UseMcpTokenAudience(cae);
 app.UseAuthorization();
 app.UseRateLimiter();
 

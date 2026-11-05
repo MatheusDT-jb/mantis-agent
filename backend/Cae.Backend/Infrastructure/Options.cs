@@ -45,8 +45,9 @@ public class CaeOptions
     /// </summary>
     public string PublicUrl { get; set; } = "http://localhost:5173";
     /// <summary>
-    /// OAuth issuer (planning/12 §4). Empty: a fixed logical issuer in Development, so CLI sign-ins survive the random
-    /// ports of every start, and <see cref="PublicUrl"/> elsewhere.
+    /// OAuth issuer (planning/12 §4). Empty: the origin of <see cref="McpOptions.Url"/> when set (a fixed port in Dev,
+    /// so CLI sign-ins survive restarts and MCP clients find the authorization server next to /mcp), else a fixed
+    /// logical issuer in Development and <see cref="PublicUrl"/> elsewhere.
     /// </summary>
     public string? OAuthIssuer { get; set; }
 
@@ -68,8 +69,13 @@ public class McpOptions
     public int CallsPerMinute { get; set; } = 120;
     /// <summary>Public base URL of the web UI (ui_url deep links); defaults to the request origin.</summary>
     public string? PublicBaseUrl { get; set; }
-    /// <summary>MCP endpoint URL shown to users (fixed port in Dev, set by the AppHost); defaults to this origin + /mcp.</summary>
+    /// <summary>MCP endpoint URL shown to users (fixed port in Dev, set by the AppHost); defaults to this origin + /mcp.
+    /// It is also the OAuth resource (RFC 8707) MCP tokens are bound to, so it must be stable.</summary>
     public string? Url { get; set; }
+    /// <summary>Personal access tokens (cae_pat_…) on /mcp: the fallback for clients without OAuth (planning/12 §5).</summary>
+    public bool AllowPersonalTokens { get; set; } = true;
+    /// <summary>MCP clients identified by a Client ID Metadata Document URL (planning/12 §4.4) are registered on first use.</summary>
+    public bool AllowClientMetadataDocuments { get; set; } = true;
 }
 
 public class BlobOptions

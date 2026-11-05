@@ -21,19 +21,21 @@ import AuthScreen from './account/AuthScreen'
 import DeviceApproval from './account/DeviceApproval'
 import AccountMenu from './account/AccountMenu'
 import AccountModal from './account/AccountModal'
-import { isDevicePage } from './account/helpers'
+import { isAuthorizePage, isDevicePage } from './account/helpers'
+import AuthorizeConsent from './account/AuthorizeConsent'
 import './account/strings'
 import './account/account.css'
 import { t } from './i18n'
 
 /**
  * Every screen needs a Mantis account (planning/12 §2): signed out, the sign-in page; on /device, the device-flow
- * approval page (the mantis CLI's sign-in); otherwise the workspace.
+ * approval page (the mantis CLI's sign-in); on /authorize, the consent page of an MCP client's sign-in; otherwise the workspace.
  */
 export default function App() {
   const theme = useUi((s) => s.theme)
   const qc = useQueryClient()
   const [devicePage, setDevicePage] = useState(isDevicePage)
+  const [authorizePage, setAuthorizePage] = useState(isAuthorizePage)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -53,6 +55,8 @@ export default function App() {
   if (!me.data?.authenticated) return <AuthScreen onSignedIn={switchAccount} />
   if (devicePage)
     return <DeviceApproval me={me.data} onDone={() => { window.history.replaceState(null, '', '/'); setDevicePage(false) }} />
+  if (authorizePage)
+    return <AuthorizeConsent me={me.data} onDone={() => { window.history.replaceState(null, '', '/'); setAuthorizePage(false) }} />
   return <Workspace me={me.data} onSignedOut={signedOut} />
 }
 

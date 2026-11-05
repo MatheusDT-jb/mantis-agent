@@ -6,7 +6,8 @@
 //
 // Two fresh accounts (A: full scopes + a read-only token, B: isolation) are created per run. Screenshots of the web UI
 // come from a headless Edge signed in as A (HEADLESS=0 to watch).
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, request } from 'playwright'
@@ -295,7 +296,7 @@ const bodyText = () => page.locator('body').innerText()
 const state = {}
 let A, B, cliA, cliRO, cliB
 
-suite.startSection('Access', 'Bearer access tokens only: no token or a bad token → 401, a foreign Origin → 403 (DNS-rebinding guard). tools/list exposes every tool; a read-only token gets insufficient_scope on a write tool.')
+suite.startSection('Access', 'Personal access tokens, the fallback for MCP clients without OAuth (OAuth is the next section): no token or a bad token → 401 that points to the sign-in, a foreign Origin → 403 (DNS-rebinding guard). tools/list exposes every tool; a read-only token gets insufficient_scope on a write tool.')
 await suite.step(null, 'Create account A (full-scope token + read-only token) and account B through the REST API', async (t) => {
   A = await createAccount('A', { full: FULL, readonly: READ_ONLY })
   B = await createAccount('B', { full: FULL })
@@ -305,11 +306,12 @@ await suite.step(null, 'Create account A (full-scope token + read-only token) an
   })
   t.check(A.tokens.full.token?.startsWith('cae_pat_') && A.tokens.readonly.token && B.tokens.full.token, 'tokens not returned')
 })
-await suite.step(null, 'No token → 401 (WWW-Authenticate: Bearer)', async (t) => {
+await suite.step(null, 'No token → 401 (WWW-Authenticate: Bearer resource_metadata=… → the OAuth sign-in)', async (t) => {
   const none = await rpcStatus({})
   t.capture('json', 'POST /mcp tools/list (no Authorization)', none)
   t.check(none.status === 401, `no token: HTTP ${none.status}`)
   t.check(/^Bearer/i.test(none.wwwAuthenticate ?? ''), `WWW-Authenticate: ${none.wwwAuthenticate}`)
+  t.check(/resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp"/.test(none.wwwAuthenticate ?? ''), `no resource_metadata: ${none.wwwAuthenticate}`)
 })
 await suite.step(null, 'A well-formed but revoked token → 401 invalid_token', async (t) => {
   const tr = await A.api.post('/api/me/tokens', { data: { name: `mcp-suite revoked ${STAMP}`, scopes: READ_ONLY, expiresInDays: 1 } })
@@ -360,6 +362,150 @@ await suite.step(null, 'Read-only token: reads work, a write tool → insufficie
   t.check((e.details?.required ?? []).includes('runs:write'), `required scopes: ${JSON.stringify(e.details)}`)
   const denied2 = await call(t, cliRO, 'upload-golden-records', { csv: GOLDEN_CSV })
   err(t, denied2, 'insufficient_scope', 'upload-golden-records with a read-only token')
+})
+
+// ================================================================== 1b. OAuth sign-in (the primary way in)
+const VSCODE = 'https://vscode.dev/oauth/client-metadata.json'
+const LOOPBACK = 'http://127.0.0.1:33418/'
+const b64url = (buf) => buf.toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+const oauth = {}
+
+/** VS Code's loopback listener: catches the browser coming back with ?code=…&state=… (or ?error=…). */
+function listenLoopback() {
+  return new Promise((resolve, reject) => {
+    let done
+    const result = new Promise((r) => { done = r })
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url, LOOPBACK)
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end('<h1>Signed in to Mantis</h1><p>(e2e stand-in for VS Code) You can close this tab.</p>')
+      done(Object.fromEntries(u.searchParams))
+    })
+    server.once('error', reject)
+    server.listen(33418, '127.0.0.1', () => resolve({ result, close: () => server.close() }))
+  })
+}
+
+await openBrowser(A.account)
+suite.startSection('Sign-in with OAuth (as VS Code does it)',
+  'No token to create: an anonymous call gets 401 with the Protected Resource Metadata URL; the metadata names Mantis as the authorization server; ' +
+  'the browser opens the authorization URL (VS Code\'s real client id and loopback redirect), the user signs in and approves on the consent page; ' +
+  'the code is exchanged with PKCE; the tokens work on /mcp only. The rest of this suite runs account A on this OAuth token.')
+await suite.step(null, 'Discovery: 401 → resource_metadata → Protected Resource Metadata → authorization server metadata', async (t) => {
+  const none = await rpcStatus({})
+  t.capture('json', 'POST /mcp tools/list (no Authorization)', none)
+  const prmUrl = /resource_metadata="([^"]+)"/.exec(none.wwwAuthenticate ?? '')?.[1]
+  const scope = /scope="([^"]+)"/.exec(none.wwwAuthenticate ?? '')?.[1]
+  t.check(none.status === 401 && prmUrl, `401 with resource_metadata: ${none.status} ${none.wwwAuthenticate}`)
+  const prm = await (await fetch(prmUrl)).json()
+  t.capture('json', `GET ${prmUrl}`, prm)
+  t.check(prm.resource === MCP_URL, `PRM resource ${prm.resource} ≠ ${MCP_URL} (VS Code requires them to match)`)
+  const issuer = prm.authorization_servers?.[0]
+  const asUrl = new URL('/.well-known/oauth-authorization-server', issuer).toString()
+  const as = await (await fetch(asUrl)).json()
+  t.capture('json', `GET ${asUrl}`, shorten(as))
+  t.check(as.issuer === issuer, `issuer ${as.issuer} ≠ ${issuer}`)
+  t.check(as.code_challenge_methods_supported?.includes('S256'), 'no S256 PKCE')
+  t.check(as.client_id_metadata_document_supported === true, 'client ID metadata documents not advertised (VS Code would ask for a client id)')
+  Object.assign(oauth, { scope, issuer, authorize: as.authorization_endpoint, token: as.token_endpoint })
+  t.note(`authorization server ${issuer}: authorize ${as.authorization_endpoint}, token ${as.token_endpoint}; scope asked: ${scope}`)
+})
+let consentPage = null
+await suite.step(null, 'The browser opens the authorization URL signed out: the sign-in page first', async (t) => {
+  oauth.verifier = b64url(randomBytes(32))
+  oauth.state = b64url(randomBytes(12))
+  oauth.loopback = await listenLoopback().catch((e) => { throw new Error(`port 33418 busy (VS Code signing in right now?): ${e.message}`) })
+  const url = new URL(oauth.authorize)
+  for (const [k, v] of Object.entries({
+    response_type: 'code', client_id: VSCODE, redirect_uri: LOOPBACK, state: oauth.state, scope: oauth.scope, resource: MCP_URL,
+    code_challenge: b64url(createHash('sha256').update(oauth.verifier).digest()), code_challenge_method: 'S256',
+  })) url.searchParams.set(k, v)
+  t.capture('text', 'Authorization URL (what VS Code opens)', url.toString())
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  await englishNoTour(ctx)
+  consentPage = await ctx.newPage()
+  consentPage.setDefaultTimeout(20_000)
+  await consentPage.goto(url.toString())
+  await consentPage.locator('[data-testid="auth-screen"]').waitFor()
+  t.check(new URL(consentPage.url()).pathname === '/authorize', `landed on ${consentPage.url()}`)
+  await consentPage.locator('[data-testid="auth-screen"] input[type="email"]').fill(A.account.email)
+  await consentPage.locator('[data-testid="auth-screen"] input[autocomplete="current-password"]').fill(A.account.password)
+  await click(consentPage.locator('[data-testid="auth-screen"] button[type=submit]'))
+  await consentPage.locator('[data-testid="authorize-consent"] h2').waitFor({ timeout: 30_000 })
+})
+await suite.step(consentPage, 'Consent page: "Visual Studio Code wants to use your Mantis account", identified by vscode.dev, the scopes, Copilot opt-in', async (t) => {
+  const text = await consentPage.locator('[data-testid="authorize-consent"]').innerText()
+  t.capture('text', 'Consent page', text)
+  t.check(text.includes('Visual Studio Code wants to use your Mantis account'), 'no client name')
+  t.check(text.includes('Identified by vscode.dev'), 'no client host')
+  t.check(text.includes(`Signed in as ${A.account.email}`), 'not signed in as A')
+  t.check(text.includes('Start and cancel executions') || text.includes('runs'), 'scopes not listed')
+  t.check(await consentPage.locator('[data-testid="authorize-copilot"]').count() === 1, 'no Copilot opt-in')
+  t.check(text.includes('127.0.0.1:33418'), 'the return address is not shown')
+})
+await suite.step(consentPage, 'Approve: the browser goes back to the loopback address with the code and the state', async (t) => {
+  await click(consentPage.locator('[data-testid="authorize-approve"]'))
+  const back = await Promise.race([oauth.loopback.result, sleep(30_000).then(() => null)])
+  oauth.loopback.close()
+  t.capture('json', 'GET http://127.0.0.1:33418/?… (received by the stand-in for VS Code)', { ...back, code: back?.code ? `${back.code.slice(0, 6)}…` : undefined })
+  t.check(back?.code, `no code came back: ${JSON.stringify(back)}`)
+  t.check(back?.state === oauth.state, 'state differs')
+  t.check(back?.iss === oauth.issuer, `iss ${back?.iss}`)
+  oauth.code = back?.code
+  await consentPage.waitForURL(/127\.0\.0\.1:33418/, { timeout: 10_000 }).catch(() => {})
+})
+await suite.step(null, 'Exchange the code with the PKCE verifier: access + refresh tokens for /mcp only', async (t) => {
+  const form = (o) => new URLSearchParams(o)
+  const wrong = await (await fetch(oauth.token, { method: 'POST', body: form({ grant_type: 'authorization_code', code: oauth.code, redirect_uri: LOOPBACK, client_id: VSCODE, code_verifier: b64url(randomBytes(32)), resource: MCP_URL }) })).json()
+  t.capture('json', 'POST /oauth/token with a wrong code_verifier', wrong)
+  t.check(wrong.error === 'invalid_grant', `a wrong verifier was accepted: ${JSON.stringify(wrong)}`)
+  // The failed attempt burned the code (single use): sign in again silently in the same browser (already signed in, consent again).
+  oauth.verifier = b64url(randomBytes(32))
+  oauth.loopback = await listenLoopback()
+  const url = new URL(oauth.authorize)
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: VSCODE, redirect_uri: LOOPBACK, state: oauth.state, scope: oauth.scope, resource: MCP_URL,
+    code_challenge: b64url(createHash('sha256').update(oauth.verifier).digest()), code_challenge_method: 'S256' })) url.searchParams.set(k, v)
+  await consentPage.goto(url.toString())
+  await click(consentPage.locator('[data-testid="authorize-approve"]'))
+  const back = await Promise.race([oauth.loopback.result, sleep(30_000).then(() => null)])
+  oauth.loopback.close()
+  const r = await fetch(oauth.token, { method: 'POST', body: form({ grant_type: 'authorization_code', code: back?.code, redirect_uri: LOOPBACK, client_id: VSCODE, code_verifier: oauth.verifier, resource: MCP_URL }) })
+  const tokens = await r.json()
+  t.capture('json', 'POST /oauth/token (authorization_code + code_verifier + resource)', { ...tokens, access_token: tokens.access_token ? '••••' : undefined, refresh_token: tokens.refresh_token ? '••••' : undefined })
+  t.check(r.ok && tokens.access_token && tokens.refresh_token, `token response ${r.status}`)
+  t.check(tokens.expires_in > 3600, `expires_in ${tokens.expires_in}`)
+  Object.assign(oauth, { access: tokens.access_token, refresh: tokens.refresh_token })
+})
+await suite.step(null, 'The OAuth token on /mcp: tools/list and list-runs work; the REST API refuses it (audience binding)', async (t) => {
+  const client = await connect(oauth.access)
+  const { tools } = await client.listTools()
+  const runs = await call(t, client, 'list-runs', {})
+  ok(t, runs, 'list-runs with the OAuth token')
+  await client.close()
+  t.check(tools.length >= 30, `${tools.length} tools`)
+  const api = await fetch(new URL('/api/runs', API), { headers: { Authorization: `Bearer ${oauth.access}` } })
+  t.capture('json', 'GET /api/runs with the MCP token', { status: api.status })
+  t.check(api.status === 401, `/api/runs with the MCP token → ${api.status}`)
+  const refreshed = await (await fetch(oauth.token, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: oauth.refresh, client_id: VSCODE }) })).json()
+  t.check(refreshed.access_token, `refresh failed: ${JSON.stringify(refreshed)}`)
+  oauth.access = refreshed.access_token
+  t.note(`${tools.length} tools; /api/runs → ${api.status}; refresh rotated the tokens`)
+  cliA = await connect(oauth.access)
+  t.note('from here on, account A calls the MCP server with this OAuth token')
+})
+await suite.step(page, 'Your account → Connected devices lists Visual Studio Code (no token was created)', async (t) => {
+  t.check(page, 'no browser')
+  await page.goto(BASE)
+  await page.locator('header.titlebar').waitFor()
+  await click(page.locator('[data-testid="account-menu"]'))
+  await click(page.locator('.account-dropdown button[role=menuitem]', { hasText: 'Your account' }))
+  await click(page.locator('[data-testid="account-tab-devices"]'))
+  const row = page.locator('[data-testid="device-row"]', { hasText: 'Visual Studio Code' })
+  await row.waitFor({ timeout: 10_000 })
+  t.check((await row.innerText()).includes('Start and cancel executions') || (await row.innerText()).length > 20, 'no scopes on the row')
+  const tokens = await (await A.api.get('/api/me/tokens')).json()
+  t.check(!tokens.tokens.some((x) => x.name === 'VS Code MCP'), 'a token was created for VS Code')
+  t.note(await row.innerText())
 })
 
 // ================================================================== 2. build a run
@@ -459,7 +605,6 @@ await suite.step(null, 'remove-document of an unexecuted extra document (added a
   const docs = ok(t, await call(t, cliA, 'list-documents', { run_id: state.runId }), 'list-documents').documents
   t.check(docs.length === 2 && !docs.some((d) => d.document_id === extraId), `documents after removal: ${docs.map((d) => d.file_name).join(', ')}`)
 })
-await openBrowser(A.account)
 await suite.step(page, 'Web UI: the run built over MCP is in the run bar (documents, golden set)', async (t) => {
   t.check(page, 'no browser')
   await showRun(state.runId)
@@ -818,6 +963,25 @@ await suite.step(null, 'B: list-golden-sets does not show A\'s sets; get-golden-
   err(t, await call(t, cliB, 'get-golden-records', { golden_set_id: state.goldenId }), 'not_found', 'get-golden-records (B)')
   const tel = ok(t, await call(t, cliB, 'get-telemetry', { view: 'runs' }), 'get-telemetry runs (B)')
   t.check(!tel.executions.some((e) => e.run_id === state.runId), 'B\'s telemetry lists A\'s executions')
+})
+
+// ================================================================== 9. sign VS Code out
+suite.startSection('Revoke the MCP sign-in', 'Your account → Connected devices → Revoke on Visual Studio Code: its OAuth tokens stop working on the next call, and /mcp points to the sign-in again.')
+await suite.step(page, 'Revoke Visual Studio Code in Connected devices → the OAuth token gets 401 on /mcp', async (t) => {
+  t.check(page, 'no browser')
+  await page.goto(BASE)
+  await page.locator('header.titlebar').waitFor()
+  await click(page.locator('[data-testid="account-menu"]'))
+  await click(page.locator('.account-dropdown button[role=menuitem]', { hasText: 'Your account' }))
+  await click(page.locator('[data-testid="account-tab-devices"]'))
+  const row = page.locator('[data-testid="device-row"]', { hasText: 'Visual Studio Code' })
+  await row.waitFor({ timeout: 10_000 })
+  page.once('dialog', (d) => d.accept())
+  await click(row.locator('button', { hasText: 'Revoke' }))
+  await waitFor(async () => (await row.count()) === 0, { timeout: 10_000, what: 'the row to disappear' })
+  const after = await rpcStatus({ Authorization: `Bearer ${oauth.access}` })
+  t.capture('json', 'POST /mcp tools/list with the revoked OAuth token', after)
+  t.check(after.status === 401 && /resource_metadata=/.test(after.wwwAuthenticate ?? ''), `after revoking: ${after.status} ${after.wwwAuthenticate}`)
 })
 
 suite.finish()

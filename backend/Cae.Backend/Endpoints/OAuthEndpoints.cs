@@ -11,6 +11,7 @@ using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using MantisScopes = Cae.Backend.Infrastructure.Security.Scopes;
 
 namespace Cae.Backend.Endpoints;
 
@@ -31,6 +32,14 @@ public static class OAuthEndpoints
         // OpenIddict validates the request (client, grant, device code or refresh token) before this runs.
         app.MapPost("/oauth/token", Token).AllowAnonymous().ExcludeFromDescription();
 
+        // Authorization code + PKCE for MCP clients (planning/12 §4.3). OpenIddict validates the request (client,
+        // redirect URI, PKCE, resource) first; the browser then goes to the web UI's consent page, which signs the user
+        // in if needed and calls the same endpoint under /api (the session cookie and the CSRF header apply).
+        app.MapMethods("/" + MantisOAuth.AuthorizePath, ["GET", "POST"], ToConsentPage).AllowAnonymous().ExcludeFromDescription();
+        var consent = app.MapGroup("/" + MantisOAuth.AuthorizeApiPath).WithTags("OAuth").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        consent.MapGet("/", DescribeAuthorization);
+        consent.MapPost("/", DecideAuthorization);
+
         var verify = app.MapGroup("/api/oauth").WithTags("OAuth").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
         verify.MapGet("/verify", Describe).RequireRateLimiting(CodeRateLimitPolicy);
         verify.MapPost("/verify", Decide).RequireRateLimiting(CodeRateLimitPolicy);
@@ -44,14 +53,14 @@ public static class OAuthEndpoints
     private static async Task<IResult> Token(HttpContext http, UserManager<User> users, IOpenIddictAuthorizationManager authorizations)
     {
         var request = http.GetOpenIddictServerRequest();
-        if (request is null || !(request.IsDeviceCodeGrantType() || request.IsRefreshTokenGrantType()))
-            return Reject(Errors.UnsupportedGrantType, "Only the device code and refresh token grants are supported.");
+        if (request is null || !(request.IsDeviceCodeGrantType() || request.IsRefreshTokenGrantType() || request.IsAuthorizationCodeGrantType()))
+            return Reject(Errors.UnsupportedGrantType, "Only the device code, authorization code and refresh token grants are supported.");
 
         var result = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var subject = result.Principal?.GetClaim(Claims.Subject);
         var user = subject is null ? null : await users.FindByIdAsync(subject);
         if (result.Principal is null || user?.PasswordHash is null)
-            return Reject(Errors.InvalidGrant, "The account no longer exists. Sign in again with mantis -auth.");
+            return Reject(Errors.InvalidGrant, "The account no longer exists. Sign in again.");
 
         var identity = new ClaimsIdentity(result.Principal.Claims, TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Name, UserClaims.Actor(user));
@@ -124,6 +133,104 @@ public static class OAuthEndpoints
         await db.SaveChangesAsync(ct);
         return Results.SignIn(principal, properties, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
+
+    /// <summary>The MCP client sent the browser here: on to the consent page of the web UI, with the same parameters.</summary>
+    private static IResult ToConsentPage(HttpContext http, Microsoft.Extensions.Options.IOptions<CaeOptions> o)
+    {
+        var request = http.GetOpenIddictServerRequest()!;
+        var query = request.GetParameters().Where(p => !string.IsNullOrEmpty((string?)p.Value)).Select(p => KeyValuePair.Create(p.Key, (string?)p.Value));
+        return Results.Redirect(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"{o.Value.PublicBase}/authorize", query));
+    }
+
+    /// <summary>The scopes asked for (the MCP workflow when none), limited to the resource scopes.</summary>
+    private static string[] RequestedScopes(OpenIddictRequest request)
+    {
+        var asked = request.GetScopes().Where(MantisScopes.All.Contains).ToArray();
+        return asked.Length > 0 ? asked : Cae.Backend.Mcp.McpAuthorization.DefaultScopes;
+    }
+
+    /// <summary>What the consent page shows: who asks (name and, for a metadata document, its host), where the browser goes back, the scopes.</summary>
+    private static async Task<IResult> DescribeAuthorization(HttpContext http, IOpenIddictApplicationManager apps, Microsoft.Extensions.Options.IOptions<CaeOptions> o)
+    {
+        var request = http.GetOpenIddictServerRequest()!;
+        var app = await apps.FindByClientIdAsync(request.ClientId!);
+        if (app is null) return AuthEndpoints.Error(400, "Unknown client", "invalid_client");
+        var props = await apps.GetPropertiesAsync(app);
+        var scopes = RequestedScopes(request);
+        return Results.Ok(new
+        {
+            clientId = request.ClientId,
+            clientName = await ClientNameAsync(apps, app),
+            clientHost = Uri.TryCreate(request.ClientId, UriKind.Absolute, out var cid) ? cid.Host : null,
+            source = Prop(props, MantisOAuth.SourceProperty),
+            redirectUri = request.RedirectUri,
+            scopes,
+            copilotOffered = !scopes.Contains(MantisScopes.Copilot),
+            resource = MantisOAuth.McpResource(o.Value),
+        });
+    }
+
+    /// <summary>
+    /// Approve or deny (form: the authorization request's parameters + <c>approve=true|false</c>, <c>copilot=true</c> to
+    /// also allow server-side Copilot). OpenIddict answers with the client's redirect (code or access_denied), as JSON
+    /// for this path (<see cref="AuthorizeApiResponseAsJson"/>).
+    /// </summary>
+    private static async Task<IResult> DecideAuthorization(HttpContext http, CurrentUser cu, CaeDbContext db, IOpenIddictApplicationManager apps,
+        IOpenIddictAuthorizationManager authorizations, Audit audit, Microsoft.Extensions.Options.IOptions<CaeOptions> o, CancellationToken ct)
+    {
+        var request = http.GetOpenIddictServerRequest()!;
+        if (cu.UserId is not { } userId || await db.Users.FindAsync([userId], ct) is not { } user) return Results.Unauthorized();
+        var app = await apps.FindByClientIdAsync(request.ClientId!, ct);
+        if (app is null) return AuthEndpoints.Error(400, "Unknown client", "invalid_client");
+        var form = await http.Request.ReadFormAsync(ct);
+        var scopes = RequestedScopes(request).ToList();
+        if (string.Equals(form["copilot"], "true", StringComparison.OrdinalIgnoreCase) && !scopes.Contains(MantisScopes.Copilot)) scopes.Add(MantisScopes.Copilot);
+
+        if (!string.Equals(form["approve"], "true", StringComparison.OrdinalIgnoreCase))
+        {
+            audit.Add(UserClaims.Actor(user), "oauth.authorization_denied", "OAuthClient", request.ClientId, new { scopes });
+            await db.SaveChangesAsync(ct);
+            return Results.Forbid(new AuthenticationProperties(new Dictionary<string, string?>
+            {
+                [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.AccessDenied,
+                [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "The user denied the access.",
+            }), Scheme);
+        }
+
+        var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
+        identity.SetClaim(Claims.Subject, user.Id.ToString()).SetClaim(Claims.Name, UserClaims.Actor(user));
+        // Refresh tokens (offline_access) so the client stays signed in; the tokens only work on /mcp (RFC 8707).
+        identity.SetScopes([.. scopes, Scopes_OfflineAccess]);
+        identity.SetResources(MantisOAuth.McpResource(o.Value));
+
+        // One permanent grant per account and client: it shows in Connected devices and revoking it ends its tokens.
+        var appId = await apps.GetIdAsync(app, ct);
+        object? authorization = null;
+        await foreach (var a in authorizations.FindBySubjectAsync(user.Id.ToString(), ct))
+            if (await authorizations.GetApplicationIdAsync(a, ct) == appId && await authorizations.GetStatusAsync(a, ct) == Statuses.Valid
+                && await authorizations.GetTypeAsync(a, ct) == AuthorizationTypes.Permanent) { authorization = a; break; }
+        var descriptor = new OpenIddictAuthorizationDescriptor();
+        if (authorization is not null) await authorizations.PopulateAsync(descriptor, authorization, ct);
+        descriptor.ApplicationId = appId;
+        descriptor.CreationDate ??= DateTimeOffset.UtcNow;
+        descriptor.Principal = new ClaimsPrincipal(identity);
+        descriptor.Status = Statuses.Valid;
+        descriptor.Subject = user.Id.ToString();
+        descriptor.Type = AuthorizationTypes.Permanent;
+        descriptor.Scopes.Clear();
+        descriptor.Scopes.UnionWith(identity.GetScopes());
+        descriptor.Properties[ApprovedIp] = JsonSerializer.SerializeToElement(Ip(http));
+        if (authorization is null) authorization = await authorizations.CreateAsync(descriptor, ct);
+        else await authorizations.UpdateAsync(authorization, descriptor, ct);
+        identity.SetAuthorizationId(await authorizations.GetIdAsync(authorization, ct));
+        identity.SetDestinations(_ => [Destinations.AccessToken]);
+
+        audit.Add(UserClaims.Actor(user), "oauth.authorization_approved", "OAuthClient", request.ClientId, new { scopes });
+        await db.SaveChangesAsync(ct);
+        return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    private const string Scopes_OfflineAccess = OpenIddictConstants.Scopes.OfflineAccess;
 
     private static async Task<IResult> ListDevices(CurrentUser cu, IOpenIddictAuthorizationManager authorizations, IOpenIddictApplicationManager apps,
         CancellationToken ct)
