@@ -29,6 +29,8 @@ public sealed class LocalResultInput
     public string? Model { get; set; }
     [JsonPropertyName("usage"), Description("Optional usage of your provider for this document (feeds telemetry)")]
     public UsageInput? Usage { get; set; }
+    [JsonPropertyName("proposed_decision"), Description("Optional: the decision you expect (AUTO_APPROVED, HUMAN_REVIEW, ...); compared with the server's, never applied")]
+    public string? ProposedDecision { get; set; }
 }
 
 /// <summary>
@@ -394,12 +396,13 @@ public sealed class RunTools
     [Description("Send the results your model produced for a run (see get-local-execution-kit). The server verifies them " +
                  "(values re-found in the stored documents, golden records, rules, its own routing decision; no auto-approval " +
                  "on your word), stores them as an execution of the run (source mcp-local) and returns the verified records, " +
-                 "decisions and outputs. Results that don't match the schema are rejected per document with the reason.")]
+                 "decisions and outputs, with per document what was confirmed or changed and why (verification). Results that " +
+                 "don't match the schema are rejected per document with the reason.")]
     public static async Task<CallToolResult> SubmitLocalResults(McpCall call, CaeDbContext db, RunService runs, DelegationService delegations,
-        Audit audit, IProgress<ProgressNotificationValue> progress, string run_id,
+        Audit audit, string run_id,
         [Description("One entry per document: {document_id, classification, extraction, model?, usage?, file_name?}")] List<LocalResultInput> results,
         ClientInfo? client = null,
-        [Description("policy_profile, wait_seconds, include_outputs (investigation and classification don't apply)")] WorkflowOptions? options = null,
+        [Description("policy_profile and include_outputs (investigation, classification and wait_seconds don't apply)")] WorkflowOptions? options = null,
         CancellationToken ct = default)
     {
         if (call.Require(Scopes.RunsWrite, Scopes.RunsRead) is { } denied) return denied;
@@ -432,6 +435,7 @@ public sealed class RunTools
                 ["classification"] = JsonNode.Parse(r.Classification!.Value.GetRawText()),
                 ["extraction"] = JsonNode.Parse(r.Extraction!.Value.GetRawText()),
                 ["model"] = r.Model ?? client?.Model,
+                ["proposed_decision"] = r.ProposedDecision,
             };
             if (r.Usage is { } u)
                 entry["usage"] = JsonSerializer.SerializeToNode(new
@@ -451,12 +455,13 @@ public sealed class RunTools
         catch (RunCatalog.RunRuleException e) { return McpCall.Error(e); }
         var clientInfo = JsonSerializer.Serialize(new { model = client?.Model, label = client?.Label, local = true }, McpCall.Json);
         Execution execution;
+        JsonArray? verification;
         try
         {
-            execution = await runs.StartAsync(new RunService.RunSpec(run!, chosen, golden, options.PolicyProfile ?? call.Options.DefaultPolicyProfile,
-                "local", UseCopilot: false, Models: [], StartedBy: call.Login, Source: "mcp-local", Investigator: "none",
-                ClientInfoJson: clientInfo, ClientModel: client?.Model, LocalResults: local),
-                null, call.Options.InternalBaseUrl ?? "http://localhost", audit, ct);
+            (execution, verification) = await runs.VerifyLocalAsync(new RunService.RunSpec(run!, chosen, golden,
+                options.PolicyProfile ?? call.Options.DefaultPolicyProfile, "local", UseCopilot: false, Models: [], StartedBy: call.Login,
+                Source: "mcp-local", Investigator: "none", ClientInfoJson: clientInfo, ClientModel: client?.Model),
+                local, call.Options.InternalBaseUrl ?? "http://localhost", audit, ct);
         }
         catch (RunService.ExecutionInProgressException e) { return McpCall.Error("execution_in_progress", e.Message, new { execution_id = e.ExecutionId }); }
         await call.AuditAsync("submit-local-results", new
@@ -464,12 +469,17 @@ public sealed class RunTools
             run = run.Id, execution = execution.Id, number = execution.Number, documents = chosen.Count, rejected = rejected.Count, client = client?.Label,
             model = client?.Model,
         }, ct);
-        var view = await WorkflowTools.WaitAndViewAsync(db, runs, delegations, call, progress, execution.Id, chosen.Count, options, ct);
+        // synchronous: the execution is complete (or failed) when VerifyLocalAsync returns
+        if (verification is null)
+            return McpCall.Error("verification_failed", execution.Message ?? "The results could not be verified", new { execution_id = execution.Id });
+        var view = await RunView.BuildAsync(db, runs, delegations, call, execution.Id, fullPackets: false,
+            includeOutputs: options.IncludeOutputs ?? true, ct);
         if (rejected.Count > 0) view["rejected_results"] = JsonSerializer.SerializeToNode(rejected, McpCall.Json);
         var notExecuted = runDocs.Where(d => chosen.All(c => c.Id != d.Id)).Select(d => d.FileName).ToList();
         if (notExecuted.Count > 0) view["not_executed"] = JsonSerializer.SerializeToNode(notExecuted, McpCall.Json);
-        view["verification"] = "Your results were verified by the server: values re-found in the stored documents, golden records and " +
-                               "rules re-run, confidences capped, decisions recomputed. Compare each record's decision with your proposal.";
+        view["verification"] = verification;
+        view["verification_note"] = "Verified by the server: values re-found in the stored documents, golden records and rules re-run, " +
+                                    "confidences capped, decisions recomputed. 'changes' says what differs from what you sent, and why.";
         return McpCall.Ok(view, RunView.Summary(view));
     }
 

@@ -113,6 +113,10 @@ public sealed class WorkerClient(HttpClient http, IOptions<CaeOptions> options)
     public Task<(JsonObject? Result, string? Error)> ToolAsync(string name, object payload, CancellationToken ct) =>
         PostJsonAsync($"/v1/tools/{Uri.EscapeDataString(name)}", payload, null, ct);
 
+    /// <summary>Deterministic verification of results an MCP client produced with its own model (planning/13 §8.3).</summary>
+    public Task<(JsonObject? Result, string? Error)> VerifyAsync(object payload, CancellationToken ct) =>
+        PostJsonAsync("/v1/records/verify", payload, null, ct);
+
     /// <summary>One page of a document as PNG.</summary>
     public Task<(JsonObject? Result, string? Error)> PageAsync(object payload, CancellationToken ct) =>
         PostJsonAsync("/v1/pages", payload, null, ct);

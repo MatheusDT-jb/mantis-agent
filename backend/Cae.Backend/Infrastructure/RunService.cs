@@ -25,7 +25,7 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     public sealed record RunSpec(
         Run Run, IReadOnlyList<Document> Documents, GoldenSet Golden, string PolicyProfile, string Mode, bool UseCopilot,
         Dictionary<string, string> Models, string? StartedBy, string Source = "ui", string? Investigator = null,
-        string? ClientInfoJson = null, string? ClientModel = null, Dictionary<string, JsonObject>? LocalResults = null);
+        string? ClientInfoJson = null, string? ClientModel = null);
 
     /// <summary>Statuses during which a run can't be executed again (planning/13 §5).</summary>
     public static readonly string[] ActiveStatuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Finalizing, RunStatus.AwaitingClient];
@@ -41,6 +41,87 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
     /// the CLI. Open reviews of older executions for the documents executed again are superseded (planning/13 E10).
     /// </summary>
     public async Task<Execution> StartAsync(RunSpec spec, string? githubToken, string callbackUrl, Audit audit, CancellationToken ct)
+    {
+        var run = await CreateAsync(spec, audit, ct);
+        var needsToken = spec.UseCopilot || spec.Mode == "copilot" || spec.Investigator == "copilot";
+        try
+        {
+            await worker.StartRunAsync(new
+            {
+                run_id = run.Id.ToString(),
+                documents = DocumentRefs(spec),
+                golden_csv = spec.Golden.CsvContent,
+                golden_name = spec.Golden.Name,
+                policy_profile = run.PolicyProfile,
+                callback_url = callbackUrl,
+                use_copilot = spec.UseCopilot,
+                pipeline_mode = spec.Mode,
+                models = spec.Models,
+                investigator = spec.Investigator,
+                client_model = spec.ClientModel,
+            }, needsToken ? githubToken : null, ct);
+            run.Status = RunStatus.Running;
+            run.StartedAt = DateTime.UtcNow;
+        }
+        catch (Exception e)
+        {
+            run.Status = RunStatus.Failed;
+            run.Message = $"AI worker unavailable: {e.Message}";
+        }
+        // Only an execution that really runs supersedes the open reviews of older ones (planning/13 E10).
+        if (run.Status == RunStatus.Running) await SupersedeOlderReviewsAsync(spec, run, ct);
+        await db.SaveChangesAsync(ct);
+        return run;
+    }
+
+    /// <summary>
+    /// MCP local execution (planning/13 §8.3): execution #n holds the results an MCP client produced with its own model,
+    /// as verified by the worker's <c>POST /v1/records/verify</c> (deterministic pipeline on the stored files). Synchronous:
+    /// the verified records, reviews and outputs are stored like any execution's. Returns the worker's per-document
+    /// verification report (what was confirmed or changed, and why), or null when verification failed.
+    /// </summary>
+    public async Task<(Execution Execution, JsonArray? Verification)> VerifyLocalAsync(RunSpec spec, Dictionary<string, JsonObject> results,
+        string callbackUrl, Audit audit, CancellationToken ct)
+    {
+        var run = await CreateAsync(spec, audit, ct);
+        run.Status = RunStatus.Running;
+        run.StartedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        JsonObject? res;
+        string? error;
+        try
+        {
+            (res, error) = await worker.VerifyAsync(new
+            {
+                run_id = run.Id.ToString(), documents = DocumentRefs(spec), results, golden_csv = spec.Golden.CsvContent,
+                golden_name = spec.Golden.Name, policy_profile = run.PolicyProfile, callback_url = callbackUrl, client_model = spec.ClientModel,
+            }, ct);
+        }
+        catch (HttpRequestException e) { (res, error) = (null, $"AI worker unavailable: {e.Message}"); }
+        if (res is null)
+        {
+            run.Status = RunStatus.Failed;
+            run.Message = $"Verification failed: {error}";
+            run.FinishedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return (run, null);
+        }
+        if (res["events"] is JsonArray events) await ApplyEventsAsync(run, events, ct);
+        foreach (var rec in (res["records"] as JsonArray ?? []).OfType<JsonObject>())
+            await UpsertRecordAsync(run, rec, ct);
+        foreach (var f in (res["files"] as JsonArray ?? []).OfType<JsonObject>())
+            await SaveArtifactAsync(run.Id, f["name"]!.GetValue<string>(), Encoding.UTF8.GetBytes(f["content"]?.GetValue<string>() ?? ""), ct);
+        await ApplyEventsAsync(run, [new JsonObject { ["type"] = "run", ["status"] = "artifacts_ready" }], ct);
+        await SupersedeOlderReviewsAsync(spec, run, ct);
+        await db.SaveChangesAsync(ct);
+        return (run, res["verification"]?.DeepClone() as JsonArray);
+    }
+
+    private static IEnumerable<object> DocumentRefs(RunSpec spec) =>
+        spec.Documents.Select(d => new { id = d.Id.ToString(), file_name = d.FileName, url = $"/internal/documents/{d.Id}/content" });
+
+    /// <summary>Execution #n of the run with its document and step rows (queued), saved. One execution at a time.</summary>
+    private async Task<Execution> CreateAsync(RunSpec spec, Audit audit, CancellationToken ct)
     {
         var container = spec.Run;
         var active = await db.Executions.Where(e => e.RunId == container.Id && ActiveStatuses.Contains(e.Status))
@@ -64,49 +145,22 @@ public sealed class RunService(CaeDbContext db, IBlobStore blobs, IHubContext<Ru
         db.Executions.Add(run);
         container.LastExecutionId = run.Id;
         container.UpdatedAt = DateTime.UtcNow;
-        var names = spec.Documents.Select(d => d.FileName).ToList();
         audit.Add(spec.StartedBy ?? "anonymous", "execution.start", "Execution", run.Id.ToString(), new
         {
             run = container.Id, number, documents = spec.Documents.Count, golden = spec.Golden.Name, useCopilot = spec.UseCopilot, mode = spec.Mode,
             models = spec.Models, source = spec.Source, investigator = spec.Investigator,
         });
         await db.SaveChangesAsync(ct);
-        var needsToken = spec.UseCopilot || spec.Mode == "copilot" || spec.Investigator == "copilot";
-        try
-        {
-            await worker.StartRunAsync(new
-            {
-                run_id = run.Id.ToString(),
-                documents = spec.Documents.Select(d => new { id = d.Id.ToString(), file_name = d.FileName, url = $"/internal/documents/{d.Id}/content" }),
-                golden_csv = spec.Golden.CsvContent,
-                golden_name = spec.Golden.Name,
-                policy_profile = run.PolicyProfile,
-                callback_url = callbackUrl,
-                use_copilot = spec.UseCopilot,
-                pipeline_mode = spec.Mode,
-                models = spec.Models,
-                investigator = spec.Investigator,
-                client_model = spec.ClientModel,
-                local_results = spec.LocalResults,
-            }, needsToken ? githubToken : null, ct);
-            run.Status = RunStatus.Running;
-            run.StartedAt = DateTime.UtcNow;
-        }
-        catch (Exception e)
-        {
-            run.Status = RunStatus.Failed;
-            run.Message = $"AI worker unavailable: {e.Message}";
-        }
-        if (run.Status == RunStatus.Running)
-        {
-            // Only an execution that really runs supersedes the open reviews of older ones (planning/13 E10).
-            var newId = run.Id;
-            var olderExecutions = db.Executions.Where(e => e.RunId == container.Id && e.Id != newId).Select(e => e.Id);
-            await db.ReviewTasks.Where(t => t.Status == ReviewStatus.Open && names.Contains(t.DocumentName) && olderExecutions.Contains(t.ExecutionId))
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, ReviewStatus.Superseded), ct);
-        }
-        await db.SaveChangesAsync(ct);
         return run;
+    }
+
+    private Task SupersedeOlderReviewsAsync(RunSpec spec, Execution run, CancellationToken ct)
+    {
+        var names = spec.Documents.Select(d => d.FileName).ToList();
+        var (runId, newId) = (spec.Run.Id, run.Id);
+        var olderExecutions = db.Executions.Where(e => e.RunId == runId && e.Id != newId).Select(e => e.Id);
+        return db.ReviewTasks.Where(t => t.Status == ReviewStatus.Open && names.Contains(t.DocumentName) && olderExecutions.Contains(t.ExecutionId))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, ReviewStatus.Superseded), ct);
     }
 
     public async Task ApplyEventsAsync(Execution run, JsonArray events, CancellationToken ct)

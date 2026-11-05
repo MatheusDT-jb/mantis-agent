@@ -31,7 +31,7 @@ flowchart LR
     FE -- "REST /api/* + SSE (chat)" --> BE["<b>Backend</b><br/>ASP.NET Core minimal APIs<br/>EF Core · SignalR"]
     BE -- "SignalR /hubs/runs<br/>(live run events)" --> FE
     BE -- "HTTP /v1/* (start run, revalidate,<br/>assist, chat, preview)" --> W["<b>AI worker</b><br/>Python · FastAPI · LangGraph"]
-    W -- "callbacks /internal/runs/{id}/<br/>events · records · artifacts" --> BE
+    W -- "callbacks /internal/executions/{id}/<br/>events · records · artifacts" --> BE
     BE --- DB[("SQLite (dev)<br/>PostgreSQL (prod)")]
     BE --- BL[("Blob store<br/>filesystem / S3")]
     BE -- "OAuth device flow · PAT check" --> GH["GitHub"]
@@ -67,12 +67,12 @@ sequenceDiagram
     BE->>W: POST /v1/runs (documents, golden CSV, callback URL, mode, models)
     loop each document: parse → classify → extract → validate → [investigate] → route
         W->>M: classify (Laya) · extract (Llama) · investigate (Copilot, only if uncertain)
-        W-->>BE: POST /internal/runs/{id}/events (step running/success/warning…)
+        W-->>BE: POST /internal/executions/{id}/events (step running/success/warning…)
         BE-->>FE: SignalR runEvent → dashboard cells update live
     end
-    W-->>BE: POST /internal/runs/{id}/records (one JSON per document)
+    W-->>BE: POST /internal/executions/{id}/records (one JSON per document)
     Note over BE: HUMAN_REVIEW → ReviewTask created
-    W-->>BE: POST /internal/runs/{id}/artifacts (exceptions report, manifest)
+    W-->>BE: POST /internal/executions/{id}/artifacts (exceptions report, manifest)
     BE-->>FE: SignalR runCompleted → completion summary
     User->>FE: open the review, correct a field
     FE->>BE: POST /api/reviews/{id}/resolve
@@ -83,7 +83,7 @@ sequenceDiagram
 | Step | Code |
 |---|---|
 | 1–2 Upload and start | [DocumentsPanel](../frontend/src/components/DocumentsPanel.tsx#L51) → [`api.upload`](../frontend/src/api.ts#L84), [`api.execute`](../frontend/src/api.ts#L92) → [`POST /api/runs/{id}/documents`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L66), [`POST /api/runs/{id}/executions`](../backend/Cae.Backend/Endpoints/RunContainerEndpoints.cs#L89) → [`RunService.StartAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L43) (execution #n) |
-| 3 Hand-off to the worker | [`WorkerClient.StartRunAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L36) → [`start_run`](../ai-worker/app/main.py#L197) → [`_execute_run`](../ai-worker/app/main.py#L218) |
+| 3 Hand-off to the worker | [`WorkerClient.StartRunAsync`](../backend/Cae.Backend/Infrastructure/WorkerClient.cs#L36) → [`start_run`](../ai-worker/app/main.py#L189) → [`_execute_run`](../ai-worker/app/main.py#L208) |
 | 4–6 Pipeline + live events | [`run_batch`](../ai-worker/core/runner.py#L35) → [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110) → [`/internal/…/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L375) → [`RunService.ApplyEventsAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L24) → [`useRunHub`](../frontend/src/hooks.ts#L5) |
 | 7–8 Records and review tasks | [`/internal/…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L389) → [`RunService.UpsertRecordAsync`](../backend/Cae.Backend/Infrastructure/RunService.cs#L150) |
 | 9–10 Artifacts and completion | [`/internal/…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L403) → [CompletionModal](../frontend/src/components/CompletionModal.tsx#L8) |
@@ -261,7 +261,7 @@ flowchart TD
 | Decision | Why | Where |
 |---|---|---|
 | **Minimal APIs** grouped in `Map*` extension classes | Small surface, one file per area, no controller ceremony | [Program.cs](../backend/Cae.Backend/Program.cs), e.g. [`MapRuns`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L22) |
-| **Worker talks back through callbacks** (`/internal/runs/{id}/…`), protected by an internal key | Long runs don't hold an HTTP request open; the backend stays the single writer of state | [`MapInternal`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L360) |
+| **Worker talks back through callbacks** (`/internal/executions/{id}/…`), protected by an internal key | Long runs don't hold an HTTP request open; the backend stays the single writer of state | [`MapInternal`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L360) |
 | **One `RunService`** applies worker events for both real and demo runs | Same code path updates steps, records, review tasks, SignalR and artifacts | [`RunService`](../backend/Cae.Backend/Infrastructure/RunService.cs#L12) |
 | **SignalR hub** `/hubs/runs` with groups per run | Clients `Watch(runId)` and only receive that run's events | [`RunHub`](../backend/Cae.Backend/Infrastructure/Services.cs#L11), [Program.cs](../backend/Cae.Backend/Program.cs#L106) |
 | **SQLite in Development, PostgreSQL in Production-style**; migrations in git, one assembly per provider | Laptop-friendly dev, real database in containers, schema changes reviewed | [`DbProvider`](../backend/Cae.Data/CaeDbContext.cs#L61), [add-migration.ps1](../scripts/add-migration.ps1) |
@@ -320,7 +320,7 @@ flowchart TD
 | Chat | [`GET /api/executions/{id}/chat`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L172) · [`POST` (SSE)](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L176) |
 | Telemetry | [`GET /api/telemetry/summary`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L17) · [`documents`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L21) · [`runs`](../backend/Cae.Backend/Endpoints/TelemetryEndpoints.cs#L27) (executions; filters `runId`, `executionId`, `source`) |
 | Demo (tour) | [`GET /api/demo`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L30) · [`POST /api/demo/run`](../backend/Cae.Backend/Endpoints/DemoEndpoints.cs#L32) (an execution of the account's *Welcome tour* run) |
-| Worker callbacks | [`GET /internal/documents/{id}/content`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L332) · [`POST /internal/runs/{executionId}/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L338) · [`…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L352) · [`…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L366) · [`…/delegations`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L379) |
+| Worker callbacks | [`GET /internal/documents/{id}/content`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L332) · [`POST /internal/executions/{executionId}/events`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L338) · [`…/records`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L352) · [`…/artifacts`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L366) · [`…/delegations`](../backend/Cae.Backend/Endpoints/RunEndpoints.cs#L379) |
 | Realtime | SignalR [`/hubs/runs`](../backend/Cae.Backend/Program.cs#L106): `Watch(executionId)` (owner only) / `Unwatch` → `runEvent`, `recordUpdated`, `runCompleted` |
 
 The interactive API reference (Scalar) is served at `/scalar` in Development.
@@ -514,8 +514,8 @@ flowchart TD
 
 | File | Responsibility | Key symbols |
 |---|---|---|
-| [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background; `local` mode verifies an MCP client's own results), callbacks to the backend, preview, revalidate, review assist, chat, local-execution kit | [`start_run`](../ai-worker/app/main.py#L197), [`_execute_run`](../ai-worker/app/main.py#L218), [`_wire`](../ai-worker/app/main.py#L122), [`local_kit`](../ai-worker/app/main.py#L574), [`revalidate_record`](../ai-worker/app/main.py#L602) |
-| [agents/local.py](../ai-worker/agents/local.py) | Local execution by an MCP client (planning/13 §8.3): its classification and extraction replace the model calls, everything else runs as usual; the kit with the pipeline's prompts and schemas | [`LocalResultModels`](../ai-worker/agents/local.py#L60), [`kit`](../ai-worker/agents/local.py#L88) |
+| [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background), callbacks to the backend (`/internal/executions/{id}/…`), preview, revalidate, review assist, chat, the local-execution kit and verification of an MCP client's own results (`/v1/records/verify`) | [`start_run`](../ai-worker/app/main.py#L189), [`_execute_run`](../ai-worker/app/main.py#L208), [`_wire`](../ai-worker/app/main.py#L119), [`local_kit`](../ai-worker/app/main.py#L563), [`verify_records`](../ai-worker/app/main.py#L595), [`revalidate_record`](../ai-worker/app/main.py#L670) |
+| [agents/local.py](../ai-worker/agents/local.py) | Local execution by an MCP client (planning/13 §8.3): its classification and extraction replace the model calls in the verification, everything else runs as usual; the per-document verification report; the kit with the pipeline's prompts and schemas | [`LocalResultModels`](../ai-worker/agents/local.py#L61), [`verification_report`](../ai-worker/agents/local.py#L89), [`kit`](../ai-worker/agents/local.py#L130) |
 | [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` / `-logout` (Mantis OAuth device flow, OS credential store), `-r` (documents into a new run or `-in` an existing one, executed through the app with the account's saved Run settings), `-runs` (the account's runs), `-tel` (KPIs of a run's executions), `-simple -auth/-r/-logout` (standalone, GitHub Copilot only) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L110), [`cmd_auth`](../ai-worker/app/mantis_cli/commands.py#L166), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L320), [`cmd_runs`](../ai-worker/app/mantis_cli/commands.py#L514), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L541), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L444), [`MantisAuth`](../ai-worker/app/mantis_cli/mantis_oauth.py#L69) |
 | [app/devtools.py](../ai-worker/app/devtools.py) | Developer commands (formerly `cae`): `run` (case deliverable), `eval`, `schema`, `check` | [`run`](../ai-worker/app/devtools.py#L37), [`eval`](../ai-worker/app/devtools.py#L113) |
 | [core/pipeline.py](../ai-worker/core/pipeline.py) | LangGraph graph, stage nodes, events, cancellation | [`RunConfig`](../ai-worker/core/pipeline.py#L63), [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110), [`process`](../ai-worker/core/pipeline.py#L351), [`RunCancelled`](../ai-worker/core/pipeline.py#L45) |
@@ -588,7 +588,7 @@ flowchart TD
     A["① POST /v1/runs → 202"] --> B["② background _execute_run:<br/>download documents, load golden CSV + policy,<br/>build_copilot(mode, models)"]
     B --> C["③ run_batch: for each document"]
     C --> D["④ DocumentPipeline.process<br/>(graph in §3.4)"]
-    D -- "step + usage events (batched)" --> CB1["POST /internal/runs/{id}/events"]
+    D -- "step + usage events (batched)" --> CB1["POST /internal/executions/{id}/events"]
     D --> E["⑤ write_record → POST …/records"]
     E --> C
     C -- "all done" --> F["⑥ write_exceptions + write_manifest → POST …/artifacts"]

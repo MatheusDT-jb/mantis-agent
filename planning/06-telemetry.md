@@ -55,7 +55,7 @@ Human corrections are the closest thing to an accuracy signal (precision proxy) 
 ### Phase 1 — Capture usage in the AI worker
 - Add a small `UsageCollector` that subscribes via `session.on(...)` to `SessionEventType.ASSISTANT_USAGE` and accumulates one entry per LLM call.
 - Use it in `CopilotInvestigator._investigate_once` (including the follow-up prompt) and in `ChatAgent.stream`.
-- Send a new event through the existing `emit` → `POST /internal/runs/{id}/events` channel ([main.py](../ai-worker/app/main.py)):
+- Send a new event through the existing `emit` → `POST /internal/executions/{id}/events` channel ([main.py](../ai-worker/app/main.py)):
   ```json
   {"type": "usage", "document": "07_telecom_norte_jcp_SCAN.pdf", "purpose": "investigate",
    "provider": "copilot", "model": "claude-sonnet-5.5", "input_tokens": 0, "output_tokens": 0,

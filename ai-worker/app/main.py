@@ -1,7 +1,7 @@
 """AI worker HTTP API (called by the .NET backend only).
 
-POST /v1/runs                 start a batch (documents fetched from the backend, events/artifacts posted back);
-                              pipeline_mode "local" verifies results an MCP client produced with its own model
+POST /v1/runs                 start a batch (documents fetched from the backend, events/artifacts posted back)
+POST /v1/records/verify       MCP local execution: verify an MCP client's own results (deterministic, synchronous)
 POST /v1/runs/{id}/cancel     cancel a running batch
 POST /v1/records/revalidate   apply human corrections and re-run rules/routing (no LLM)
 POST /v1/chat                 run-scoped Copilot chat (Server-Sent Events)
@@ -94,20 +94,17 @@ class RunRequest(BaseModel):
     golden_csv: str
     golden_name: str = "golden_records.csv"
     policy_profile: str = "case"
-    callback_url: str = Field(description="Backend base URL for /internal/runs/{run_id}/...")
+    callback_url: str = Field(description="Backend base URL for /internal/executions/{run_id}/... (run_id = the execution id)")
     model: str | None = None
     copilot_model: str | None = None
     use_copilot: bool = True
     # client: classification and extraction are delegated to the MCP client (planning/11 M4)
-    # local: the MCP client already did them with its own model (`local_results`); the server verifies (planning/13 §8.3)
-    pipeline_mode: Literal["hybrid", "copilot", "client", "local"] = "hybrid"
+    pipeline_mode: Literal["hybrid", "copilot", "client"] = "hybrid"
     # per-step models: classify / extract / investigate (Copilot model ids) and local_extract (Ollama model)
     models: dict[str, str | None] = Field(default_factory=dict)
     # Who double-checks uncertain documents: copilot (default, `use_copilot`), the MCP client, or nobody.
     investigator: Literal["copilot", "client", "none"] | None = None
     client_model: str | None = Field(default=None, description="Model the MCP client said it uses (audit only)")
-    # local mode: per document file name, {classification, extraction, model?, usage?} (agents/local.py)
-    local_results: dict[str, dict[str, Any]] | None = None
 
 
 class _Wiring:
@@ -120,17 +117,12 @@ class _Wiring:
 
 
 def _wire(mode: str, use_copilot: bool, investigator: str | None, models: dict[str, str | None], copilot_model: str | None,
-          client_model: str | None, token: str | None, local_results: dict[str, dict[str, Any]] | None = None) -> _Wiring:
+          client_model: str | None, token: str | None) -> _Wiring:
     """Investigator + cloud models for a run (or a resumed MCP document)."""
     from agents.client import ClientInvestigator, ClientPipelineModels
     from agents.factory import build_copilot
     from ports.investigator import NullInvestigator
 
-    if mode == "local":
-        from agents.local import LocalResultModels
-
-        return _Wiring(NullInvestigator("Local execution: the MCP client's results are verified by the rules, not investigated"),
-                       LocalResultModels(local_results or {}, client_model), None)
     copilot_investigates = use_copilot if investigator is None else investigator == "copilot"
     w = build_copilot("hybrid" if mode == "client" else mode, copilot_investigates, token,
                       classify_model=models.get("classify"), extract_model=models.get("extract"),
@@ -199,8 +191,6 @@ async def start_run(req: RunRequest, background: BackgroundTasks, x_internal_key
     _auth(x_internal_key)
     if not LOCAL_MODELS and req.pipeline_mode == "hybrid":
         raise HTTPException(422, NO_LOCAL_MODELS_MSG)
-    if req.pipeline_mode == "local" and not req.local_results:
-        raise HTTPException(422, "local mode needs local_results")
     golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
     if golden.errors:
         raise HTTPException(422, {"golden_errors": golden.errors})
@@ -225,7 +215,7 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
         async def post_events(batch: list[dict]) -> None:
             for attempt in range(3):
                 try:
-                    r = await http.post(f"{base}/internal/runs/{req.run_id}/events", json={"events": batch}, headers=headers)
+                    r = await http.post(f"{base}/internal/executions/{req.run_id}/events", json={"events": batch}, headers=headers)
                     r.raise_for_status()
                     return
                 except Exception as e:  # noqa: BLE001
@@ -267,12 +257,11 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
                     files.append(p)
                 golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
                 wiring = _wire(req.pipeline_mode, req.use_copilot, req.investigator, req.models, req.copilot_model,
-                               req.client_model, token, req.local_results)
+                               req.client_model, token)
                 cfg = RunConfig(run_id=req.run_id, policy=load_policy(req.policy_profile), golden=golden,
                                 model=req.models.get("local_extract") or req.model or DEFAULT_MODEL,
                                 investigator=wiring.investigator, emit=emit, cancelled=lambda: req.run_id in CANCELLED,
-                                # local results go through the same path as client answers (verified, never trusted)
-                                mode="client" if req.pipeline_mode == "local" else req.pipeline_mode, cloud=wiring.cloud)
+                                mode=req.pipeline_mode, cloud=wiring.cloud)
                 out_dir = work / "output"
                 try:
                     result = await run_batch(files, out_dir, cfg)
@@ -281,17 +270,17 @@ async def _execute_run(req: RunRequest, token: str | None) -> None:
                 queue.put_nowait(None)
                 await pump_task
                 for rec in result.records:
-                    await http.post(f"{base}/internal/runs/{req.run_id}/records", headers=headers,
+                    await http.post(f"{base}/internal/executions/{req.run_id}/records", headers=headers,
                                     json=rec.model_dump(mode="json"))
                 if result.pending and not cfg.cancelled():
                     # Paused documents: the backend stores the packets + snapshots and hands them to the MCP client.
-                    r = await http.post(f"{base}/internal/runs/{req.run_id}/delegations", headers=headers, json={
+                    r = await http.post(f"{base}/internal/executions/{req.run_id}/delegations", headers=headers, json={
                         "inputs": result.inputs, "meta": result.meta, "golden_summary": golden.summary,
                         "tasks": [_delegation(d, cfg) for d in result.pending]})
                     r.raise_for_status()
                     return
                 for p in result.outputs:
-                    await http.post(f"{base}/internal/runs/{req.run_id}/artifacts", headers=headers,
+                    await http.post(f"{base}/internal/executions/{req.run_id}/artifacts", headers=headers,
                                     files={"file": (p.name, p.read_bytes(), "application/octet-stream")})
                 await post_events([{"type": "run", "run_id": req.run_id, "status": "artifacts_ready",
                                     "event_id": f"{req.run_id}-artifacts"}])
@@ -580,6 +569,85 @@ async def local_kit(req: KitRequest, x_internal_key: str | None = Header(None)):
         return kit(req.policy_profile)
     except KeyError as e:
         raise HTTPException(422, f"unknown policy profile {req.policy_profile!r}") from e
+
+
+class LocalResult(BaseModel):
+    """What an MCP client's own model produced for one document (the kit's two steps)."""
+    classification: dict[str, Any]
+    extraction: dict[str, Any]
+    model: str | None = None
+    usage: dict[str, Any] | None = None
+    proposed_decision: str | None = Field(default=None, description="The decision the client expects (compared, never applied)")
+
+
+class VerifyRequest(BaseModel):
+    run_id: str = Field(description="The execution the verified records are stored in")
+    documents: list[DocumentRef]
+    results: dict[str, LocalResult] = Field(description="By document file name (a file inside a ZIP / e-mail: its own name)")
+    golden_csv: str
+    golden_name: str = "golden_records.csv"
+    policy_profile: str = "case"
+    callback_url: str = Field(description="Backend base URL to download the documents")
+    client_model: str | None = None
+
+
+@app.post("/v1/records/verify")
+async def verify_records(req: VerifyRequest, x_internal_key: str | None = Header(None)):
+    """MCP local execution (planning/13 §8.3): verifies the results an MCP client produced with its own model.
+
+    Deterministic, no model call: the documents are parsed again from the stored files and the normal pipeline runs with
+    the client's classification and extraction in place of the model calls (grounding, normalization, golden records,
+    rules, confidence caps, routing). Returns the verified records, the step events, the output files and, per document,
+    what was confirmed or changed and why. Documents without a result are not executed."""
+    _auth(x_internal_key)
+    from agents.local import LocalResultModels, verification_report
+    from ports.investigator import NullInvestigator
+
+    if not req.results:
+        raise HTTPException(422, "results is empty")
+    golden = parse_golden_csv(req.golden_csv.encode("utf-8"), source=req.golden_name)
+    if golden.errors:
+        raise HTTPException(422, {"golden_errors": golden.errors})
+    events: list[dict[str, Any]] = []
+
+    def emit(e: dict) -> None:
+        events.append({**e, "event_id": f"{req.run_id}-v{len(events) + 1}"})
+
+    headers = {"X-Internal-Key": INTERNAL_KEY}
+    base = (os.environ.get("CAE_BACKEND_URL") or req.callback_url).rstrip("/")
+    work = Path(tempfile.mkdtemp(prefix=f"cae_verify_{req.run_id}_"))
+    try:
+        files = []
+        async with httpx.AsyncClient(timeout=60) as http:
+            for d in req.documents:
+                url = d.url if d.url.startswith("http") else f"{base}{d.url}"
+                r = await http.get(url, headers=headers)
+                if r.status_code != 200:
+                    raise HTTPException(502, f"could not download {d.file_name} (HTTP {r.status_code})")
+                p = work / Path(d.file_name).name
+                p.write_bytes(r.content)
+                files.append(p)
+        proposals = {name: res.model_dump() for name, res in req.results.items()}
+        cfg = RunConfig(run_id=req.run_id, policy=load_policy(req.policy_profile), golden=golden,
+                        investigator=NullInvestigator("Local execution: the MCP client's results are verified by the rules, "
+                                                      "not investigated"),
+                        emit=emit, mode="client", cloud=LocalResultModels(proposals, req.client_model))
+        result = await run_batch(files, work / "output", cfg)
+        records = [r.model_dump(mode="json") for r in result.records]
+        verification = [verification_report(r, proposals.get(r.document.file_name, {})) for r in result.records]
+        processed = {r.document.file_name for r in result.records}
+        return {
+            "records": records, "events": events,
+            # bytes as written: the content must hash exactly as listed in run_manifest.json
+            "files": [{"name": f.name, "content": f.read_bytes().decode("utf-8")} for f in result.outputs],
+            "summary": {d: sum(1 for r in result.records if r.routing.decision == d)
+                        for d in ("AUTO_APPROVED", "APPROVED_WITH_NOTES", "HUMAN_REVIEW", "REJECTED")},
+            "verification": verification,
+            "unused_results": sorted(set(req.results) - processed),
+        }
+    finally:
+        # downloaded documents and output JSONs are plaintext copies: never leave them in the temp folder (F6)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @app.post("/v1/reports")
