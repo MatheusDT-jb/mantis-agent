@@ -98,4 +98,34 @@ public sealed class WorkerClient(HttpClient http, IOptions<CaeOptions> options)
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
     }
+
+    // ------------------------------------------------------------------ MCP delegation (planning/11 §3)
+
+    /// <summary>Continue a paused document with the client's answer → {status: done, record} | {status: pending, delegation}.</summary>
+    public Task<(JsonObject? Result, string? Error)> ResumeAsync(Guid runId, object payload, string? token, CancellationToken ct) =>
+        PostJsonAsync($"/v1/runs/{runId}/resume", payload, token, ct);
+
+    /// <summary>Every document is finished: the worker writes the run outputs (record JSONs, reports, manifest).</summary>
+    public Task<(JsonObject? Result, string? Error)> FinalizeAsync(Guid runId, object payload, CancellationToken ct) =>
+        PostJsonAsync($"/v1/runs/{runId}/finalize", payload, null, ct);
+
+    /// <summary>An investigation tool over a paused document's snapshot.</summary>
+    public Task<(JsonObject? Result, string? Error)> ToolAsync(string name, object payload, CancellationToken ct) =>
+        PostJsonAsync($"/v1/tools/{Uri.EscapeDataString(name)}", payload, null, ct);
+
+    /// <summary>One page of a document as PNG.</summary>
+    public Task<(JsonObject? Result, string? Error)> PageAsync(object payload, CancellationToken ct) =>
+        PostJsonAsync("/v1/pages", payload, null, ct);
+
+    private async Task<(JsonObject? Result, string? Error)> PostJsonAsync(string path, object payload, string? token, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, path, token);
+        req.Content = JsonContent.Create(payload);
+        using var resp = await http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (resp.IsSuccessStatusCode) return (JsonNode.Parse(body)!.AsObject(), null);
+        string? detail = null;
+        try { detail = (JsonNode.Parse(body) as JsonObject)?["detail"]?.ToString(); } catch (JsonException) { }
+        return (null, detail ?? $"worker returned {(int)resp.StatusCode}");
+    }
 }

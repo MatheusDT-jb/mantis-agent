@@ -32,6 +32,8 @@ var maxDocumentBytes = (long.TryParse(builder.Configuration["max-document-mb"] ?
 // GitHub OAuth App client id (Device Flow enabled). Empty → the UI offers PAT sign-in only.
 var githubClientId = builder.AddParameter("github-client-id", () => builder.Configuration["GitHub:ClientId"] ?? "");
 var llmModel = builder.Configuration["LlmModel"] ?? "llama3.1:8b";
+// MCP endpoint (planning/11): a fixed port in Dev so MCP client configs keep working across restarts (`--mcp-port`).
+var mcpPort = int.TryParse(builder.Configuration["mcp-port"] ?? builder.Configuration["CAE_MCP_PORT"], out var mp) && mp > 0 ? mp : 8765;
 
 if (mode == "Prod") BuildProduction(); else BuildDevelopment();
 
@@ -66,6 +68,8 @@ void BuildDevelopment()
         .WithEnvironment("Blob__Provider", "FileSystem")
         .WithEnvironment("GitHub__ClientId", githubClientId)
         .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
+        .WithHttpEndpoint(port: mcpPort, name: "mcp")
+        .WithEnvironment("Cae__Mcp__Url", "http://localhost:" + mcpPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/mcp")
         .WithExternalHttpEndpoints()
         .WithHttpHealthCheck("/alive");
 
@@ -85,12 +89,14 @@ void BuildDevelopment()
 
     worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
 
-    builder.AddJavaScriptApp("frontend", "../../frontend", "start")
+    var frontend = builder.AddJavaScriptApp("frontend", "../../frontend", "start")
         .WithNpm(install: true)
         .WithReference(backend)
         .WaitFor(backend)
         .WithHttpEndpoint(env: "PORT")
         .WithExternalHttpEndpoints();
+    // Deep links returned to MCP clients (ui_url) point at the web UI.
+    backend.WithEnvironment("Cae__Mcp__PublicBaseUrl", frontend.GetEndpoint("http"));
 }
 
 void BuildProduction()
@@ -144,6 +150,9 @@ void BuildProduction()
         .WithEnvironment("Blob__SecretKey", "cae-local-secret")
         .WithEnvironment("GitHub__ClientId", githubClientId)
         .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
+        // MCP goes through nginx (same origin as the UI): http://localhost:8088/mcp
+        .WithEnvironment("Cae__Mcp__Url", "http://localhost:8088/mcp")
+        .WithEnvironment("Cae__Mcp__PublicBaseUrl", "http://localhost:8088")
         .WithVolume("cae-backend-data", "/data")
         .WithReference(appdb)
         .WaitForCompletion(migrator)

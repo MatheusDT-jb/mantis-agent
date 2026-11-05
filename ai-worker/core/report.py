@@ -114,12 +114,13 @@ def file_hash(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def write_manifest(out_dir: Path, run_id: str, inputs: list[Path], outputs: list[Path], meta: dict) -> Path:
+def write_manifest(out_dir: Path, run_id: str, inputs: list[Path] | list[dict], outputs: list[Path], meta: dict) -> Path:
+    """`inputs`: files, or {"file", "sha256"} entries recorded when a paused MCP run started."""
     manifest = {
         "run_id": run_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
         **meta,
-        "inputs": [{"file": p.name, "sha256": file_hash(p)} for p in inputs],
+        "inputs": [dict(p) if isinstance(p, dict) else {"file": p.name, "sha256": file_hash(p)} for p in inputs],
         "outputs": [{"file": p.name, "sha256": file_hash(p)} for p in outputs],
     }
     p = out_dir / "run_manifest.json"

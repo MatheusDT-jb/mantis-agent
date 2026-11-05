@@ -240,12 +240,16 @@ public static class AccessTokenSetup
             foreach (var s in Scopes.All)
                 o.AddPolicy(Scopes.Policy(s), p => p.RequireAuthenticatedUser().AddRequirements(new ScopeRequirement(s)));
             o.AddPolicy(CookieOnlyPolicy, p => p.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme).RequireAuthenticatedUser());
+            o.AddPolicy(TokenOnlyPolicy, p => p.AddAuthenticationSchemes(AccessTokenDefaults.Scheme).RequireAuthenticatedUser());
         });
         return services;
     }
 
     /// <summary>Token management accepts the browser session only: a token can't create other tokens.</summary>
     public const string CookieOnlyPolicy = "cookie-only";
+
+    /// <summary>The MCP endpoint accepts access tokens only (planning/11 §8): no ambient browser credentials.</summary>
+    public const string TokenOnlyPolicy = "token-only";
 
     public static TBuilder RequireScope<TBuilder>(this TBuilder builder, string scope) where TBuilder : IEndpointConventionBuilder =>
         builder.RequireAuthorization(Scopes.Policy(scope));

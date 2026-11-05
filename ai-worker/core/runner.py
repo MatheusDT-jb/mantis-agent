@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .models import CorporateActionRecord
 from .parsing.registry import SUPPORTED_EXTENSIONS, UnsupportedDocument, expand
-from .pipeline import PIPELINE_VERSION, DocumentPipeline, RunCancelled, RunConfig
-from .report import write_exceptions, write_manifest, write_record
+from .pipeline import PIPELINE_VERSION, DocumentPipeline, PendingDocument, RunCancelled, RunConfig
+from .report import file_hash, write_exceptions, write_manifest, write_record
 
 
 @dataclass
@@ -20,6 +20,10 @@ class RunResult:
     records: list[CorporateActionRecord] = field(default_factory=list)
     outputs: list[Path] = field(default_factory=list)
     out_dir: Path | None = None
+    # Documents paused on a step delegated to the MCP client; the run finishes later via finalize_run.
+    pending: list[PendingDocument] = field(default_factory=list)
+    inputs: list[dict] = field(default_factory=list)
+    meta: dict = field(default_factory=dict)
 
 
 def collect_inputs(paths: list[Path]) -> list[Path]:
@@ -57,6 +61,9 @@ async def run_batch(inputs: list[Path], out_dir: Path, cfg: RunConfig) -> RunRes
                 rec = await pipeline.process(path)
             except RunCancelled:
                 break  # stop at the current document; finished ones keep their outputs
+            if isinstance(rec, PendingDocument):
+                result.pending.append(rec)
+                continue
             if rec.document.sha256 in seen:
                 rec.audit.warnings.append(f"Duplicate of {seen[rec.document.sha256]} (same SHA-256)")
             seen.setdefault(rec.document.sha256, rec.document.file_name)
@@ -66,14 +73,22 @@ async def run_batch(inputs: list[Path], out_dir: Path, cfg: RunConfig) -> RunRes
                       "document": rec.document.file_name, "decision": rec.routing.decision,
                       "priority": rec.routing.priority, "confidence": rec.routing.document_confidence,
                       "output": result.outputs[-1].name, "at": datetime.now(timezone.utc).isoformat()})
-        md, csv_path = write_exceptions(result.records, out_dir, cfg.run_id, cfg.golden.summary)
-        result.outputs += [md, csv_path]
-        manifest = write_manifest(out_dir, cfg.run_id, files, result.outputs, {
+        result.inputs = [{"file": f.name, "sha256": file_hash(f)} for f in files]
+        result.meta = {
             "pipeline_version": PIPELINE_VERSION, "policy_profile": cfg.policy.profile, "extractor_model": cfg.model,
             "investigator": cfg.investigator.name, "golden_records": cfg.golden.summary,
             "supported_extensions": SUPPORTED_EXTENSIONS,
-        })
-        result.outputs.append(manifest)
+        }
+        if result.pending and not cfg.cancelled():
+            # Reports are written once the MCP client has answered every delegated step (finalize_run).
+            cfg.emit({"type": "run", "run_id": cfg.run_id, "status": "awaiting_client",
+                      "pending": [{"record_id": d.record_id, "document": d.document, "kind": d.kind, "stage": d.stage}
+                                  for d in result.pending],
+                      "at": datetime.now(timezone.utc).isoformat()})
+            return result
+        md, csv_path = write_exceptions(result.records, out_dir, cfg.run_id, cfg.golden.summary)
+        result.outputs += [md, csv_path]
+        result.outputs.append(write_manifest(out_dir, cfg.run_id, files, result.outputs, result.meta))
         cfg.emit({"type": "run", "run_id": cfg.run_id, "status": "cancelled" if cfg.cancelled() else "completed",
                   "summary": {d: sum(1 for r in result.records if r.routing.decision == d)
                               for d in ("AUTO_APPROVED", "APPROVED_WITH_NOTES", "HUMAN_REVIEW", "REJECTED")},
@@ -81,3 +96,14 @@ async def run_batch(inputs: list[Path], out_dir: Path, cfg: RunConfig) -> RunRes
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return result
+
+
+def finalize_run(records: list[CorporateActionRecord], out_dir: Path, run_id: str, golden_summary: dict,
+                 inputs: list[dict], meta: dict) -> list[Path]:
+    """Outputs of a run whose documents finished at different times (MCP delegation): the same files run_batch writes."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    outputs = [write_record(r, out_dir) for r in records]
+    md, csv_path = write_exceptions(records, out_dir, run_id, golden_summary)
+    outputs += [md, csv_path]
+    outputs.append(write_manifest(out_dir, run_id, inputs, outputs, meta))
+    return outputs

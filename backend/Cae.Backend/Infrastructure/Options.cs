@@ -30,8 +30,28 @@ public class CaeOptions
     /// <summary>Mark the session cookie Secure (on behind TLS, e.g. AWS). Plain-HTTP local environments keep it off.</summary>
     public bool SecureCookies { get; set; }
     public Security.EncryptionOptions Encryption { get; set; } = new();
+    public McpOptions Mcp { get; set; } = new();
 
     public long MaxUploadRequestBytes => MaxDocumentBytes * MaxDocumentsPerUpload + 1024 * 1024;
+}
+
+/// <summary>MCP interface (planning/11). Bound from <c>Cae:Mcp</c>.</summary>
+public class McpOptions
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>Delegated tasks still pending after this resolve as unavailable (document → human review).</summary>
+    public TimeSpan TaskTtl { get; set; } = TimeSpan.FromHours(24);
+    /// <summary>Total decoded size of the documents of one execute-workflow call.</summary>
+    public long MaxCallBytes { get; set; } = 40 * 1024 * 1024;
+    public int MaxDocumentsPerCall { get; set; } = 50;
+    /// <summary>Document text inlined in a task packet; longer documents are read with get-page-text.</summary>
+    public int PacketTextLimit { get; set; } = 30_000;
+    /// <summary>MCP tool calls per token per minute.</summary>
+    public int CallsPerMinute { get; set; } = 120;
+    /// <summary>Public base URL of the web UI (ui_url deep links); defaults to the request origin.</summary>
+    public string? PublicBaseUrl { get; set; }
+    /// <summary>MCP endpoint URL shown to users (fixed port in Dev, set by the AppHost); defaults to this origin + /mcp.</summary>
+    public string? Url { get; set; }
 }
 
 public class BlobOptions

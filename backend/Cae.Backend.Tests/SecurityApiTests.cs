@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cae.Backend.Tests;
@@ -24,7 +25,8 @@ public sealed class ApiHost : IDisposable
     private readonly Dictionary<string, string?> _previous = new();
     private readonly bool _ownsData;
 
-    public ApiHost(Dictionary<string, string>? settings = null, string? dataDir = null)
+    public ApiHost(Dictionary<string, string>? settings = null, string? dataDir = null,
+        Action<IServiceCollection>? services = null)
     {
         _ownsData = dataDir is null;
         DataDir = dataDir ?? Path.Combine(Path.GetTempPath(), "mantis-test-" + Guid.NewGuid().ToString("N")[..8]);
@@ -40,7 +42,9 @@ public sealed class ApiHost : IDisposable
         };
         foreach (var (k, v) in settings ?? []) env[k] = v;
         foreach (var (k, v) in env) { _previous[k] = Environment.GetEnvironmentVariable(k); Environment.SetEnvironmentVariable(k, v); }
-        Factory = new WebApplicationFactory<Program>();
+        var factory = new WebApplicationFactory<Program>();
+        Factory = services is null ? factory
+            : factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => services(s)));
         try { Factory.CreateClient().Dispose(); } // start the host now, while the variables are set
         catch { Restore(); throw; }
     }

@@ -405,3 +405,10 @@ table.grid.tele-docs td.doc-name { max-width: 240px; overflow: hidden; text-over
 .token-item .pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--panel-alt); border: 1px solid var(--border); }
 .token-item .pill.active { color: #2d7600; border-color: #82b366; }
 .token-item .pill.revoked, .token-item .pill.expired { color: #b20000; border-color: #b85450; }
+
+/* MCP (planning/11): runs started over MCP and steps handed to the client's AI */
+.status-icon.awaiting_client { color: var(--primary); }
+.cell.awaiting_client { background: var(--primary-soft); }
+.badge.awaiting_client { background: var(--primary-soft); color: var(--primary); }
+.badge.mcp { background: var(--panel-alt); color: var(--muted); border: 1px solid var(--border); }
+.awaiting-note { margin: 4px 0; padding: 6px 8px; border-left: 3px solid var(--primary); background: var(--primary-soft); border-radius: 4px; }

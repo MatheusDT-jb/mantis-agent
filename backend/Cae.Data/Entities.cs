@@ -8,6 +8,8 @@ public static class RunStatus
     public const string Completed = "completed";
     public const string Failed = "failed";
     public const string Cancelled = "cancelled";
+    /// <summary>Every document is finished or paused on a step delegated to the MCP client (planning/11 §3.3).</summary>
+    public const string AwaitingClient = "awaiting_client";
 }
 
 public static class ReviewStatus
@@ -94,6 +96,14 @@ public class Run
     public string PipelineMode { get; set; } = "hybrid";
     /// <summary>Models chosen per step: classify / extract / investigate (Copilot) and local_extract (Ollama).</summary>
     public string? ModelsJson { get; set; }
+    /// <summary>Interface that started the run: ui | mcp | cli.</summary>
+    public string Source { get; set; } = "ui";
+    /// <summary>Who double-checks uncertain documents: copilot | client (the MCP caller's provider) | none. Null = legacy (UseCopilot).</summary>
+    public string? Investigator { get; set; }
+    /// <summary>MCP client info (label, model) from execute-workflow, kept for the audit trail.</summary>
+    public string? ClientInfoJson { get; set; }
+    /// <summary>Delegated runs: input hashes + manifest metadata recorded by the worker, used to write the outputs at the end (encrypted).</summary>
+    public string? WorkerStateJson { get; set; }
     public Guid GoldenSetId { get; set; }
     public GoldenSet? GoldenSet { get; set; }
     public string? StartedBy { get; set; }
@@ -272,4 +282,41 @@ public class EncryptionKeyCheck
     public string KeyId { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? RetiredAt { get; set; }
+}
+
+public static class DelegatedTaskStatus
+{
+    public const string Pending = "pending";
+    public const string Applied = "applied";
+    public const string Skipped = "skipped";
+    public const string Expired = "expired";
+    public const string Cancelled = "cancelled";
+}
+
+/// <summary>
+/// A pipeline step handed to the MCP client (planning/11 §3, §5): the packet it was given, the paused document state, and
+/// its answer verbatim. Packet, snapshot, answer and tool calls carry document values and are encrypted at rest.
+/// </summary>
+public class DelegatedTask
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid RunId { get; set; }
+    public string DocumentName { get; set; } = "";
+    public string RecordId { get; set; } = "";
+    /// <summary>investigate | classify | extract</summary>
+    public string Kind { get; set; } = "";
+    /// <summary>Pipeline stage the document resumes from.</summary>
+    public string Stage { get; set; } = "";
+    public string Status { get; set; } = DelegatedTaskStatus.Pending;
+    public string PacketJson { get; set; } = "{}";
+    public string SnapshotJson { get; set; } = "{}";
+    public string? AnswerJson { get; set; }
+    public string? UsageJson { get; set; }
+    /// <summary>Investigation tool calls the client made for this task (MCP tools), stored in the record's investigation.</summary>
+    public string? ToolCallsJson { get; set; }
+    public string? Error { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+    public string? ResolvedBy { get; set; }
 }

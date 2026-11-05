@@ -1040,10 +1040,11 @@
         },
         "pipeline_mode": {
           "default": "hybrid",
-          "description": "hybrid: Laya classifies, Ollama extracts, Copilot investigates; copilot: Copilot classifies, extracts and investigates (no local models besides OCR)",
+          "description": "hybrid: Laya classifies, Ollama extracts, Copilot investigates; copilot: Copilot classifies, extracts and investigates (no local models besides OCR); client: an MCP client's own AI provider classifies and extracts (planning/11 M4)",
           "enum": [
             "hybrid",
-            "copilot"
+            "copilot",
+            "client"
           ],
           "title": "Pipeline Mode",
           "type": "string"

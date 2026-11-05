@@ -205,21 +205,26 @@ class CopilotInvestigator:
                 inv.error = "Copilot returned no message"
                 return inv
             inv.tool_calls = log
-            if not verdict.get("fields") and not (verdict.get("classification") or {}).get("verdict"):
-                inv.error = f"Copilot returned no structured verdict: {content[:160]!r}"
-                return inv
-            inv.summary = str(verdict.get("summary", ""))[:1500]
-            c = verdict.get("classification") or {}
-            inv.classification_verdict = json.dumps(c, ensure_ascii=False)
-            inv.verdicts = [FieldVerdict(field=v["field"], verdict=v["verdict"], value=v.get("value"),
-                                         confidence_after=float(v.get("confidence_after", 0)),
-                                         evidence_quotes=list(v.get("evidence_quotes") or [])[:5], note=v.get("note", ""))
-                            for v in verdict.get("fields") or [] if v.get("field") in ctx.fields]
-            return inv
+            return apply_verdict(inv, ctx, verdict, content, "Copilot")
         except Exception as e:  # noqa: BLE001
             inv.tool_calls = log
             inv.error = f"{type(e).__name__}: {str(e)[:300]}"
             return inv
+
+
+def apply_verdict(inv: Investigation, ctx: InvestigationContext, verdict: dict, content: str, who: str) -> Investigation:
+    """Structured verdict (VERDICT_SCHEMA) → Investigation. Shared by Copilot and MCP-client answers."""
+    if not verdict.get("fields") and not (verdict.get("classification") or {}).get("verdict"):
+        inv.error = f"{who} returned no structured verdict: {content[:160]!r}"
+        return inv
+    inv.summary = str(verdict.get("summary", ""))[:1500]
+    c = verdict.get("classification") or {}
+    inv.classification_verdict = json.dumps(c, ensure_ascii=False)
+    inv.verdicts = [FieldVerdict(field=v["field"], verdict=v["verdict"], value=v.get("value"),
+                                 confidence_after=float(v.get("confidence_after", 0)),
+                                 evidence_quotes=list(v.get("evidence_quotes") or [])[:5], note=v.get("note", ""))
+                    for v in verdict.get("fields") or [] if v.get("field") in ctx.fields]
+    return inv
 
 
 def _verdict_gaps(ctx: InvestigationContext, verdict: dict) -> list[str]:

@@ -16,7 +16,7 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from ports.investigator import InvestigationContext, Investigator, NullInvestigator, PipelineModels
+from ports.investigator import DelegationRequired, InvestigationContext, Investigator, NullInvestigator, PipelineModels
 
 from . import classify as classify_mod
 from . import extract as extract_mod
@@ -29,7 +29,15 @@ from .grounding import ground, verify_quote
 from .llm import laya_client
 from .llm.ollama_client import DEFAULT_MODEL, LLMUnavailable
 from .models import (
-    Annotation, Audit, Classification, CorporateActionRecord, DocumentInfo, Evidence, Investigation, Routing, RunInfo,
+    Annotation,
+    Audit,
+    Classification,
+    CorporateActionRecord,
+    DocumentInfo,
+    Evidence,
+    Investigation,
+    Routing,
+    RunInfo,
     Validation,
 )
 from .parsing.document import ParsedDocument
@@ -46,15 +54,19 @@ class RunCancelled(Exception):
     """The user cancelled the run; raised between stages so the current document stops cleanly."""
 
 
-def _caused_by(e: BaseException, kind: type[BaseException]) -> bool:
+def _find(e: BaseException, kind: type[BaseException]) -> BaseException | None:
     seen: set[int] = set()
     cur: BaseException | None = e
     while cur is not None and id(cur) not in seen:
         if isinstance(cur, kind):
-            return True
+            return cur
         seen.add(id(cur))
         cur = cur.__cause__ or cur.__context__
-    return False
+    return None
+
+
+def _caused_by(e: BaseException, kind: type[BaseException]) -> bool:
+    return _find(e, kind) is not None
 
 Emit = Callable[[dict[str, Any]], None]
 
@@ -69,20 +81,27 @@ class RunConfig:
     work_dir: Path = Path(".cache")
     emit: Emit = lambda e: None  # noqa: E731
     cancelled: Callable[[], bool] = lambda: False  # noqa: E731
-    # "hybrid": Laya classifies, Ollama (`model`) extracts · "copilot": `cloud` classifies and extracts
+    # "hybrid": Laya classifies, Ollama (`model`) extracts · "copilot": `cloud` (Copilot) classifies and extracts ·
+    # "client": `cloud` is the MCP client (planning/11 M4)
     mode: str = "hybrid"
     cloud: PipelineModels | None = None
+    # Resumed MCP documents keep the model names recorded when the run started.
+    models_info: dict[str, str | None] | None = None
 
     @property
     def copilot_only(self) -> bool:
-        return self.mode == "copilot"
+        """No local models: classification and extraction come from `cloud` (Copilot or the MCP client)."""
+        return self.mode in ("copilot", "client")
 
     def models(self) -> dict[str, str | None]:
+        if self.models_info:
+            return dict(self.models_info)
         inv = f"{self.investigator.name}:{getattr(self.investigator, 'model', None) or 'default'}"
         if self.copilot_only:
             cloud = self.cloud
-            return {"classifier": f"copilot:{(cloud.classify_model if cloud else None) or 'default'}",
-                    "extractor": f"copilot:{(cloud.extract_model if cloud else None) or 'default'}",
+            prefix = cloud.name if cloud else self.mode
+            return {"classifier": f"{prefix}:{(cloud.classify_model if cloud else None) or 'default'}",
+                    "extractor": f"{prefix}:{(cloud.extract_model if cloud else None) or 'default'}",
                     "investigator": inv}
         return {"classifier": f"convaiinnovations/laya:{laya_client.LAYA_MODEL}" if laya_client.ENABLED
                 else "keywords-only (Laya disabled)",
@@ -107,9 +126,24 @@ class DocState(TypedDict, total=False):
     usage: list[usage_mod.UsageEntry]
 
 
+@dataclass
+class PendingDocument:
+    """A document paused on a step delegated to the MCP client (planning/11 §3)."""
+    record_id: str
+    document: str
+    kind: str
+    stage: str
+    packet: dict[str, Any]
+    state: dict[str, Any]
+
+
 class DocumentPipeline:
     def __init__(self, cfg: RunConfig):
         self.cfg = cfg
+        self.graph = self._build("parse")
+        self._graphs: dict[str, Any] = {"parse": self.graph}
+
+    def _build(self, entry: str):
         g = StateGraph(DocState)
         g.add_node("parse", self._parse)
         g.add_node("classify", self._classify)
@@ -117,7 +151,7 @@ class DocumentPipeline:
         g.add_node("validate", self._validate)
         g.add_node("investigate", self._investigate)
         g.add_node("route", self._route)
-        g.set_entry_point("parse")
+        g.set_entry_point(entry)
         g.add_conditional_edges("parse", lambda s: "rejected" if s.get("error") else "ok", {"rejected": END, "ok": "classify"})
         g.add_conditional_edges("classify", lambda s: "rejected" if s.get("error") else "ok", {"rejected": END, "ok": "extract"})
         g.add_conditional_edges("extract", lambda s: "rejected" if s.get("error") else "ok", {"rejected": END, "ok": "validate"})
@@ -125,7 +159,7 @@ class DocumentPipeline:
                                 {"investigate": "investigate", "route": "route"})
         g.add_edge("investigate", "route")
         g.add_edge("route", END)
-        self.graph = g.compile()
+        return g.compile()
 
     # ------------------------------------------------------------------ helpers
     def _emit(self, s: DocState, stage: str, status: str, message: str = "", **extra) -> None:
@@ -147,6 +181,12 @@ class DocumentPipeline:
         t0 = time.perf_counter()
         try:
             update, status, msg = await fn()
+        except DelegationRequired as d:
+            # Pause this document: the MCP client answers the step, then the worker resumes from this stage.
+            ms = int((time.perf_counter() - t0) * 1000)
+            d.stage, d.state = stage, dict(s)
+            self._emit(s, stage, "awaiting_client", f"{d.kind} delegated to the MCP client", duration_ms=ms)
+            raise
         except (LLMUnavailable, Exception) as e:  # noqa: BLE001
             ms = int((time.perf_counter() - t0) * 1000)
             self._emit(s, stage, "failed", f"{type(e).__name__}: {e}", duration_ms=ms)
@@ -179,7 +219,8 @@ class DocumentPipeline:
                 cls = classify_mod.classify_with_model(s["doc"], mv)
                 status = "warning" if cls.conflict or cls.confidence < self.cfg.policy.classification_accept else "success"
                 msg = f"{cls.event_type} ({cls.confidence:.2f})" + (f" — title says {cls.declared_type_in_title}" if cls.conflict else "")
-                msg += f"; Copilot {mv.model} {mv.label} ({mv.probability:.2f})" if mv else "; Copilot gave no answer (keywords only)"
+                who = self._cloud_label()
+                msg += f"; {who} {mv.model} {mv.label} ({mv.probability:.2f})" if mv else f"; {who} gave no answer (keywords only)"
                 if cls.keyword_label and cls.keyword_label != cls.event_type:
                     msg += f"; keywords {cls.keyword_label}"
                 elif mv and mv.label != cls.event_type:
@@ -214,7 +255,7 @@ class DocumentPipeline:
                 out = build_fields(s["doc"], cls.event_type, res)
                 n = sum(1 for f in out.fields.values() if f.status in ("EXTRACTED", "INFERRED"))
                 return ({"fields": out.fields, "usage": self._usage(s, entries)}, "success",
-                        f"{n} fields extracted by Copilot {res.model} and grounded")
+                        f"{n} fields extracted by {self._cloud_label()} {res.model} and grounded")
             collector = usage_mod.UsageCollector(purpose="extract", provider="local")
             with usage_mod.collecting(collector):
                 res = await asyncio.to_thread(extract_mod.run_llm_extraction, s["doc"], cls.event_type, self.cfg.model)
@@ -230,6 +271,9 @@ class DocumentPipeline:
                      "usage": self._usage(s, collector.entries)},
                     "success", f"{n} fields extracted and grounded" + (f"; re-asked {', '.join(refined)}" if refined else ""))
         return await self._timed(s, "extract", run)
+
+    def _cloud_label(self) -> str:
+        return "MCP client" if self.cfg.mode == "client" else "Copilot"
 
     def _run_rules(self, s: DocState, fields: dict, cls: Classification):
         ctx = RuleContext(fields=fields, event_type=cls.event_type, golden=self.cfg.golden, policy=self.cfg.policy,
@@ -275,6 +319,7 @@ class DocumentPipeline:
 
     def _merge_verdicts(self, s: DocState, inv: Investigation) -> bool:
         doc, fields, cls = s["doc"], s["fields"], s["classification"]
+        who = "mcp-client" if inv.agent == "mcp-client" else "copilot"
         changed = False
         for v in inv.verdicts:
             f = fields.get(v.field)
@@ -289,7 +334,7 @@ class DocumentPipeline:
                 prior = (c.llm if c.llm is not None else 0.97) * (c.evidence or 0.0) * (c.ocr if c.ocr is not None else 1.0)
                 f.confidence.investigation = round(max(conf, prior), 4)
                 f.evidence.extend(verified[:1])
-                f.annotations.append(Annotation(author="copilot", verdict="CONFIRMED", text=v.note or "Confirmed",
+                f.annotations.append(Annotation(author=who, verdict="CONFIRMED", text=v.note or "Confirmed",
                                                 evidence_verified=True))
                 changed = True
             elif v.verdict == "CORRECTED" and verified and v.value:
@@ -301,14 +346,14 @@ class DocumentPipeline:
                     f.value, f.raw_text, f.status = to_jsonable(typed), v.value, "EXTRACTED"
                     f.evidence = evs + verified[:1]
                     f.confidence.evidence, f.confidence.investigation, f.confidence.llm = score, conf, None
-                    f.annotations.append(Annotation(author="copilot", verdict="CORRECTED", evidence_verified=True,
+                    f.annotations.append(Annotation(author=who, verdict="CORRECTED", evidence_verified=True,
                                                     text=f"{old!r} → {f.value!r}. {v.note}"))
                     changed = True
                 else:
-                    f.annotations.append(Annotation(author="copilot", verdict="NOTE", evidence_verified=False,
+                    f.annotations.append(Annotation(author=who, verdict="NOTE", evidence_verified=False,
                                                     text=f"Proposed '{v.value}' rejected: not grounded in the source. {v.note}"))
             else:
-                f.annotations.append(Annotation(author="copilot", verdict="UNRESOLVED" if v.verdict == "UNRESOLVED" else "NOTE",
+                f.annotations.append(Annotation(author=who, verdict="UNRESOLVED" if v.verdict == "UNRESOLVED" else "NOTE",
                                                 evidence_verified=bool(verified),
                                                 text=(v.note or v.verdict) + ("" if verified or v.verdict == "UNRESOLVED"
                                                                               else " (evidence could not be verified)")))
@@ -348,15 +393,31 @@ class DocumentPipeline:
         return await self._timed(s, "route", run)
 
     # ------------------------------------------------------------------ public
-    async def process(self, path: Path) -> CorporateActionRecord:
+    async def process(self, path: Path) -> CorporateActionRecord | PendingDocument:
         record_id = f"{path.stem}#1"
         state: DocState = {"path": str(path), "record_id": record_id, "timings": {}}
+        return await self._invoke(self.graph, state)
+
+    async def resume(self, state: DocState, stage: str) -> CorporateActionRecord | PendingDocument:
+        """Continue a paused document from `stage` (the delegated step), with the answer loaded in the client port."""
+        if stage not in ("classify", "extract", "investigate"):
+            raise ValueError(f"cannot resume at stage {stage!r}")
+        if stage not in self._graphs:
+            self._graphs[stage] = self._build(stage)
+        return await self._invoke(self._graphs[stage], state)
+
+    async def _invoke(self, graph, state: DocState) -> CorporateActionRecord | PendingDocument:
         try:
-            final: DocState = await self.graph.ainvoke(state)
+            final: DocState = await graph.ainvoke(state)
         except Exception as e:
-            # LangGraph may wrap exceptions raised inside nodes: surface a cancellation as such.
+            # LangGraph may wrap exceptions raised inside nodes: surface a delegation / cancellation as such.
+            d = _find(e, DelegationRequired)
+            if isinstance(d, DelegationRequired) and d.state is not None:
+                st = d.state
+                return PendingDocument(record_id=st["record_id"], document=Path(st["path"]).name, kind=d.kind,
+                                       stage=d.stage or "", packet=d.packet, state=st)
             if self.cfg.cancelled() or _caused_by(e, RunCancelled):
-                raise RunCancelled(f"run cancelled while processing {path.name}") from e
+                raise RunCancelled(f"run cancelled while processing {Path(state['path']).name}") from e
             raise
         return self._to_record(final)
 
@@ -372,7 +433,8 @@ class DocumentPipeline:
             mime, _ = sniff(path)
             info = DocumentInfo(file_name=path.name, sha256=sha256_of(path), mime_type=mime, size_bytes=path.stat().st_size)
         run = RunInfo(run_id=cfg.run_id, processed_at=datetime.now(timezone.utc).isoformat(), pipeline_version=PIPELINE_VERSION,
-                      policy_profile=cfg.policy.profile, pipeline_mode="copilot" if cfg.copilot_only else "hybrid",
+                      policy_profile=cfg.policy.profile,
+                      pipeline_mode=cfg.mode if cfg.mode in ("copilot", "client") else "hybrid",
                       models=cfg.models(), golden_records=cfg.golden.summary)
         prompts = ({"classify": "classify.copilot.v1", "extract": "extract.copilot.v1"} if cfg.copilot_only else
                    {"classify": classify_mod.PROMPT_VERSION, "laya": laya_client.QUESTION_VERSION,

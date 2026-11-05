@@ -1,6 +1,8 @@
 using Cae.Backend.Endpoints;
 using Cae.Backend.Infrastructure;
+using Cae.Backend.Infrastructure.Mcp;
 using Cae.Backend.Infrastructure.Security;
+using Cae.Backend.Mcp;
 using Cae.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -74,6 +76,9 @@ builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<DelegationService>();
+builder.Services.AddHostedService<DelegationExpiryService>();
+if (cae.Mcp.Enabled) builder.Services.AddMantisMcp(cae);
 if (ring is not null) builder.Services.AddScoped<EncryptionMigration>();
 if (builder.Configuration["Blob:Provider"] == "S3") builder.Services.AddSingleton<S3BlobStore>();
 else builder.Services.AddSingleton<FileSystemBlobStore>();
@@ -127,8 +132,10 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+if (cae.Mcp.Enabled) app.UseMcpOriginCheck(cae);
 app.UseAuthentication();
 app.UseAuthorization();
+if (cae.Mcp.Enabled) app.UseRateLimiter();
 
 // CSRF guard: cookie-authenticated, state-changing /api calls must carry a custom header (it can't be sent cross-site
 // without a CORS preflight). Bearer requests are exempt: they carry no automatic credentials. "web" is the browser UI,
@@ -153,7 +160,7 @@ if (isDev)
     app.MapScalarApiReference("/scalar", o => o.WithTitle("Mantis API")).AllowAnonymous();
 }
 app.MapDefaultEndpoints();
-app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, CancellationToken ct) =>
+app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, HttpContext http, CancellationToken ct) =>
     Results.Ok(new
     {
         mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider,
@@ -163,6 +170,10 @@ app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, Ca
             maxDocumentBytes = o.Value.MaxDocumentBytes, maxDocumentsPerUpload = o.Value.MaxDocumentsPerUpload,
             maxGoldenBytes = o.Value.MaxGoldenBytes, maxGoldenRows = o.Value.MaxGoldenRows,
         },
+        // MCP endpoint for the "Connect via MCP" snippet: a fixed port in Dev (AppHost), else this origin + /mcp.
+        mcp = o.Value.Mcp.Enabled
+            ? new { url = o.Value.Mcp.Url ?? $"{http.Request.Scheme}://{http.Request.Host}{McpSetup.Path}" }
+            : null,
         worker = await worker.HealthAsync(ct),
     })).AllowAnonymous();
 app.MapAuth();
@@ -174,6 +185,7 @@ app.MapTelemetry();
 app.MapDemo();
 app.MapInternal();
 app.MapHub<RunHub>("/hubs/runs").RequireScope(Scopes.RunsRead);
+if (cae.Mcp.Enabled) app.MapMantisMcp(cae);
 
 app.Run();
 

@@ -15,6 +15,8 @@ export default defineConfig({
       '/hubs': { target: backend, changeOrigin: true, ws: true },
       '/scalar': { target: backend, changeOrigin: true },
       '/openapi': { target: backend, changeOrigin: true },
+      // MCP (planning/11): the UI origin serves it too; clients usually use the fixed port printed by the start script.
+      '/mcp': { target: backend, changeOrigin: true },
     },
   },
 })

@@ -34,11 +34,17 @@ export default function TelemetryModal() {
         <input type="date" value={filter.to ?? ''} onChange={(e) => setFilter({ ...filter, to: e.target.value || undefined })} />
         <select value={filter.runId ?? ''} onChange={(e) => setFilter({ ...filter, runId: e.target.value || undefined })}>
           <option value="">{t('tele.allRuns')}</option>
-          {(runs.data ?? []).map((r) => (
+          {(runs.data ?? []).filter((r) => !filter.source || r.source === filter.source).map((r) => (
             <option key={r.id} value={r.id}>{t('tele.runOption', { id: r.shortId, date: new Date(r.createdAt).toLocaleString(locale()), n: r.documents })}</option>
           ))}
         </select>
-        {(filter.from || filter.to || filter.runId) && <button className="btn small" onClick={() => setFilter({})}>{t('tele.clear')}</button>}
+        <select value={filter.source ?? ''} title={t('tele.sourceTitle')} onChange={(e) => setFilter({ ...filter, source: e.target.value || undefined })}>
+          <option value="">{t('tele.allSources')}</option>
+          <option value="ui">{t('tele.sourceUi')}</option>
+          <option value="mcp">MCP</option>
+          <option value="cli">CLI</option>
+        </select>
+        {(filter.from || filter.to || filter.runId || filter.source) && <button className="btn small" onClick={() => setFilter({})}>{t('tele.clear')}</button>}
         <span className="grow" />
         <div className="tabs-inline">
           <button className={`btn small ${tab === 'overview' ? 'primary' : ''}`} onClick={() => setTab('overview')}>{t('tele.overview')}</button>

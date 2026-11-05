@@ -8,6 +8,7 @@ const ICON: Record<string, string> = {
   warning: 'warning',
   failed: 'error',
   needs_human: 'person',
+  awaiting_client: 'debug-pause',
   running: 'loading',
   queued: 'circle-large-outline',
   skipped: 'circle-slash',

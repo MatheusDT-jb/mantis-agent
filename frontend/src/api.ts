@@ -62,7 +62,7 @@ export interface AccessTokenItem {
 }
 
 export const api = {
-  status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; encryption?: boolean; limits?: Limits; worker?: WorkerHealth | null }>('GET', '/api/status'),
+  status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; encryption?: boolean; limits?: Limits; mcp?: { url: string } | null; worker?: WorkerHealth | null }>('GET', '/api/status'),
   // access tokens (scripts / MCP clients)
   tokens: () => request<{ scopes: string[]; presets: Record<string, string[]>; defaultDays: number; maxDays: number; tokens: AccessTokenItem[] }>('GET', '/api/me/tokens'),
   createToken: (name: string, scopes: string[], expiresInDays: number) =>
@@ -134,7 +134,7 @@ export const api = {
   telemetryRuns: () => request<TelemetryRun[]>('GET', '/api/telemetry/runs'),
 }
 
-export interface TelemetryFilter { from?: string; to?: string; runId?: string }
+export interface TelemetryFilter { from?: string; to?: string; runId?: string; source?: string }
 
 export interface WorkerHealth {
   status: string
@@ -157,6 +157,7 @@ function telemetryQuery(f: TelemetryFilter) {
     p.set('to', end.toISOString())
   }
   if (f.runId) p.set('runId', f.runId)
+  if (f.source) p.set('source', f.source)
   const s = p.toString()
   return s ? `?${s}` : ''
 }

@@ -21,6 +21,7 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
     public DbSet<AiUsage> AiUsages => Set<AiUsage>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<EncryptionKeyCheck> EncryptionKeyChecks => Set<EncryptionKeyCheck>();
+    public DbSet<DelegatedTask> DelegatedTasks => Set<DelegatedTask>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -68,6 +69,14 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
         b.Entity<AccessToken>().Property(t => t.Scopes).HasMaxLength(500);
         b.Entity<EncryptionKeyCheck>().HasKey(k => k.KeyId);
         b.Entity<EncryptionKeyCheck>().Property(k => k.KeyId).HasMaxLength(32);
+        b.Entity<Run>().Property(r => r.Source).HasMaxLength(10);
+        b.Entity<Run>().Property(r => r.Investigator).HasMaxLength(10);
+        b.Entity<DelegatedTask>().HasIndex(t => new { t.RunId, t.Status });
+        b.Entity<DelegatedTask>().HasIndex(t => new { t.Status, t.ExpiresAt });
+        b.Entity<DelegatedTask>().HasOne<Run>().WithMany().HasForeignKey(t => t.RunId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DelegatedTask>().Property(t => t.Kind).HasMaxLength(20);
+        b.Entity<DelegatedTask>().Property(t => t.Stage).HasMaxLength(20);
+        b.Entity<DelegatedTask>().Property(t => t.Status).HasMaxLength(20);
 
         // Encryption at rest (planning/10 §1.1, D3): crucial data and every derived copy of the same values.
         // These columns can't be filtered, sorted or indexed in SQL; the code only loads and parses them.
@@ -86,6 +95,9 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
         Encrypt(b.Entity<ChatMessage>().Property(x => x.MetaJson!), DataClass.Derived);
         Encrypt(b.Entity<RunStep>().Property(x => x.Log), DataClass.Derived);
         Encrypt(b.Entity<AuditEvent>().Property(x => x.DataJson!), DataClass.Audit);
+        Encrypt(b.Entity<Run>().Property(x => x.WorkerStateJson!), DataClass.Mcp);
+        foreach (var p in new[] { "PacketJson", "SnapshotJson", "AnswerJson", "ToolCallsJson" })
+            b.Entity<DelegatedTask>().Property<string>(p).HasConversion(new EncryptedConverter(DataClass.Mcp));
     }
 
     private static void Encrypt(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<string> p, string purpose) =>
@@ -98,12 +110,13 @@ public class CaeDbContext(DbContextOptions<CaeDbContext> options) : DbContext(op
         (typeof(GoldenRecord), ["Emissor", "Cnpj", "Isin", "Ticker", "Classe", "SegmentoListagem", "Status"]),
         (typeof(Document), ["Sha256"]),
         (typeof(Record), ["PayloadJson"]),
-        (typeof(Run), ["SummaryJson"]),
+        (typeof(Run), ["SummaryJson", "WorkerStateJson"]),
         (typeof(ReviewTask), ["ReasonsJson", "Justification"]),
         (typeof(Correction), ["OldValue", "NewValue", "Justification"]),
         (typeof(ChatMessage), ["Content", "MetaJson"]),
         (typeof(RunStep), ["Log"]),
         (typeof(AuditEvent), ["DataJson"]),
+        (typeof(DelegatedTask), ["PacketJson", "SnapshotJson", "AnswerJson", "ToolCallsJson"]),
     ];
 }
 

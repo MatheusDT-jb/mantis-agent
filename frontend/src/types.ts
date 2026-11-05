@@ -1,4 +1,4 @@
-export type StepStatus = 'queued' | 'running' | 'success' | 'warning' | 'failed' | 'skipped' | 'needs_human'
+export type StepStatus = 'queued' | 'running' | 'success' | 'warning' | 'failed' | 'skipped' | 'needs_human' | 'awaiting_client'
 
 export interface DocumentItem {
   id: string
@@ -72,7 +72,7 @@ export interface RecordSummary {
 export interface RunDetail {
   id: string
   shortId: string
-  status: 'queued' | 'running' | 'finalizing' | 'completed' | 'failed' | 'cancelled'
+  status: 'queued' | 'running' | 'finalizing' | 'completed' | 'failed' | 'cancelled' | 'awaiting_client'
   message?: string
   policyProfile: string
   useCopilot: boolean
@@ -81,13 +81,30 @@ export interface RunDetail {
   startedAt?: string
   finishedAt?: string
   golden: { id: string; name: string; version: number }
-  pipelineMode?: 'hybrid' | 'copilot'
+  pipelineMode?: 'hybrid' | 'copilot' | 'client'
   models?: Record<string, string> | null
+  /** Interface that started the run: ui | mcp | cli. */
+  source?: string
+  /** Who double-checks uncertain documents: copilot | client (an MCP client's own AI) | none. */
+  investigator?: string | null
+  client?: { model?: string | null; label?: string | null } | null
+  /** Steps handed to the MCP client and not answered yet (planning/11). */
+  pendingTasks?: PendingTask[]
   stages: string[]
   documents: { documentId: string; fileName: string; status: string; decision?: string }[]
   steps: RunStep[]
   records: RecordSummary[]
   artifacts: { name: string; kind: string; version: number; sizeBytes: number }[]
+}
+
+export interface PendingTask {
+  task_id: string
+  run_id: string
+  kind: 'investigate' | 'classify' | 'extract'
+  document: string
+  record_id: string
+  status: string
+  expires_at: string
 }
 
 export interface RunListItem {
@@ -98,6 +115,7 @@ export interface RunListItem {
   finishedAt?: string
   startedBy?: string
   useCopilot: boolean
+  source?: string
   documents: number
 }
 
@@ -318,7 +336,7 @@ export interface TelemetryDocument {
   timeToDoneMs: number | null
 }
 
-export interface TelemetryRun { id: string; shortId: string; createdAt: string; status: string; documents: number }
+export interface TelemetryRun { id: string; shortId: string; createdAt: string; status: string; source?: string; documents: number }
 
 /** Text the AI worker extracts from a document (one part per file for zip / e-mail attachments). */
 export interface DocumentText {
