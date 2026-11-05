@@ -84,10 +84,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // CSRF guard: state-changing /api calls must carry a custom header (cannot be sent cross-site without CORS preflight).
+// "web" is the browser UI, "cli" the mantis command line.
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
-        && ctx.Request.Headers["X-CAE-Client"] != "web")
+        && ctx.Request.Headers["X-CAE-Client"].ToString() is not ("web" or "cli"))
     {
         ctx.Response.StatusCode = 400;
         await ctx.Response.WriteAsJsonAsync(new { error = "Missing X-CAE-Client header" });
@@ -102,6 +103,7 @@ app.MapDefaultEndpoints();
 app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, CancellationToken ct) =>
     Results.Ok(new { mode = o.Value.Mode, data = o.Value.DataProfile, models = o.Value.ModelsProfile, db = o.Value.DbProvider, blob = app.Configuration["Blob:Provider"] ?? "FileSystem", worker = await worker.HealthAsync(ct) }));
 app.MapAuth();
+app.MapMe();
 app.MapDocuments();
 app.MapGolden();
 app.MapRuns();
@@ -109,5 +111,6 @@ app.MapTelemetry();
 app.MapDemo();
 app.MapInternal();
 app.MapHub<RunHub>("/hubs/runs");
+CliDiscovery.Register(app);
 
 app.Run();

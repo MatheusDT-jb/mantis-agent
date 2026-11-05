@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { api, ApiError } from './api'
 import { useUi } from './store'
-import { useRunHub } from './hooks'
+import { useRunHub, useSettingsSync } from './hooks'
 import DocumentsPanel from './components/DocumentsPanel'
 import GoldenPanel from './components/GoldenPanel'
 import CopilotPanel from './components/CopilotPanel'
@@ -34,6 +34,7 @@ export default function App() {
 
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: 15000 })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  useSettingsSync(!!me.data?.authenticated)
   const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId })
   const setCurrentRunId = useUi((s) => s.setCurrentRunId)
 

@@ -1,5 +1,46 @@
 import { useEffect, useRef } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
+import { api } from './api'
+import { useUi } from './store'
+import type { UserSettings } from './types'
+
+function currentSettings(): UserSettings {
+  const s = useUi.getState()
+  return { pipelineMode: s.pipelineMode, useCopilot: s.useCopilot, policyProfile: s.policyProfile, models: { ...s.models } }
+}
+
+/**
+ * Keeps the Run settings (pipeline mode, models per step, policy, Copilot double-check) in the app for the signed-in
+ * user, so the mantis CLI runs with the same choices. Saved settings win on sign-in; the first time, the browser's
+ * choices are uploaded. Later changes are saved after a short pause.
+ */
+export function useSettingsSync(authenticated: boolean) {
+  useEffect(() => {
+    if (!authenticated) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let unsubscribe: (() => void) | undefined
+    api.mySettings()
+      .then((r) => {
+        if (cancelled) return
+        if (r.saved) useUi.getState().applySettings(r.settings)
+        else api.saveMySettings(currentSettings()).catch(() => undefined)
+        // subscribe after applying, so the server's own settings are not echoed back
+        unsubscribe = useUi.subscribe((s, prev) => {
+          if (s.pipelineMode === prev.pipelineMode && s.useCopilot === prev.useCopilot && s.policyProfile === prev.policyProfile
+            && s.models === prev.models) return
+          clearTimeout(timer)
+          timer = setTimeout(() => api.saveMySettings(currentSettings()).catch(() => undefined), 500)
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      unsubscribe?.()
+    }
+  }, [authenticated])
+}
 
 /** Subscribes to live run events (SignalR group per run). Invalidation is throttled to avoid refetch storms. */
 export function useRunHub(runId: string | undefined, handlers: { onEvent: () => void; onCompleted: () => void }) {
