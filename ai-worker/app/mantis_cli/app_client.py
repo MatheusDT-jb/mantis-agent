@@ -8,8 +8,8 @@ import httpx
 
 from . import credentials
 from .config import AppLocation, app_candidates
+from .mantis_oauth import MantisAuth
 
-SESSION_COOKIE = "cae.session"
 HEADERS = {"X-CAE-Client": "cli", "Accept": "application/json"}
 UPLOAD_BATCH_BYTES = 100 * 1024 * 1024  # stays well under the backend's request size limit
 
@@ -22,7 +22,8 @@ class AppClient:
     def __init__(self, location: AppLocation, transport: httpx.BaseTransport | None = None, timeout: float = 60.0):
         self.location = location
         self.url = location.url
-        self.http = httpx.Client(base_url=self.url, headers=HEADERS, timeout=timeout, transport=transport)
+        self.auth = MantisAuth(self.url, transport)
+        self.http = httpx.Client(base_url=self.url, headers=HEADERS, timeout=timeout, transport=transport, auth=self.auth)
 
     # ------------------------------------------------------------------ discovery
     @classmethod
@@ -33,7 +34,8 @@ class AppClient:
             client = cls(loc, transport=transport)
             try:
                 # /api/status also asks the AI worker, which can be slow while it is busy: allow some time.
-                r = client.http.get("/api/status", timeout=15.0)
+                # No token on the probe: a wrong or reused address must not receive it.
+                r = client.http.get("/api/status", timeout=15.0, auth=None)
                 if r.status_code == 200 and isinstance(r.json(), dict) and "mode" in r.json():
                     return client
                 tried.append(f"{loc.url} ({loc.source}): HTTP {r.status_code}")
@@ -69,41 +71,21 @@ class AppClient:
     def me(self) -> dict:
         return self._json("GET", "/api/auth/me")
 
-    def sign_in(self, github_token: str) -> dict:
-        """Starts an app session with the GitHub token (same as the UI's token sign-in) and keeps its cookie."""
-        r = self._call("POST", "/api/auth/pat", json={"token": github_token})
-        data = _body(r)
-        if r.status_code != 200 or data.get("status") != "authorized":
-            raise AppError(_message(data) or f"The app refused the sign-in (HTTP {r.status_code}).")
-        if cookie := r.cookies.get(SESSION_COOKIE):
-            credentials.save_session(cookie)
-            self._use_session(cookie)
-        return data
-
-    def _use_session(self, cookie: str | None) -> None:
-        # An explicit header: the cookie jar treats dot-less hosts such as "localhost" specially.
-        self.http.cookies.clear()
-        if cookie:
-            self.http.headers["Cookie"] = f"{SESSION_COOKIE}={cookie}"
-        else:
-            self.http.headers.pop("Cookie", None)
-
-    def ensure_session(self, github_token: str) -> dict:
-        """Reuses the saved app session; signs in again with the GitHub token when it expired. Returns /api/auth/me."""
-        if saved := credentials.load_session():
-            self._use_session(saved)
+    def current_account(self) -> dict | None:
+        """/api/auth/me when the saved Mantis tokens are valid (renewed if needed), otherwise None."""
+        if not credentials.load_mantis():
+            return None
+        me = self.me()
+        if me.get("authenticated"):
+            return me
+        # /api/auth/me is public, so an expired token reads as "signed out" instead of a 401: renew and ask again.
+        if self.auth.refresh_now():
             me = self.me()
             if me.get("authenticated"):
                 return me
-            self._use_session(None)
-        self.sign_in(github_token)
-        me = self.me()
-        if not me.get("authenticated"):
-            raise AppError("Signed in, but the app does not recognize the session. Run `mantis -auth` again.")
-        return me
-
+        return None
     def recheck_copilot(self) -> dict:
-        return self._json("POST", "/api/auth/copilot/recheck")
+        return self._json("POST", "/api/github/recheck")
 
     def settings(self) -> dict:
         return self._json("GET", "/api/me/settings")
