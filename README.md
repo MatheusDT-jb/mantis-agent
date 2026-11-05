@@ -120,16 +120,16 @@ Quando o Mantis não tem certeza, ele não chuta: abre uma tarefa de revisão e 
 O que o próprio Mantis registrou para cada aviso (valores do [`output/`](output) versionado, modo Híbrido com a
 investigação do Copilot ligada):
 
-| # | Aviso | O Laya disse | Tipo final | Confiança do documento | Investigação do Copilot | Intervenção humana | Decisão |
-|---|---|---|---|---|---|---|---|
-| 01 | Energética Vale do Tietê | Dividendo · 0,95 | Dividendo | 0,945 | não foi necessária | não | `AUTO_APPROVED` |
-| 02 | Banco Meridional | JCP · **0,47** | JCP | 0,97 | confirmou JCP pela Lei 9.249/95 e pelo IRRF de 17,5%; líquido = bruto × (1 − 17,5%) conferido | não | `APPROVED_WITH_NOTES` |
-| 03 | Siderúrgica Paranaense | Dividendo · 0,48 (**errou**: seguiu o título) | **JCP** | 0,95 | confirmou JCP pelo corpo (capital próprio, TJLP) | não | `APPROVED_WITH_NOTES` |
-| 04 | Rede Varejo | JCP · 0,998 | JCP complementar | 0,00 | confirmou o tipo; a data de pagamento continua "a definir" | **sim**, média: `DT-005`, data `DECLARED_PENDING`, nunca adivinhada | `HUMAN_REVIEW` |
-| 05 | Aurora Saneamento | Dividendo · 0,998 | Dividendo intercalar | 0,50 | confirmou o tipo; não pode derrubar a regra bloqueante | **sim**, alta: `DT-004`, pagamento (10/07) antes da data ex (16/07) | `HUMAN_REVIEW` |
-| 06 | Petroquímica Litoral | Grupamento · **0,51** | Grupamento 10:1 | 0,95 | confirmou o grupamento e a proporção com o trecho do aviso | não | `APPROVED_WITH_NOTES` |
-| 07 | Telecom Norte (**scan**) | Rendimento · 0,19 (**errou**) | **JCP** | 0,944 (OCR ≥ 0,91) | leu a imagem da página e confirmou JCP e os valores do OCR | não | `APPROVED_WITH_NOTES` |
-| 08 | Construtora Horizonte | Bonificação · 0,998 | Bonificação 1:20 | 0,996 | confirmou o tipo | **sim**, alta: `GR-001`, emissor fora dos golden records | `HUMAN_REVIEW` |
+| # | Aviso | O Laya disse | Tipo final | Confiança do documento | Investigação do Copilot | Intervenção humana |
+|---|---|---|---|---|---|---|
+| 01 | Energética Vale do Tietê | Dividendo · 0,95 | Dividendo | 0,945 | não foi necessária | não |
+| 02 | Banco Meridional | JCP · **0,47** | JCP | 0,97 | confirmou JCP pela Lei 9.249/95 e pelo IRRF de 17,5%; líquido = bruto × (1 − 17,5%) conferido | não |
+| 03 | Siderúrgica Paranaense | Dividendo · 0,48 (**errou**: seguiu o título) | **JCP** | 0,95 | confirmou JCP pelo corpo (capital próprio, TJLP) | não |
+| 04 | Rede Varejo | JCP · 0,998 | JCP complementar | 0,00 | confirmou o tipo; a data de pagamento continua "a definir" | **sim**, média: `DT-005`, data `DECLARED_PENDING`, nunca adivinhada |
+| 05 | Aurora Saneamento | Dividendo · 0,998 | Dividendo intercalar | 0,50 | confirmou o tipo; não pode derrubar a regra bloqueante | **sim**, alta: `DT-004`, pagamento (10/07) antes da data ex (16/07) |
+| 06 | Petroquímica Litoral | Grupamento · **0,51** | Grupamento 10:1 | 0,95 | confirmou o grupamento e a proporção com o trecho do aviso | não |
+| 07 | Telecom Norte (**scan**) | Rendimento · 0,19 (**errou**) | **JCP** | 0,944 (OCR ≥ 0,91) | leu a imagem da página e confirmou JCP e os valores do OCR | não |
+| 08 | Construtora Horizonte | Bonificação · 0,998 | Bonificação 1:20 | 0,996 | confirmou o tipo | **sim**, alta: `GR-001`, emissor fora dos golden records |
 
 **Como ler a tabela:**
 - **O Laya acertou o tipo em 6 de 8, mas só passou de 0,90 em 4.** Ninguém aprovou no escuro: os quatro casos incertos
@@ -217,16 +217,33 @@ O script de início oferece instalar o comando global `mantis` (uma instalação
 então ele sempre roda o código deste checkout). Depois ele funciona em qualquer pasta, e caminhos relativos valem a partir
 da pasta atual. Sem o script: `uv tool install --editable ./ai-worker`.
 
+**Os caminhos que você passa:**
+- `-d` recebe **um ou mais caminhos**, cada um para um arquivo ou uma pasta. De uma pasta entram só os arquivos do
+  primeiro nível (sem subpastas). Formatos sem suporte, arquivos vazios ou acima de 20 MB são pulados com aviso.
+- `-gr` recebe o caminho de **um arquivo CSV** de golden records.
+- `-o` recebe o caminho da **pasta de saída** (padrão: `./mantis-output/<execução>`).
+- Caminhos relativos partem da pasta atual, e `~` vale como a sua pasta pessoal. Use aspas quando houver espaço no
+  nome.
+
+```powershell
+# a partir da raiz deste repositório: a pasta com os 8 avisos e o CSV fornecido
+mantis -r -d .\documents -gr ".\golden_records\golden records.csv"
+# um arquivo e uma pasta, adicionados ao lote nº 2; só os documentos novos são executados
+mantis -r -d C:\avisos\2026-07\aviso_jcp.pdf C:\avisos\2026-07\anexos -in 2 --new
+# só nesta máquina, com a saída numa pasta escolhida
+mantis -simple -r -d ~/avisos/julho -gr ~/referencia/golden.csv -o ~/resultados/julho
+```
+
 | Comando | O que faz |
 |---|---|
 | `mantis -auth` | Entra na **sua conta Mantis** pelo código de dispositivo: mostra um link e um código (como `WDJB-MJHT`); você abre o link, entra no Mantis se for preciso, confere o que o dispositivo pede e aprova. O login fica no cofre de credenciais do sistema e se renova sozinho (token de acesso de 1 dia; sem uso por 30 dias, pede o código de novo). Mostra a conta, o GitHub vinculado e o Copilot |
-| `mantis -r -d <documentos> [-gr <golden.csv>] [-in <lote>] [--new]` | Roda o fluxo **pelo app**, com as suas *Run settings* salvas no app (modo do pipeline, modelos, política). Confere o login (se faltar, já mostra o código) e se os modelos estão disponíveis; põe os documentos num lote e o executa, acompanha a execução e salva os JSONs e o relatório de exceções em `./mantis-output/<execução>`. Sem `-in`, cria um lote novo com o nome da pasta (ou do arquivo) e a data; com `-in` (número em `mantis -runs`, nome ou id), adiciona os documentos a esse lote e o executa de novo, e `--new` executa só os documentos ainda não executados. Com `-gr`, o CSV entra na sua biblioteca e passa a ser usado pelo lote (o padrão para novos lotes não muda). O Copilot vem do GitHub vinculado à conta. Ctrl+C cancela a execução |
+| `mantis -r -d <caminho> [<caminho> …] [-gr <caminho do CSV>] [-in <lote>] [--new]` | Roda o fluxo **pelo app**, com as suas *Run settings* salvas no app (modo do pipeline, modelos, política). Confere o login (se faltar, já mostra o código) e se os modelos estão disponíveis; põe os documentos num lote e o executa, acompanha a execução e salva os JSONs e o relatório de exceções em `./mantis-output/<execução>`. Sem `-in`, cria um lote novo com o nome da pasta (ou do arquivo) e a data; com `-in` (número em `mantis -runs`, nome ou id), adiciona os documentos a esse lote e o executa de novo, e `--new` executa só os documentos ainda não executados. Com `-gr`, o CSV entra na sua biblioteca e passa a ser usado pelo lote (o padrão para novos lotes não muda). O Copilot vem do GitHub vinculado à conta. Ctrl+C cancela a execução |
 | `mantis -runs` | Lista os **seus** lotes no app: documentos e a última execução |
 | `mantis -tel [<lote>] [--execution <n>]` | Lista os seus lotes; escolha um (ou passe o número, o nome ou o id) para ver os KPIs da última execução (ou da `n`): documentos, decisões, qualidade dos dados, tempos, uso e custo de IA, e os dados por documento |
 | `mantis -logout` | Sai: encerra este dispositivo no app (some de *Dispositivos conectados*) e apaga o login local |
 | `mantis -simple -auth` / `-simple -logout` | Login no GitHub (Copilot) só para o modo simples, com o mesmo código e URL do GitHub |
-| `mantis -simple -r -d <documentos> -gr <golden.csv>` | O mesmo fluxo **só nesta máquina, com o Copilot** do `mantis -simple -auth`: sem conta Mantis, nada é enviado ao app e funciona com o app parado. As opções vêm de flags: `--model`, `--policy`, `--no-check` |
-| `mantis -help` | A ajuda completa (também `-o <pasta>` para a saída e `-url` para o endereço do app) |
+| `mantis -simple -r -d <caminho> [<caminho> …] -gr <caminho do CSV>` | O mesmo fluxo **só nesta máquina, com o Copilot** do `mantis -simple -auth`: sem conta Mantis, nada é enviado ao app e funciona com o app parado. As opções vêm de flags: `--model`, `--policy`, `--no-check` |
+| `mantis -help` | A ajuda completa (também `-o <caminho da pasta>` para a saída e `-url` para o endereço do app) |
 
 O `mantis` acha o app sozinho: no Desenvolvimento o backend grava o próprio endereço em `~/.mantis/app.json`; no estilo
 Produção ele usa http://localhost:8088. As *Run settings* ficam salvas por conta no app, então a interface e a CLI usam
