@@ -1,6 +1,6 @@
 import type {
   ChatMessage, CopilotStatus, CorporateActionRecord, DocumentItem, DocumentText, GoldenRecord, GoldenSet, Me, ReviewAssistProposal, ReviewTask, RunDetail,
-  RunListItem, TelemetryDocument, TelemetryRun, TelemetrySummary,
+  RunListItem, TelemetryDocument, TelemetryRun, TelemetrySummary, UserSettings,
 } from './types'
 
 export class ApiError extends Error {
@@ -63,6 +63,9 @@ export const api = {
   pat: (token: string) => request<{ status: string; login: string; copilot: CopilotStatus }>('POST', '/api/auth/pat', { token }),
   recheckCopilot: () => request<CopilotStatus>('POST', '/api/auth/copilot/recheck'),
   logout: () => request('POST', '/api/auth/logout'),
+  // run settings saved per user (shared with the mantis CLI)
+  mySettings: () => request<{ saved: boolean; settings: UserSettings }>('GET', '/api/me/settings'),
+  saveMySettings: (settings: UserSettings) => request<{ saved: boolean; settings: UserSettings }>('PUT', '/api/me/settings', settings),
   // documents
   documents: () => request<DocumentItem[]>('GET', '/api/documents'),
   upload: (files: File[]) => {

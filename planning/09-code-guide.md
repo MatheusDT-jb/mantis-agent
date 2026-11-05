@@ -436,7 +436,7 @@ the case deliverable in [output/](../output).
 
 ```mermaid
 flowchart TD
-    W["ai-worker/"] --> APP["app/<br/><i>main.py (FastAPI) · cli.py (cae run / eval)</i>"]
+    W["ai-worker/"] --> APP["app/<br/><i>main.py (FastAPI) · mantis_cli/ (mantis command) · devtools.py (run / eval)</i>"]
     W --> CORE["core/ (the agent, provider-neutral)"]
     CORE --> ORCH["pipeline.py (LangGraph) · runner.py (batch) ·<br/>models.py (record schema) · report.py (outputs)"]
     CORE --> PARSE["parsing/: registry (formats, ZIP, RapidOCR) · document"]
@@ -467,7 +467,8 @@ flowchart TD
 | File | Responsibility | Key symbols |
 |---|---|---|
 | [app/main.py](../ai-worker/app/main.py) | FastAPI service: runs (background), callbacks to the backend, preview, revalidate, review assist, chat | [`lifespan`](../ai-worker/app/main.py#L54), [`start_run`](../ai-worker/app/main.py#L144), [`_execute_run`](../ai-worker/app/main.py#L163), [`revalidate_record`](../ai-worker/app/main.py#L314) |
-| [app/cli.py](../ai-worker/app/cli.py) | `cae run` (case deliverable), `cae eval`, `cae schema`, `cae check` | [`run`](../ai-worker/app/cli.py#L30), [`eval`](../ai-worker/app/cli.py#L106) |
+| [app/mantis_cli/](../ai-worker/app/mantis_cli) | The global `mantis` command: `-auth` (Device Flow, OS credential store), `-r` (through the app with the user's saved Run settings), `-simple -r` (in-process, Copilot only), `-tel` (KPIs of the user's runs) | [`run_cli`](../ai-worker/app/mantis_cli/main.py#L69), [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L213), [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L312), [`cmd_telemetry`](../ai-worker/app/mantis_cli/commands.py#L384) |
+| [app/devtools.py](../ai-worker/app/devtools.py) | Developer commands (formerly `cae`): `run` (case deliverable), `eval`, `schema`, `check` | [`run`](../ai-worker/app/devtools.py#L37), [`eval`](../ai-worker/app/devtools.py#L113) |
 | [core/pipeline.py](../ai-worker/core/pipeline.py) | LangGraph graph, stage nodes, events, cancellation | [`RunConfig`](../ai-worker/core/pipeline.py#L63), [`DocumentPipeline`](../ai-worker/core/pipeline.py#L110), [`process`](../ai-worker/core/pipeline.py#L351), [`RunCancelled`](../ai-worker/core/pipeline.py#L45) |
 | [core/runner.py](../ai-worker/core/runner.py) | Expands inputs (ZIPs), runs documents in order, writes outputs | [`collect_inputs`](../ai-worker/core/runner.py#L25), [`run_batch`](../ai-worker/core/runner.py#L35) |
 | [core/models.py](../ai-worker/core/models.py) | Pydantic record model (fields, confidence, evidence, rules, investigation, routing, audit) | [`FieldResult`](../ai-worker/core/models.py#L71), [`Routing`](../ai-worker/core/models.py#L172), [`CorporateActionRecord`](../ai-worker/core/models.py#L214) |
@@ -561,7 +562,8 @@ flowchart TD
 | Revalidate after a correction | [`/v1/records/revalidate`](../ai-worker/app/main.py#L313) → [`revalidate`](../ai-worker/core/revalidate.py#L20): parse the corrected value as its type (invalid → [`CorrectionError`](../ai-worker/core/revalidate.py#L16)) → re-run [`run_all`](../ai-worker/core/rules/engine.py#L371) + [`decide`](../ai-worker/core/routing.py#L36) → updated record |
 | Review assistant | [`/v1/reviews/assist`](../ai-worker/app/main.py#L352) → [`assist`](../ai-worker/agents/review_agent.py#L101) (Copilot, structured answer) → [`sanitize`](../ai-worker/agents/review_agent.py#L75) (only known fields with parseable values) → the UI shows the proposal; applying it goes through revalidation |
 | Chat | [`/v1/chat`](../ai-worker/app/main.py#L324) → [`ChatAgent.stream`](../ai-worker/agents/chat_agent.py#L65) over compact records ([`RecordQuery`](../ai-worker/agents/chat_agent.py#L27)) → SSE back through the backend |
-| CLI (case deliverable) | `uv run cae run` → [`run`](../ai-worker/app/cli.py#L30) → [`run_batch`](../ai-worker/core/runner.py#L35) → [output/](../output); `uv run cae eval` → [`eval`](../ai-worker/app/cli.py#L106) → [tests/eval/evaluate.py](../ai-worker/tests/eval/evaluate.py) |
+| CLI (case deliverable) | `uv run python -m app.devtools run` → [`run`](../ai-worker/app/devtools.py#L37) → [`run_batch`](../ai-worker/core/runner.py#L35) → [output/](../output); `uv run python -m app.devtools eval` → [`eval`](../ai-worker/app/devtools.py#L113) → [tests/eval/evaluate.py](../ai-worker/tests/eval/evaluate.py) |
+| `mantis` command | `mantis -r` → [`cmd_run_app`](../ai-worker/app/mantis_cli/commands.py#L213) → [AppClient](../ai-worker/app/mantis_cli/app_client.py) → `/api/me/settings`, `/api/documents`, `/api/golden-sets`, `/api/runs` (same as the UI); `mantis -simple -r` → [`cmd_run_simple`](../ai-worker/app/mantis_cli/commands.py#L312) → [`run_batch`](../ai-worker/core/runner.py#L35) in-process; the app is found through [CliDiscovery](../backend/Cae.Backend/Infrastructure/CliDiscovery.cs) (`~/.mantis/app.json`) |
 
 ### 3.6 Tests
 

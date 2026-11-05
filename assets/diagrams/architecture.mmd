@@ -13,7 +13,7 @@ flowchart TB
         end
         subgraph W["AI WORKER — Python · FastAPI · LangGraph · ai-worker/"]
             direction LR
-            w1["<b>Pipeline do documento</b><br/>leitura → classificação → extração →<br/>validação → investigação? → decisão"] ~~~ w2["<b>Regras + confiança</b><br/>~30 regras determinísticas ·<br/>código, não prompts"] ~~~ w3["<b>Agentes Copilot</b><br/>investigador (só nossas ferramentas) ·<br/>assistente de revisão · chat"] ~~~ w4["<b>CLI</b><br/>cae run · cae eval"]
+            w1["<b>Pipeline do documento</b><br/>leitura → classificação → extração →<br/>validação → investigação? → decisão"] ~~~ w2["<b>Regras + confiança</b><br/>~30 regras determinísticas ·<br/>código, não prompts"] ~~~ w3["<b>Agentes Copilot</b><br/>investigador (só nossas ferramentas) ·<br/>assistente de revisão · chat"] ~~~ w4["<b>Comando mantis</b><br/>-r · -simple -r · -tel · -auth"]
         end
     end
 

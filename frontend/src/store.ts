@@ -48,6 +48,8 @@ interface UiState {
   /** model per LLM step ('' = default) */
   models: ModelChoices
   setModel: (step: keyof ModelChoices, model: string) => void
+  /** applies the run settings saved in the app for the signed-in user (also kept in the browser) */
+  applySettings: (s: { pipelineMode: PipelineMode; useCopilot: boolean; policyProfile: string; models: Partial<ModelChoices> }) => void
   settingsOpen: boolean
   setSettingsOpen: (open: boolean) => void
   lang: Lang
@@ -113,6 +115,14 @@ export const useUi = create<UiState>((set) => ({
       localStorage.setItem('cae.models', JSON.stringify(models))
       return { models }
     }),
+  applySettings: ({ pipelineMode, useCopilot, policyProfile, models }) => {
+    const merged = { ...EMPTY_MODELS, ...models }
+    localStorage.setItem('cae.pipelineMode', pipelineMode)
+    localStorage.setItem('cae.useCopilot', String(useCopilot))
+    localStorage.setItem('cae.policyProfile', policyProfile)
+    localStorage.setItem('cae.models', JSON.stringify(merged))
+    set({ pipelineMode, useCopilot, policyProfile, models: merged })
+  },
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   lang: detectLang(),

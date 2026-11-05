@@ -1,4 +1,11 @@
-"""`cae` command line: run the agent on a batch without the UI, evaluate against the labeled set, export the schema."""
+"""Developer commands (formerly the `cae` CLI): run the agent on a batch in-process (Hybrid or Copilot-only), evaluate
+the outputs against the labeled set, export the schema, check Ollama and Copilot.
+
+    uv run python -m app.devtools run        # regenerates ../output (the case deliverable)
+    uv run python -m app.devtools eval
+
+Users run documents with the `mantis` command instead (app/mantis_cli).
+"""
 
 from __future__ import annotations
 
@@ -19,7 +26,7 @@ from core.pipeline import RunConfig
 from core.policy import load_policy
 from core.runner import run_batch
 
-app = typer.Typer(add_completion=False, help="Mantis — AI worker CLI")
+app = typer.Typer(add_completion=False, help="Mantis developer tools (python -m app.devtools)")
 console = Console()
 ROOT = Path(__file__).resolve().parents[2]
 
