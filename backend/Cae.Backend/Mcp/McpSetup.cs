@@ -13,7 +13,8 @@ namespace Cae.Backend.Mcp;
 
 /// <summary>
 /// MCP server at <c>/mcp</c> (planning/11): the same pipeline as the web UI, driven from a terminal, a harness or an AI
-/// client. Streamable HTTP, stateless, access tokens only (planning/10 §2.2), rate-limited per token.
+/// client. Streamable HTTP, stateless, OAuth (or a personal token as the fallback; <see cref="McpAuthorization"/>),
+/// rate-limited per caller.
 /// </summary>
 public static class McpSetup
 {
@@ -45,7 +46,7 @@ public static class McpSetup
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.User.FindFirstValue(AccessTokenDefaults.TokenIdClaim) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                Caller(ctx),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, cae.Mcp.CallsPerMinute), Window = TimeSpan.FromMinutes(1) }));
         });
         return services;
@@ -53,8 +54,16 @@ public static class McpSetup
 
     public static void MapMantisMcp(this WebApplication app, CaeOptions cae)
     {
-        app.MapMcp(Path).RequireAuthorization(AccessTokenSetup.TokenOnlyPolicy).RequireRateLimiting(RateLimitPolicy);
+        app.MapMcp(Path).RequireAuthorization(McpAuthorization.Policy).RequireRateLimiting(RateLimitPolicy);
+        app.MapProtectedResourceMetadata(cae);
     }
+
+    /// <summary>Rate-limit key: the personal token, else the OAuth grant (user + client), else the address.</summary>
+    private static string Caller(HttpContext ctx) =>
+        ctx.User.FindFirstValue(AccessTokenDefaults.TokenIdClaim)
+        ?? (ctx.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.Subject) is { } sub
+            ? $"{sub}:{ctx.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.ClientId)}" : null)
+        ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
     /// <summary>DNS-rebinding guard: browsers send Origin; only the app's own origin may call /mcp from a page. Also raises the
     /// request size limit for /mcp only: documents travel as base64 (4/3 of <see cref="McpOptions.MaxCallBytes"/>).</summary>
@@ -97,7 +106,7 @@ public sealed class McpCall(IHttpContextAccessor http, CurrentUser cu, Audit aud
     {
         var missing = scopes.Where(s => !Scopes.Has(User, s)).ToArray();
         return missing.Length == 0 ? null
-            : Error("insufficient_scope", $"This token needs the scope(s): {string.Join(", ", missing)}. Create a token with the 'mcp-workflow' preset (or add the scopes).",
+            : Error("insufficient_scope", $"This sign-in needs the scope(s): {string.Join(", ", missing)}. Sign in again from the MCP client and allow them (or use a token with the scopes).",
                 new { required = missing });
     }
 

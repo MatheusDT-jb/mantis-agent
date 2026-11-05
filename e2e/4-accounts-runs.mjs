@@ -432,22 +432,15 @@ await suite.step(pageA, 'Access tokens: revoke it (stops working)', async (t) =>
   delete ids.token
   t.note(`after revoking: GET /api/runs with the token → ${r.status}`)
 })
-await suite.step(pageA, 'Connected devices → VS Code (MCP): a token, the install links, mcp.json and the code --add-mcp command (token prompted, never in them); VS Code adds the server; MCP accepts the token', async (t) => {
+await suite.step(pageA, 'Connected devices → VS Code (MCP): no token step; the install links, mcp.json and code --add-mcp hold only the URL (OAuth); VS Code adds the server; /mcp points it to the sign-in', async (t) => {
   await closeModal(pageA)
   await openAccount(pageA, 'devices')
   const card = pageA.locator('.modal [data-testid="mcp-vscode"]')
   await card.waitFor({ timeout: 10_000 })
   const mcpUrl = (await getJson(ctxA, '/api/status')).mcp.url
   t.check((await card.innerText()).includes(mcpUrl), `the card does not show the server ${mcpUrl}`)
-  await click(card.locator('[data-testid="mcp-create-token"]'))
-  const value = card.locator('[data-testid="mcp-token"] .token-value')
-  await value.waitFor({ timeout: 10_000 })
-  const token = (await value.innerText()).trim()
-  await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
-  t.check(token.startsWith('cae_pat_'), 'no access token shown')
-  const listed = (await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.name === 'VS Code MCP' && x.status === 'active')
-  t.check(!!listed, 'the "VS Code MCP" token is not listed')
-  t.check(['runs:write', 'documents:write', 'golden:write'].every((s) => listed?.scopes.includes(s)), `scopes: ${listed?.scopes}`)
+  t.check(!(await card.locator('[data-testid="mcp-create-token"]').isVisible()), 'a token step is shown on the main path')
+  t.check((await card.innerText()).includes('VS Code signs in to your Mantis account in the browser'), 'the card does not explain the browser sign-in')
 
   const decode = (href) => JSON.parse(decodeURIComponent(href.slice(href.indexOf('?') + 1)))
   const stable = await card.locator('[data-testid="mcp-install-vscode"]').getAttribute('href')
@@ -455,11 +448,8 @@ await suite.step(pageA, 'Connected devices → VS Code (MCP): a token, the insta
   t.check(stable.startsWith('vscode:mcp/install?') && insiders.startsWith('vscode-insiders:mcp/install?'), `links: ${stable.slice(0, 30)} · ${insiders.slice(0, 40)}`)
   const install = decode(stable)
   t.capture('json', 'VS Code install link payload (decoded)', JSON.stringify(install, null, 2))
-  t.check(install.name === 'mantis' && install.type === 'http' && install.url === mcpUrl, 'wrong name, type or url in the install link')
-  t.check(install.headers?.Authorization === 'Bearer ${input:mantis-token}', `Authorization: ${install.headers?.Authorization}`)
-  t.check(install.inputs?.[0]?.id === 'mantis-token' && install.inputs[0].password === true, 'no password input for the token')
+  t.check(JSON.stringify(install) === JSON.stringify({ name: 'mantis', type: 'http', url: mcpUrl }), 'the install link holds more than the URL')
   t.check(JSON.stringify(decode(insiders)) === JSON.stringify(install), 'the Insiders link differs')
-  t.check(!stable.includes(token) && !stable.includes('cae_pat_'), 'the install link contains a token')
 
   const [download] = await Promise.all([pageA.waitForEvent('download'), click(card.locator('[data-testid="mcp-download"]'))])
   const file = path.join(SHOTS, '..', 'mcp.json')
@@ -468,8 +458,7 @@ await suite.step(pageA, 'Connected devices → VS Code (MCP): a token, the insta
   fs.rmSync(file)
   t.capture('json', 'Downloaded mcp.json', JSON.stringify(json, null, 2))
   t.check(download.suggestedFilename() === 'mcp.json', `file name ${download.suggestedFilename()}`)
-  t.check(json.servers?.mantis?.url === mcpUrl && json.servers.mantis.headers.Authorization === install.headers.Authorization, 'mcp.json differs from the install link')
-  t.check(!JSON.stringify(json).includes('cae_pat_'), 'mcp.json contains a token')
+  t.check(JSON.stringify(json) === JSON.stringify({ servers: { mantis: { type: 'http', url: mcpUrl } } }), 'mcp.json holds more than the URL')
 
   // Copy command: record what goes to the clipboard.
   await pageA.evaluate(() => { window.__copied = []; navigator.clipboard.writeText = async (s) => { window.__copied.push(s) } })
@@ -493,10 +482,44 @@ await suite.step(pageA, 'Connected devices → VS Code (MCP): a token, the insta
     fs.rmSync(profile, { recursive: true, force: true })
     t.capture('terminal', 'code --add-mcp (throwaway profile)', `${(r.stdout + r.stderr).trim()}\n\nUser/mcp.json:\n${JSON.stringify(written, null, 2)}`)
     t.check(r.status === 0 && JSON.stringify(written?.servers?.mantis) === JSON.stringify(json.servers.mantis), `VS Code did not add the server as mcp.json has it (exit ${r.status})`)
-    t.check(written?.inputs?.[0]?.id === 'mantis-token', 'VS Code did not keep the token input')
   } else {
     t.note('VS Code is not installed here: the code --add-mcp check was skipped')
   }
+
+  // What VS Code meets on its first call: 401 pointing to the sign-in (the MCP suite then signs in like VS Code).
+  const first = await fetch(install.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  const challenge = first.headers.get('www-authenticate') ?? ''
+  t.capture('json', `POST ${install.url} (no credentials, as VS Code starts)`, { status: first.status, 'www-authenticate': challenge })
+  t.check(first.status === 401 && /resource_metadata="[^"]+"/.test(challenge), `first call: ${first.status} ${challenge}`)
+  ids.mcpUrl = install.url
+})
+await suite.step(pageA, 'Connected devices → "Use an access token instead": create a token; its links and mcp.json prompt for it (never contain it); MCP accepts the token', async (t) => {
+  const card = pageA.locator('.modal [data-testid="mcp-vscode"]')
+  await click(card.locator('[data-testid="mcp-token-fallback"] > summary'))
+  await click(card.locator('[data-testid="mcp-create-token"]'))
+  const value = card.locator('[data-testid="mcp-token"] .token-value')
+  await value.waitFor({ timeout: 10_000 })
+  const token = (await value.innerText()).trim()
+  await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
+  t.check(token.startsWith('cae_pat_'), 'no access token shown')
+  const listed = (await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.name === 'VS Code MCP' && x.status === 'active')
+  t.check(!!listed, 'the "VS Code MCP" token is not listed')
+  t.check(['runs:write', 'documents:write', 'golden:write'].every((s) => listed?.scopes.includes(s)), `scopes: ${listed?.scopes}`)
+
+  const href = await card.locator('[data-testid="mcp-token-install-vscode"]').getAttribute('href')
+  const install = JSON.parse(decodeURIComponent(href.slice(href.indexOf('?') + 1)))
+  t.capture('json', 'Install link with the token prompt (decoded)', JSON.stringify(install, null, 2))
+  t.check(install.headers?.Authorization === 'Bearer ${input:mantis-token}', `Authorization: ${install.headers?.Authorization}`)
+  t.check(install.inputs?.[0]?.id === 'mantis-token' && install.inputs[0].password === true, 'no password input for the token')
+  t.check(!href.includes(token) && !href.includes('cae_pat_'), 'the install link contains a token')
+  const [download] = await Promise.all([pageA.waitForEvent('download'), click(card.locator('[data-testid="mcp-token-download"]'))])
+  const file = path.join(SHOTS, '..', 'mcp-token.json')
+  await download.saveAs(file)
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.rmSync(file)
+  t.check(json.servers?.mantis?.headers?.Authorization === install.headers.Authorization && json.inputs?.[0]?.id === 'mantis-token', 'mcp.json differs from the link')
+  t.check(!JSON.stringify(json).includes('cae_pat_'), 'mcp.json contains a token')
 
   // What VS Code does with that config once the token is pasted: connect and list the tools.
   const headers = { Authorization: install.headers.Authorization.replace('${input:mantis-token}', token) }

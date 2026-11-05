@@ -17,6 +17,8 @@
  *   GET    /api/me/devices → ConnectedDevice[] · DELETE /api/me/devices/{id}
  *   GET    /api/oauth/verify?user_code=… → DeviceRequest
  *   POST   /api/oauth/verify (form: user_code, approve=true|false) → redirect to /api/oauth/verify/done
+ *   GET    /api/oauth/authorize?<authorization request> → AuthorizationRequest (MCP sign-in consent)
+ *   POST   /api/oauth/authorize (form: the request + approve, copilot) → {redirect} back to the MCP client
  * Mutations send X-CAE-Client: web like the rest of the UI (CSRF guard). Errors carry a `code` (see errorText).
  */
 import { t } from '../i18n'
@@ -103,6 +105,25 @@ export const accountApi = {
   // A form post: it's OpenIddict's end-user verification endpoint.
   decideDevice: (userCode: string, approve: boolean) =>
     call<{ ok: boolean }>('POST', '/api/oauth/verify', new URLSearchParams({ user_code: userCode, approve: String(approve) })),
+  // MCP sign-in consent (authorization code + PKCE): `query` is the authorization request the client sent.
+  describeAuthorization: (query: string) => call<AuthorizationRequest>('GET', `/api/oauth/authorize${query}`),
+  decideAuthorization: (query: string, approve: boolean, copilot: boolean) => {
+    const form = new URLSearchParams(query)
+    form.set('approve', String(approve))
+    form.set('copilot', String(copilot))
+    return call<{ redirect: string; error?: string | null }>('POST', '/api/oauth/authorize', form)
+  },
+}
+
+export interface AuthorizationRequest {
+  clientId: string
+  clientName: string
+  /** The host of a client identified by its metadata document URL (vscode.dev for VS Code). */
+  clientHost?: string | null
+  redirectUri: string
+  scopes: string[]
+  copilotOffered: boolean
+  resource: string
 }
 
 /** Error codes from the backend, shown in the UI language; anything else keeps the server's message. */

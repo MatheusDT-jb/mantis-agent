@@ -120,7 +120,7 @@ export default function AccessTokensModal({ onClose }: { onClose: () => void }) 
   }
   const toggle = (s: string) => setScopes(chosen.includes(s) ? chosen.filter((x) => x !== s) : [...chosen, s])
   const status = useQuery({ queryKey: ['status'], queryFn: api.status })
-  const snippet = mcpJson(mcpUrl(status.data) ?? `${window.location.origin}/mcp`)
+  const snippet = mcpJson(mcpUrl(status.data) ?? `${window.location.origin}/mcp`, true)
 
   return (
     <Modal wide icon="key" title={t('tokens.title')} onClose={onClose}

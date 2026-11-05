@@ -221,7 +221,7 @@ function Devices() {
       {devices.data?.length === 0 && <div className="small">{t('acct.devicesNone')}</div>}
       {devices.data?.map((d) => (
         <div className="device-row" key={d.id} data-testid="device-row">
-          <i className={`codicon codicon-${d.client.includes('cli') ? 'terminal' : 'plug'}`} />
+          <i className={`codicon codicon-${d.client === 'mantis-cli' ? 'terminal' : /vscode\.dev\//.test(d.client ?? '') ? 'vscode' : 'plug'}`} />
           <div className="grow">
             <strong>{d.clientName}</strong>
             <div className="small muted">
@@ -241,12 +241,14 @@ function Devices() {
   )
 }
 
-/** Connect VS Code to the Mantis MCP server: a token for it, then VS Code's install link (or mcp.json). Until MCP
- * sign-in (OAuth) exists, MCP clients authenticate with an access token, which VS Code asks for and keeps. */
+/** Connect VS Code to the Mantis MCP server (planning/12 §6.1). OAuth first: the entry holds only the URL, and VS Code
+ * opens the browser to sign in and approve on first use (it then shows in the list below). An access token is the
+ * fallback for clients without OAuth. */
 function VsCodeMcp() {
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ['status'], queryFn: api.status })
-  const tokens = useQuery({ queryKey: ['tokens'], queryFn: api.tokens })
+  const [fallback, setFallback] = useState(false)
+  const tokens = useQuery({ queryKey: ['tokens'], queryFn: api.tokens, enabled: fallback })
   const [token, setToken] = useState<string>()
   const [copied, setCopied] = useState('')
   const create = useMutation({
@@ -259,12 +261,31 @@ function VsCodeMcp() {
     setCopied(what)
     setTimeout(() => setCopied(''), 1500)
   }
-  const download = (u: string) => {
+  const download = (u: string, withToken: boolean) => {
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([mcpJson(u)], { type: 'application/json' }))
+    a.href = URL.createObjectURL(new Blob([mcpJson(u, withToken)], { type: 'application/json' }))
     a.download = 'mcp.json'
     a.click()
     URL.revokeObjectURL(a.href)
+  }
+  const buttons = (u: string, withToken: boolean) => {
+    const id = withToken ? 'mcp-token-' : 'mcp-'
+    return (
+      <div className="row">
+        <a className={`btn small ${withToken ? '' : 'primary'}`} href={vscodeInstallUrl(u, false, withToken)} data-testid={`${id}install-vscode`}>
+          <i className="codicon codicon-vscode" /> {t('acct.mcpInstall')}
+        </a>
+        <a className="btn small" href={vscodeInstallUrl(u, true, withToken)} data-testid={`${id}install-insiders`}>
+          <i className="codicon codicon-vscode-insiders" /> {t('acct.mcpInstallInsiders')}
+        </a>
+        <button className="btn small" onClick={() => download(u, withToken)} data-testid={`${id}download`}>
+          <i className="codicon codicon-desktop-download" /> {t('acct.mcpDownload')}
+        </button>
+        <button className="btn small" onClick={() => copy(vscodeAddCommand(u, withToken), `${id}command`)} title={t('acct.mcpCommandHint')} data-testid={`${id}copy-command`}>
+          <i className={`codicon codicon-${copied === `${id}command` ? 'check' : 'terminal'}`} /> {copied === `${id}command` ? t('tokens.copied') : t('acct.mcpCommand')}
+        </button>
+      </div>
+    )
   }
   return (
     <div className="mcp-connect" data-testid="mcp-vscode">
@@ -273,9 +294,18 @@ function VsCodeMcp() {
       {status.isLoading && <div className="small muted"><i className="codicon codicon-loading spin" /></div>}
       {url === null && <div className="small"><i className="codicon codicon-info" /> {t('acct.mcpDisabled')}</div>}
       {url && (
-        <ol className="mcp-steps">
-          <li>
-            <div>{t('acct.mcpStep1')}</div>
+        <>
+          <ol className="mcp-steps">
+            <li>
+              <div>{t('acct.mcpStep1')}</div>
+              {buttons(url, false)}
+            </li>
+            <li>{t('acct.mcpStep2')}</li>
+          </ol>
+          <div className="small muted">{t('acct.mcpServer')} <code className="mono">{url}</code></div>
+          <details className="mcp-fallback" data-testid="mcp-token-fallback" onToggle={(e) => setFallback((e.target as HTMLDetailsElement).open)}>
+            <summary className="small">{t('acct.mcpTokenTitle')}</summary>
+            <div className="small muted">{t('acct.mcpTokenIntro')}</div>
             {token ? (
               <div className="token-created" data-testid="mcp-token">
                 <div className="row small"><i className="codicon codicon-warning" /> <strong>{t('tokens.copyNow')}</strong></div>
@@ -295,28 +325,10 @@ function VsCodeMcp() {
               </div>
             )}
             {create.error && <div className="error-text"><i className="codicon codicon-error" /> {message(create.error)}</div>}
-          </li>
-          <li>
-            <div>{t('acct.mcpStep2')}</div>
-            <div className="row">
-              <a className="btn small primary" href={vscodeInstallUrl(url)} data-testid="mcp-install-vscode">
-                <i className="codicon codicon-vscode" /> {t('acct.mcpInstall')}
-              </a>
-              <a className="btn small" href={vscodeInstallUrl(url, true)} data-testid="mcp-install-insiders">
-                <i className="codicon codicon-vscode-insiders" /> {t('acct.mcpInstallInsiders')}
-              </a>
-              <button className="btn small" onClick={() => download(url)} data-testid="mcp-download">
-                <i className="codicon codicon-desktop-download" /> {t('acct.mcpDownload')}
-              </button>
-              <button className="btn small" onClick={() => copy(vscodeAddCommand(url), 'command')} title={t('acct.mcpCommandHint')} data-testid="mcp-copy-command">
-                <i className={`codicon codicon-${copied === 'command' ? 'check' : 'terminal'}`} /> {copied === 'command' ? t('tokens.copied') : t('acct.mcpCommand')}
-              </button>
-            </div>
-          </li>
-          <li>{t('acct.mcpStep3')}</li>
-        </ol>
+            {buttons(url, true)}
+          </details>
+        </>
       )}
-      {url && <div className="small muted">{t('acct.mcpServer')} <code className="mono">{url}</code></div>}
     </div>
   )
 }

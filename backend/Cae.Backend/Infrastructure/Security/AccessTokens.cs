@@ -190,6 +190,12 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
 
     public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult result)
     {
+        // Every refusal on /mcp comes from its policy (scopes are checked per tool): always the MCP challenge, never 403.
+        if (context.Request.Path.StartsWithSegments(Cae.Backend.Mcp.McpSetup.Path) && (result.Challenged || result.Forbidden))
+        {
+            await McpChallengeAsync(context);
+            return;
+        }
         if (result.Challenged)
         {
             var error = context.Items[AccessTokenHandler.ErrorItem] as string;
@@ -219,6 +225,27 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
         }
         await _default.HandleAsync(next, context, policy, result);
     }
+
+    /// <summary>
+    /// MCP authorization spec: 401 with the Protected Resource Metadata URL and the scopes to ask for, so the client
+    /// starts the OAuth sign-in. Also for a token of the wrong audience (a CLI token) or the browser session.
+    /// </summary>
+    private static async Task McpChallengeAsync(HttpContext context)
+    {
+        var cae = context.RequestServices.GetRequiredService<IOptions<CaeOptions>>().Value;
+        var error = context.Items[AccessTokenHandler.ErrorItem] as string
+            ?? (context.User.Identity?.IsAuthenticated == true ? "This token is not for the MCP endpoint: sign in again from the MCP client" : null);
+        var header = "Bearer resource_metadata=\"" + Cae.Backend.Mcp.McpAuthorization.MetadataUrl(cae) + "\", scope=\"" + string.Join(' ', Cae.Backend.Mcp.McpAuthorization.DefaultScopes) + "\"";
+        if (error is not null) header += ", error=\"invalid_token\", error_description=\"" + HeaderText(error) + "\"";
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        context.Response.Headers.WWWAuthenticate = header;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = error is null ? "unauthorized" : "invalid_token",
+            message = error ?? "Sign in with OAuth (the MCP client opens the browser), or send a Mantis access token as a Bearer token",
+            resource_metadata = Cae.Backend.Mcp.McpAuthorization.MetadataUrl(cae),
+        });
+    }
 }
 
 public static class AccessTokenSetup
@@ -245,6 +272,7 @@ public static class AccessTokenSetup
                 o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
             });
         services.AddSingleton<IAuthorizationHandler, ScopeHandler>();
+        services.AddSingleton<IAuthorizationHandler, Cae.Backend.Mcp.McpAccessHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, ApiAuthorizationResultHandler>();
         services.AddAuthorization(o =>
         {
@@ -254,6 +282,7 @@ public static class AccessTokenSetup
                 o.AddPolicy(Scopes.Policy(s), p => p.RequireAuthenticatedUser().AddRequirements(new ScopeRequirement(s)));
             o.AddPolicy(CookieOnlyPolicy, p => p.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme).RequireAuthenticatedUser());
             o.AddPolicy(TokenOnlyPolicy, p => p.AddAuthenticationSchemes(AccessTokenDefaults.Scheme).RequireAuthenticatedUser());
+            Cae.Backend.Mcp.McpAuthorization.AddPolicy(o);
         });
         return services;
     }

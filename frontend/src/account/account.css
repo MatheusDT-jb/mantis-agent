@@ -40,5 +40,11 @@
 .mcp-steps .token-created { margin-bottom: 0; }
 .mcp-steps .row { flex-wrap: wrap; }
 .mcp-steps a.btn { text-decoration: none; }
+.mcp-fallback { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.mcp-fallback[open] { gap: 8px; }
+.mcp-fallback > summary { cursor: pointer; color: var(--muted); }
+.mcp-fallback > .row, .mcp-fallback > div { margin-top: 6px; }
+.mcp-fallback .row { flex-wrap: wrap; }
+.mcp-fallback a.btn { text-decoration: none; }
 .scope-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .danger-zone { border: 1px solid var(--danger); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }

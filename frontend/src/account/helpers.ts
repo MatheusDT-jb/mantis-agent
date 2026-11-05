@@ -19,6 +19,11 @@ export function isDevicePage(pathname = window.location.pathname): boolean {
   return pathname.replace(/\/+$/, '') === '/device'
 }
 
+/** `<app>/authorize?client_id=…`: the consent page of an MCP client's sign-in (planning/12 §4.3). */
+export function isAuthorizePage(pathname = window.location.pathname): boolean {
+  return pathname.replace(/\/+$/, '') === '/authorize'
+}
+
 /** Two initials for the avatar fallback: "Ana Souza" → "AS", "ana.souza@x.com" → "AS". */
 export function initials(label: string): string {
   const words = label.split('@')[0].split(/[\s._-]+/).filter(Boolean)
