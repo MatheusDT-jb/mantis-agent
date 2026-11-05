@@ -300,7 +300,7 @@ sequenceDiagram
 
 ## 8. Authentication (access tokens from 10)
 
-> **Updated by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) §6:** MCP clients sign in with Mantis OAuth (authorization code + PKCE, with protected resource metadata and audience-bound tokens), and stdio clients through the `mantis mcp` bridge with the CLI's device-flow tokens. The personal tokens below remain a fallback (`Mcp:AllowPersonalTokens`). Tools always run as the signed-in user, on that user's data only.
+> **Updated by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) §6:** MCP clients sign in with Mantis OAuth (authorization code + PKCE, with protected resource metadata and audience-bound tokens), and stdio clients through the `mantis mcp` bridge with the CLI's device-flow tokens. The personal tokens below are temporary: accepted behind `Mcp:AllowPersonalTokens` only until OAuth ships, then removed (12 §5). Tools always run as the signed-in user, on that user's data only.
 
 The tokens are designed in [10 §2.2–2.3](./10-security.md) and built separately: `cae_pat_…` personal access tokens, shown once, stored as a SHA-256 hash, with expiry and revocation, read by the `CaePat` handler, which issues the same user claims as the cookie session. The MCP server relies on that and adds only this:
 
