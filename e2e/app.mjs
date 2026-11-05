@@ -1,10 +1,10 @@
 // Full UI test of Mantis (Development environment, "No data" profile).
 // Usage: BASE_URL=http://localhost:<frontend port> node app.mjs
-// Opens a visible Edge window, waits for the user to sign in to Copilot, then exercises every feature.
+// Opens a visible Edge window, signs in the e2e account, waits for the user to link GitHub (Copilot), then exercises every feature.
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
+import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour, signIn, unlinkGitHub } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 if (!BASE) throw new Error('Set BASE_URL to the frontend URL')
@@ -81,18 +81,20 @@ async function waitRun(id, timeout) {
 }
 
 // ------------------------------------------------------------------ A. setup & sign-in
-suite.startSection('Setup and Copilot sign-in', 'Fresh Development environment ("No data"). The tester signs in with a fine-grained PAT.')
-await suite.step(page, 'Open the application (signed out, empty environment)', async (t) => {
+suite.startSection('Setup and Copilot sign-in', 'Fresh Development environment ("No data"). The e2e account signs in; the tester links GitHub with a fine-grained PAT.')
+await suite.step(page, 'Open the application (signed in, GitHub not linked yet, empty environment)', async (t) => {
+  await signIn(ctx, BASE)
   await page.goto(BASE)
   await page.locator('header.titlebar').waitFor()
-  t.check(await page.getByText('Sign in to GitHub Copilot').count() > 0 || await page.locator('button[title^="Sign out"]').count() > 0, 'Copilot panel not rendered')
+  t.check(await page.locator('[data-testid=account-menu]').count() > 0, 'account menu not rendered')
+  t.check(await page.getByText('Link GitHub to use Copilot').count() > 0 || (await page.locator('footer').innerText()).includes('Copilot ready'), 'Copilot panel not rendered')
 })
-await suite.step(page, 'Wait for the user to sign in to Copilot (up to 60 min)', async (t) => {
-  await waitFor(async () => (await page.locator('button[title^="Sign out"]').count()) > 0 && (await page.locator('footer').innerText()).includes('Copilot ready'),
-    { timeout: 60 * 60_000, interval: 3000, what: 'Copilot sign-in' })
+await suite.step(page, 'Wait for the user to link GitHub in Account → GitHub & Copilot (up to 60 min)', async (t) => {
+  await waitFor(async () => (await page.locator('footer').innerText()).includes('Copilot ready'),
+    { timeout: 60 * 60_000, interval: 3000, what: 'GitHub link' })
   const me = await api('/api/auth/me')
-  t.check(me.authenticated, 'API says not authenticated')
-  t.note(`Signed in as ${me.login}; Copilot ok=${me.copilot?.ok}`)
+  t.check(me.github?.linked, 'API says GitHub is not linked')
+  t.note(`Signed in as ${me.account.email}; GitHub ${me.github.login}; Copilot ok=${me.copilot?.ok}`)
 })
 
 // ------------------------------------------------------------------ B. shell & API
@@ -471,12 +473,14 @@ await suite.step(page, 'Copilot-only pipeline (no Laya / Ollama)', async (t) => 
 await setSettings({ mode: 'hybrid', doubleCheck: true })
 await click(page.locator('.modal-footer button', { hasText: 'Done' }))
 
-// ------------------------------------------------------------------ N. sign out
-suite.startSection('Sign out', 'The token stays encrypted server-side; signing out revokes it.')
-await suite.step(page, 'Sign out of Copilot', async (t) => {
-  await click(page.locator('button[title^="Sign out"]'))
-  await page.getByText('Sign in to GitHub Copilot').waitFor()
-  t.check(!(await api('/api/auth/me')).authenticated, 'still authenticated')
+// ------------------------------------------------------------------ N. unlink GitHub
+suite.startSection('Unlink GitHub', 'The GitHub token stays encrypted server-side; unlinking revokes it. The Mantis account stays signed in.')
+await suite.step(page, 'Unlink GitHub', async (t) => {
+  t.check((await unlinkGitHub(ctx, BASE)).ok(), 'unlink failed')
+  await page.reload()
+  await page.getByText('Link GitHub to use Copilot').waitFor()
+  const me = await api('/api/auth/me')
+  t.check(me.authenticated && !me.github.linked, 'GitHub still linked')
 })
 
 suite.finish()

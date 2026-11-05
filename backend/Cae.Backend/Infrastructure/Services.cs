@@ -24,13 +24,12 @@ public sealed class Audit(CaeDbContext db)
         });
 }
 
-/// <summary>Resolves the signed-in GitHub user and their decrypted token (null when anonymous).</summary>
+/// <summary>The signed-in account (cookie, OAuth or personal token) and its linked GitHub token (null when not linked).</summary>
 public sealed class CurrentUser(IHttpContextAccessor accessor, CaeDbContext db, TokenProtector protector)
 {
-    public Guid? UserId =>
-        Guid.TryParse(accessor.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+    public Guid? UserId => UserClaims.UserId(accessor.HttpContext?.User);
 
-    public string Login => accessor.HttpContext?.User.FindFirstValue(ClaimTypes.Name) ?? "anonymous";
+    public string Login => UserClaims.Name(accessor.HttpContext?.User) ?? "anonymous";
 
     public async Task<string?> GetTokenAsync(CancellationToken ct)
     {

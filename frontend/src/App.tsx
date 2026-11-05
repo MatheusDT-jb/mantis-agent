@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { api, ApiError } from './api'
 import { useUi } from './store'
 import { useRunHub, useSettingsSync } from './hooks'
+import type { Me } from './types'
 import DocumentsPanel from './components/DocumentsPanel'
 import GoldenPanel from './components/GoldenPanel'
 import CopilotPanel from './components/CopilotPanel'
@@ -16,9 +17,46 @@ import Tour from './components/Tour'
 import AccessTokensModal from './components/AccessTokensModal'
 import { StatusIcon } from './components/common'
 import { MantisMark } from './components/MantisMark'
+import AuthScreen from './account/AuthScreen'
+import DeviceApproval from './account/DeviceApproval'
+import AccountMenu from './account/AccountMenu'
+import AccountModal from './account/AccountModal'
+import { isDevicePage } from './account/helpers'
+import './account/strings'
+import './account/account.css'
 import { t } from './i18n'
 
+/**
+ * Every screen needs a Mantis account (planning/12 §2): signed out, the sign-in page; on /device, the device-flow
+ * approval page (the mantis CLI's sign-in); otherwise the workspace.
+ */
 export default function App() {
+  const theme = useUi((s) => s.theme)
+  const qc = useQueryClient()
+  const [devicePage, setDevicePage] = useState(isDevicePage)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+
+  // Another account may sign in next in this browser: nothing cached from this one stays (except `me`, which this
+  // component observes: removing it would leave the observer on a dropped query).
+  const switchAccount = useCallback((account: Me) => {
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
+    qc.setQueryData<Me>(['me'], account)
+  }, [qc])
+  const signedOut = useCallback(() => switchAccount({ authenticated: false }), [switchAccount])
+
+  if (me.isPending) return <div className="auth-page"><i className="codicon codicon-loading spin" /></div>
+  if (!me.data?.authenticated) return <AuthScreen onSignedIn={switchAccount} />
+  if (devicePage)
+    return <DeviceApproval me={me.data} onDone={() => { window.history.replaceState(null, '', '/'); setDevicePage(false) }} />
+  return <Workspace me={me.data} onSignedOut={signedOut} />
+}
+
+function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const theme = useUi((s) => s.theme)
   const toggleTheme = useUi((s) => s.toggleTheme)
   const currentRunId = useUi((s) => s.currentRunId)
@@ -27,24 +65,21 @@ export default function App() {
   const lang = useUi((s) => s.lang)
   const setLang = useUi((s) => s.setLang)
   const setTourOpen = useUi((s) => s.setTourOpen)
+  const accountTab = useUi((s) => s.accountTab)
+  const setAccountTab = useUi((s) => s.setAccountTab)
   const qc = useQueryClient()
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
-
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: 15000 })
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const signedIn = !!me.data?.authenticated
-  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId && signedIn })
+  useSettingsSync(true)
+  const run = useQuery({ queryKey: ['run', currentRunId], queryFn: () => api.run(currentRunId!), enabled: !!currentRunId })
   const [tokensOpen, setTokensOpen] = useState(false)
+  const refreshMe = useCallback(() => { void qc.invalidateQueries({ queryKey: ['me'] }) }, [qc])
 
-  // Every API call needs a signed-in user: when one comes back 401, refresh who is signed in (the panels follow).
+  // A call that comes back 401 means the session ended (expired, password changed elsewhere): back to sign-in.
   useEffect(() => {
-    const onUnauthorized = () => qc.invalidateQueries({ queryKey: ['me'] })
-    window.addEventListener('mantis:unauthorized', onUnauthorized)
-    return () => window.removeEventListener('mantis:unauthorized', onUnauthorized)
-  }, [qc])
+    window.addEventListener('mantis:unauthorized', refreshMe)
+    return () => window.removeEventListener('mantis:unauthorized', refreshMe)
+  }, [refreshMe])
   const setCurrentRunId = useUi((s) => s.setCurrentRunId)
 
   // A run remembered by the browser may not exist anymore (e.g. the "no data" environment is wiped at every start).
@@ -91,7 +126,7 @@ export default function App() {
         <button className="icon-btn" title={t('header.tour')} aria-label={t('header.tour')} onClick={() => setTourOpen(true)} data-tour="tour">
           <i className="codicon codicon-question" />
         </button>
-        <button className="icon-btn" title={t('header.telemetry')} onClick={() => setTelemetryOpen(true)} data-tour="telemetry" disabled={!signedIn}>
+        <button className="icon-btn" title={t('header.telemetry')} onClick={() => setTelemetryOpen(true)} data-tour="telemetry">
           <i className="codicon codicon-graph" />
         </button>
         <button className="icon-btn" title={t('header.theme')} onClick={toggleTheme}>
@@ -100,19 +135,10 @@ export default function App() {
         <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title={t('header.api')}>
           <i className="codicon codicon-plug" />
         </a>
-        {signedIn && (
-          <button className="icon-btn" title={t('tokens.title')} aria-label={t('tokens.title')} data-action="access-tokens" onClick={() => setTokensOpen(true)}>
-            <i className="codicon codicon-key" />
-          </button>
-        )}
-        {me.data?.authenticated ? (
-          <div className="user">
-            {me.data.avatarUrl && <img src={me.data.avatarUrl} alt="" />}
-            {me.data.login}
-          </div>
-        ) : (
-          <div className="user small" style={{ opacity: 0.8 }}><i className="codicon codicon-account" /> {t('header.notSignedIn')}</div>
-        )}
+        <button className="icon-btn" title={t('tokens.title')} aria-label={t('tokens.title')} data-action="access-tokens" onClick={() => setTokensOpen(true)}>
+          <i className="codicon codicon-key" />
+        </button>
+        <AccountMenu me={me} onOpenAccount={() => setAccountTab('profile')} onSignedOut={onSignedOut} />
       </header>
 
       <Group orientation="horizontal" className="workspace">
@@ -125,7 +151,7 @@ export default function App() {
         </Panel>
         <Separator className="separator" />
         <Panel defaultSize="43%" minSize="26%">
-          <CopilotPanel me={me.data} run={run.data} />
+          <CopilotPanel me={me} run={run.data} />
         </Panel>
       </Group>
 
@@ -141,7 +167,7 @@ export default function App() {
         </span>
         <span className="spacer" />
         <span className="item">
-          <i className="codicon codicon-copilot" /> {me.data?.copilot?.ok ? t('status.copilotReady') : me.data?.authenticated ? t('status.copilotUnavailable') : t('status.copilotSignedOut')}
+          <i className="codicon codicon-copilot" /> {me.copilot?.ok ? t('status.copilotReady') : me.github?.linked ? t('status.copilotUnavailable') : t('status.copilotSignedOut')}
         </span>
       </footer>
 
@@ -150,12 +176,15 @@ export default function App() {
       <SettingsModal />
       <RecordModal />
       <TelemetryModal />
-      {signedIn && <Tour />}
+      <Tour />
       {tokensOpen && <AccessTokensModal onClose={() => setTokensOpen(false)} />}
+      {accountTab && (
+        <AccountModal me={me} initialTab={accountTab} onClose={() => setAccountTab(null)} onChanged={refreshMe}
+          onSignedOut={() => { setAccountTab(null); onSignedOut() }} />
+      )}
     </div>
   )
 }
-
 function runStatusToStep(s: string) {
   if (s === 'completed') return 'success'
   if (s === 'failed' || s === 'cancelled') return 'failed'

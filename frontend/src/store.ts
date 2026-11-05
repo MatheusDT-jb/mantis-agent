@@ -58,6 +58,9 @@ interface UiState {
   setTourOpen: (open: boolean) => void
   telemetryOpen: boolean
   setTelemetryOpen: (open: boolean) => void
+  /** The account window and its tab (null: closed). */
+  accountTab: 'profile' | 'password' | 'github' | 'devices' | 'delete' | null
+  setAccountTab: (tab: UiState['accountTab']) => void
   previewDocId?: string
   setPreviewDocId: (id?: string) => void
 }
@@ -136,5 +139,7 @@ export const useUi = create<UiState>((set) => ({
   setTourOpen: (tourOpen) => set({ tourOpen }),
   telemetryOpen: false,
   setTelemetryOpen: (telemetryOpen) => set({ telemetryOpen }),
+  accountTab: null,
+  setAccountTab: (accountTab) => set({ accountTab }),
   setPreviewDocId: (previewDocId) => set({ previewDocId }),
 }))

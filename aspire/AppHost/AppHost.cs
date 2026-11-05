@@ -37,6 +37,29 @@ if (mode == "Prod") BuildProduction(); else BuildDevelopment();
 
 builder.Build().Run();
 
+// Password recovery email (planning/12 §2.2): Gmail when its parameters are in the user secrets, otherwise the reset
+// links go to the backend log (Development always allows that; Production-style only through this local fallback).
+//   dotnet user-secrets set "Parameters:gmail-address" "mantis.notices@gmail.com" --project aspire/AppHost
+//   dotnet user-secrets set "Parameters:gmail-app-password" "abcd efgh ijkl mnop" --project aspire/AppHost
+// Google Workspace mailboxes use XOAUTH2 instead of the App Password: gmail-oauth-client-id, -client-secret, -refresh-token.
+void ConfigureEmail<T>(IResourceBuilder<T> backend) where T : IResourceWithEnvironment
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration["Parameters:gmail-address"]))
+    {
+        Console.WriteLine("[cae] Password recovery emails: written to the backend log (no Gmail configured, see the README)");
+        if (mode == "Prod") backend.WithEnvironment("Email__AllowLogFallback", "true");
+        return;
+    }
+    backend.WithEnvironment("Email__Gmail__Address", builder.AddParameter("gmail-address"));
+    if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:gmail-oauth-refresh-token"]))
+        backend.WithEnvironment("Email__Gmail__OAuthClientId", builder.AddParameter("gmail-oauth-client-id"))
+            .WithEnvironment("Email__Gmail__OAuthClientSecret", builder.AddParameter("gmail-oauth-client-secret", secret: true))
+            .WithEnvironment("Email__Gmail__OAuthRefreshToken", builder.AddParameter("gmail-oauth-refresh-token", secret: true));
+    else
+        backend.WithEnvironment("Email__Gmail__AppPassword", builder.AddParameter("gmail-app-password", secret: true));
+    Console.WriteLine("[cae] Password recovery emails: sent through Gmail");
+}
+
 void BuildDevelopment()
 {
     var ollamaUrl = builder.Configuration["OllamaUrl"] ?? "http://localhost:11434"; // Ollama for Windows/WSL on the host (GPU)
@@ -84,13 +107,16 @@ void BuildDevelopment()
     }
 
     worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
+    ConfigureEmail(backend);
 
-    builder.AddJavaScriptApp("frontend", "../../frontend", "start")
+    var frontend = builder.AddJavaScriptApp("frontend", "../../frontend", "start")
         .WithNpm(install: true)
         .WithReference(backend)
         .WaitFor(backend)
         .WithHttpEndpoint(env: "PORT")
         .WithExternalHttpEndpoints();
+    // Reset links and the device-flow page (/device) point at the web UI.
+    backend.WithEnvironment("Cae__PublicUrl", frontend.GetEndpoint("http"));
 }
 
 void BuildProduction()
@@ -144,6 +170,7 @@ void BuildProduction()
         .WithEnvironment("Blob__SecretKey", "cae-local-secret")
         .WithEnvironment("GitHub__ClientId", githubClientId)
         .WithEnvironment("Worker__BaseUrl", worker.GetEndpoint("http"))
+        .WithEnvironment("Cae__PublicUrl", "http://localhost:8088") // the nginx frontend below
         .WithVolume("cae-backend-data", "/data")
         .WithReference(appdb)
         .WaitForCompletion(migrator)
@@ -151,6 +178,7 @@ void BuildProduction()
         .WithHttpHealthCheck("/alive");
 
     worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
+    ConfigureEmail(backend);
 
     builder.AddDockerfile("frontend", "../../frontend")
         .WithHttpEndpoint(port: 8088, targetPort: 80)

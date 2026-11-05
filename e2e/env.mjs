@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { REPO, ROOT, RESULTS, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
+import { REPO, ROOT, RESULTS, Suite, sleep, waitFor, click, press, englishNoTour, signIn, linkGitHub, unlinkGitHub } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 const phase = process.argv[2]
@@ -33,6 +33,7 @@ const docCount = () => page.locator('li.file-item').count()
 const stopped = () => (startLog.match(/Stopping the running environment \((.+?)\)\.\.\./) ?? [])[1]
 
 async function open() {
+  await waitFor(() => signIn(page.context(), BASE), { timeout: 180_000, what: 'sign-in (backend up)' })
   await page.goto(BASE)
   await page.locator('header.titlebar').waitFor()
   await waitFor(async () => (await page.locator('footer').innerText()).includes('AI worker ok'), { timeout: 180_000, what: 'AI worker ok' })
@@ -72,7 +73,7 @@ if (phase === 'initial') {
     state.initialDocs = docs.length
     t.note(`${docs.length} documents · golden sets: ${golden.map((g) => `${g.name} v${g.version}${g.isActive ? ' (active)' : ''}`).join(', ')}`)
   })
-  await suite.step(page, 'Run without Copilot (signed out): local models only', async (t) => {
+  await suite.step(page, 'Run without Copilot (GitHub not linked): local models only', async (t) => {
     const r = await runOne('01_energetica_vale_tiete_dividendo.pdf')
     t.check(r.status === 'completed', `run ${r.status}`)
     state.initialRun = r.id
@@ -141,14 +142,14 @@ if (phase === 'copilot-models') {
     t.check((await page.locator('footer').innerText()).includes('Copilot only'), 'status bar does not show "Copilot only"')
   })
 
-  await suite.step(page, 'Sign in to Copilot (fine-grained PAT, API)', async (t) => {
+  await suite.step(page, 'Link GitHub for Copilot (fine-grained PAT, API)', async (t) => {
     const token = process.env.COPILOT_GITHUB_TOKEN
     t.check(token, 'COPILOT_GITHUB_TOKEN not set')
-    const r = await post('/api/auth/pat', { token })
-    t.check(r.ok(), `PAT sign-in → ${r.status()}`)
+    const r = await linkGitHub(page.context(), BASE, token)
+    t.check(r.ok(), `GitHub link → ${r.status()}`)
     await page.reload()
     await waitFor(async () => (await page.locator('footer').innerText()).includes('Copilot ready'), { timeout: 60_000, what: 'Copilot ready' })
-    t.note(`signed in as ${(await r.json()).login}`)
+    t.note(`GitHub ${(await r.json()).me?.github?.login}`)
   })
 
   await suite.step(page, 'Run settings: Hybrid disabled, Copilot-only selected', async (t) => {
@@ -186,11 +187,11 @@ if (phase === 'copilot-models') {
     await closeModal()
   })
 
-  await suite.step(page, 'Sign out', async (t) => {
-    const r = await post('/api/auth/logout')
-    t.check(r.ok(), `logout → ${r.status()}`)
+  await suite.step(page, 'Unlink GitHub', async (t) => {
+    const r = await unlinkGitHub(page.context(), BASE)
+    t.check(r.ok(), `unlink → ${r.status()}`)
     await page.reload()
-    await waitFor(async () => (await page.locator('footer').innerText()).includes('Copilot signed out'), { timeout: 30_000, what: 'signed out' })
+    await waitFor(async () => (await page.locator('footer').innerText()).includes('GitHub not linked'), { timeout: 30_000, what: 'GitHub unlinked' })
   })
 }
 
@@ -218,7 +219,7 @@ if (phase === 'local-models') {
     t.check(await modal.locator('input[name="mode"][value="hybrid"]').isChecked(), 'Hybrid is not the default')
   })
   await closeModal()
-  await suite.step(page, 'Hybrid run (signed out) completes with local models', async (t) => {
+  await suite.step(page, 'Hybrid run (GitHub not linked) completes with local models', async (t) => {
     const r = await runOne('01_energetica_vale_tiete_dividendo.pdf')
     t.check(r.status === 'completed', `run ${r.status}`)
     t.check((r.pipelineMode ?? 'hybrid') === 'hybrid', `pipeline ${r.pipelineMode}`)

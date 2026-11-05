@@ -1,12 +1,13 @@
 // Re-checks cancelling a run after the cancellation fix (worker hot-reloaded). Usage: BASE_URL=... node recheck-cancel.mjs
 import { chromium } from 'playwright'
-import { Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
+import { Suite, sleep, waitFor, click, press, englishNoTour, signIn } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 const suite = new Suite('1-app', 'Application test (Development · no data)')
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const page = await browser.newPage({ viewport: { width: 1600, height: 940 } })
 await englishNoTour(page.context())
+await signIn(page.context(), BASE)
 const api = async (p) => (await page.request.get(new URL(p, BASE).toString())).json()
 
 suite.startSection('Bug found and fixed: cancelling a run mid-document',

@@ -126,49 +126,57 @@ Only one environment of a checkout runs at a time: starting another profile firs
 
 The worker is **stateless**: all state lives in the backend DB and the blob store. Cancelling a run sets a flag in the worker; the pipeline checks it before every stage and stops with `RunCancelled`, so the run ends *cancelled* (not *failed*), finished documents keep their outputs and the backend marks interrupted steps as skipped.
 
-## 4. Authentication (Copilot)
+## 4. Authentication
 
-Sign-in is needed for the Copilot-only pipeline, the Copilot double-check, the chat and the review assistant. A Hybrid run can start signed out; uncertain documents then go straight to a human (`INVESTIGATION_UNAVAILABLE`).
+Every screen and every `/api` call needs a **Mantis account** ([12](./12-accounts-oauth.md)): email + password through ASP.NET Core Identity, open sign-up, password recovery by email (Gmail, or the backend log in Development). The browser keeps an HTTP-only session cookie bound to the account's security stamp, so a password change or reset signs out every other session. GitHub is **not** the sign-in: it is linked to the account for Copilot and the avatar.
 
-### 4.1 GitHub OAuth Device Flow
+Copilot (the Copilot-only pipeline, the double-check, the chat and the review assistant) uses the token of the **linked GitHub account**. Without one, Hybrid runs still work; uncertain documents then go straight to a human (`INVESTIGATION_UNAVAILABLE`).
+
+### 4.1 Linking GitHub: OAuth Device Flow
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as Operator
+  participant U as Operator (signed in)
   participant FE as Frontend
   participant BE as Backend
   participant GH as GitHub
   participant WK as AI Worker
-  U->>FE: Click "Sign in with GitHub"
-  FE->>BE: POST /api/auth/device/start
+  U->>FE: Account → GitHub & Copilot → "Link GitHub"
+  FE->>BE: POST /api/github/device/start
   BE->>GH: POST /login/device/code (client_id)
   GH-->>BE: device_code, user_code, verification_uri, interval
   BE-->>FE: user_code + verification_uri (device_code kept server-side)
   FE-->>U: Show the code + "Open github.com/login/device"
   U->>GH: Enter the code, authorize the OAuth App
   loop every `interval` seconds
-    FE->>BE: POST /api/auth/device/poll
+    FE->>BE: POST /api/github/device/poll
     BE->>GH: POST /login/oauth/access_token (grant_type=device_code)
   end
   GH-->>BE: access_token (gho_…)
-  BE->>GH: GET /user (identity)
+  BE->>GH: GET /user (identity, avatar)
+  BE->>BE: 409 if this GitHub account is linked to another Mantis account
   BE->>WK: POST /v1/auth/copilot-check (X-GitHub-Token)
   WK->>GH: Copilot SDK: list models (entitlement check)
   WK-->>BE: ok + available models
-  BE->>BE: Encrypt the token (ASP.NET Data Protection), session cookie (HttpOnly)
-  BE-->>FE: 200 {user, avatar, models}
-  FE-->>U: Panel switches to Dashboard / Chat
+  BE->>BE: Encrypt the token (ASP.NET Data Protection) on the account
+  BE-->>FE: 200 {account, github, copilot}
+  FE-->>U: Avatar at the top right, Copilot ready
 ```
 
-- Needs a **GitHub OAuth App with Device Flow enabled** (client ID only). The `client_id` is the Aspire parameter `github-client-id`; when it's empty, the UI offers PAT sign-in only (`GET /api/auth/config`).
-- `authorization_pending`, `slow_down`, `expired_token` and `access_denied` are each shown in the UI. `POST /api/auth/copilot/recheck` re-runs the entitlement check.
+- Needs a **GitHub OAuth App with Device Flow enabled** (client ID only). The `client_id` is the Aspire parameter `github-client-id`; when it's empty, the UI offers the fine-grained token only (`GET /api/github/config`).
+- `authorization_pending`, `slow_down`, `expired_token` and `access_denied` are each shown in the UI. `POST /api/github/recheck` re-runs the entitlement check; `POST /api/github/unlink` removes the link and revokes the stored token.
+- A user row from before accounts (GitHub only) is taken over when the same GitHub account is linked: its Run settings and personal tokens move to the account.
 
 ### 4.2 Fine-grained PAT
 
 The user pastes a **fine-grained PAT** with the *Copilot Requests* permission (classic `ghp_` tokens are rejected by the Copilot API, so the backend refuses them). The backend validates it with `GET /user` and the worker's entitlement check, then stores it encrypted like the device-flow token.
 
-**Token hygiene:** tokens never go back to the browser after sign-in, are never logged, and are never persisted by the worker. They travel per request over the internal network only and are removed on sign-out.
+**Token hygiene:** GitHub tokens never go back to the browser, are never logged, and are never persisted by the worker. They travel per request over the internal network only and are revoked on unlink.
+
+### 4.3 The `mantis` CLI: Mantis OAuth device flow
+
+`mantis -auth` signs in to the **Mantis account** (not GitHub) with the OAuth device flow of OpenIddict (RFC 8628): `POST /oauth/device` returns a user code such as `WDJB-MJHT` and `verification_uri` = the web UI's `/device` page; the signed-in user looks the code up and approves it there (`GET`/`POST /api/oauth/verify`), then the CLI's polling of `POST /oauth/token` returns a **reference access token (1 day)** and a **rotating refresh token (30 days, sliding)**. `mantis -logout` revokes it (`POST /oauth/revoke`), which ends the whole device grant. Grants are listed and revoked in *Account → Connected devices* (`/api/me/devices`). Details: [12 §4](./12-accounts-oauth.md).
 
 ## 5. Backend API (summary)
 
@@ -177,7 +185,10 @@ Interactive reference: `/scalar` (Development and Production-style).
 | Area | Endpoints |
 |---|---|
 | Status | `GET /api/status` → `mode`, `data`, `models`, `db`, `blob`, worker health (`local_models`, Ollama models, Laya, Copilot model preference) |
-| Auth | `GET /api/auth/config`, `POST /api/auth/device/start`, `POST /api/auth/device/poll`, `POST /api/auth/pat`, `GET /api/auth/me`, `POST /api/auth/copilot/recheck`, `POST /api/auth/logout` |
+| Account | `GET /api/auth/me`, `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/password/forgot`, `POST /api/auth/password/reset`, `POST /api/auth/password/change`, `PUT /api/auth/profile`, `DELETE /api/auth/account` |
+| GitHub link | `GET /api/github/config`, `POST /api/github/device/start`, `POST /api/github/device/poll`, `POST /api/github/pat`, `POST /api/github/unlink`, `POST /api/github/recheck` |
+| OAuth (Mantis) | `POST /oauth/device`, `POST /oauth/token`, `POST /oauth/revoke`, `/.well-known/openid-configuration`; for the web UI: `GET`/`POST /api/oauth/verify` (the /device page), `GET`/`DELETE /api/me/devices` |
+| Personal tokens (temporary) | `GET`/`POST /api/me/tokens`, `DELETE /api/me/tokens/{id}` |
 | Documents | `POST /api/documents` (multipart, multi-file, SHA-256 de-duplication), `GET /api/documents`, `GET /api/documents/{id}/content` (`?inline=true` for PDF and images), `GET /api/documents/{id}/text` (preview text through the worker, cached), `DELETE /api/documents/{id}` |
 | Golden records | `GET /api/golden-sets`, `POST /api/golden-sets/validate`, `POST /api/golden-sets` (CSV upload), `GET /api/golden-sets/{id}/records`, `POST /api/golden-sets/{id}/activate` |
 | Runs | `POST /api/runs` {documentIds, goldenSetId, useCopilot, policyProfile, pipelineMode, models} — **400** when Copilot-only has no sign-in or Hybrid is requested in a Copilot-only environment · `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/steps/log`, `POST /api/runs/{id}/cancel`, `GET /api/runs/{id}/records/{recordId}`, `GET /api/runs/{id}/artifacts/{name}`, `GET /api/runs/{id}/artifacts.zip` |
@@ -189,7 +200,7 @@ Interactive reference: `/scalar` (Development and Production-style).
 
 ## 6. Data model (EF Core, migrations tracked in git)
 
-Two migration assemblies keep both providers in sync from **one DbContext** (`backend/Cae.Data`): `Cae.Migrations.Sqlite` and `Cae.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. Migrations so far: `Initial`, `AddTelemetry`, `AddPipelineMode`.
+Two migration assemblies keep both providers in sync from **one DbContext** (`backend/Cae.Data`): `Cae.Migrations.Sqlite` and `Cae.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. Migrations so far: `Initial`, `AddTelemetry`, `AddPipelineMode`, `AddUserSettings`, `AddSecurity`, `AddAccounts` (Identity columns on `Users`, the `AspNetUser*` tables, and OpenIddict's applications, authorizations, scopes and tokens).
 
 ```mermaid
 erDiagram
@@ -206,7 +217,7 @@ erDiagram
   RUN ||--o{ CHAT_MESSAGE : has
   RUN ||--o{ ARTIFACT : outputs
   RUN ||--o{ AI_USAGE : consumes
-  USER { guid id string github_login string avatar_url }
+  USER { guid id string email string name string password_hash string security_stamp long github_id string github_login string avatar_url json settings }
   CREDENTIAL { guid id string kind "DEVICE|PAT" bytes token_encrypted }
   GOLDEN_SET { guid id string name int version string sha256 bool is_default bool is_active }
   GOLDEN_RECORD { guid id string emissor string cnpj string isin string ticker string classe string status }
@@ -271,11 +282,11 @@ VS Code-like workspace, **blue** internal theme, resizable 3 columns, dark mode,
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
-│ CA Mantis · Asset Servicing                      Run 1a2b ● running      📊 ◐ 🔌  👤 octocat │
+│ CA Mantis · Asset Servicing                      Run 1a2b ● running   📊 ◐ 🔌 🔑  (AS) Ana ▾ │
 ├────────────────────────┬──────────────────────────┬───────────────────────────────────────────┤
 │ DOCUMENTS              │ GOLDEN RECORDS           │ COPILOT                  [Dashboard|Chat] │
-│ Drop notices here      │ default set (v1) ▾       │ signed out: Device Flow code / PAT        │
-│ ☐ 01_energetica.pdf 👁 │ emissor │ isin │ ticker  │ signed in: Actions-style job cells       │
+│ Drop notices here      │ default set (v1) ▾       │ no GitHub linked: "Link GitHub" card      │
+│ ☐ 01_energetica.pdf 👁 │ emissor │ isin │ ticker  │ Actions-style job cells                   │
 │ ☐ 07_telecom_SCAN  👁 │ …                        │ doc × stage, click = plain-language       │
 │ ⚙ [Run agent · Hybrid] │ [Upload CSV]             │ summary + raw log · Cancel                │
 ├────────────────────────┴──────────────────────────┴───────────────────────────────────────────┤
@@ -286,7 +297,8 @@ VS Code-like workspace, **blue** internal theme, resizable 3 columns, dark mode,
 - **Documents:** upload any supported format (PDF, scans/images, Office, e-mail, HTML, Markdown, CSV, JSON, XML, ZIP), duplicates detected by hash. The **eye** button replaces the column with a preview (X / Esc closes): PDFs in a pdf.js reader (zoom, Ctrl+wheel, drag to pan), images inline, Markdown / CSV / JSON / XML / text rendered client-side, HTML in a sandboxed frame, other formats as the text the agent extracts.
 - **Golden records:** the default set or the user's own CSV (validated line by line, versioned, one active set).
 - **Run settings** (gear next to *Run agent*): pipeline **Hybrid** or **Copilot only** with a pipeline diagram and a model picker per LLM step; Copilot double-check on/off; rules profile *case* / *production*; chat and review-assistant models. Hybrid is disabled in a *Copilot only* environment.
-- **Copilot panel:** sign-in (Device Flow or PAT) → **Dashboard** (GitHub Actions style: stage graph and a document × stage matrix; a cell opens a plain-language summary of what passed, failed or was uncertain, with the raw log one click away; Cancel) ⇄ **Chat** (streamed answers, tool-call chips, correction proposals).
+- **Sign-in page** before anything else (sign in, create account, forgot / reset password), the **/device** page that approves a `mantis -auth` code, and the **account menu** at the top right (GitHub avatar or initials): *Your account* (profile, password, GitHub & Copilot, connected devices, delete account) and *Sign out*.
+- **Copilot panel:** a *Link GitHub* card until a GitHub account is linked → **Dashboard** (GitHub Actions style: stage graph and a document × stage matrix; a cell opens a plain-language summary of what passed, failed or was uncertain, with the raw log one click away; Cancel) ⇄ **Chat** (streamed answers, tool-call chips, correction proposals).
 - **Completion pop-up:** decisions, missing data, uncertain items, *Download all (.zip)* and single files, *Open review queue*.
 - **Human review modal:** *Resolve* (each reason in plain language plus a mini chat with the review assistant, whose proposal is applied with one click) and *Details* (every flagged field with value, confidence breakdown, evidence and rule results; approve / correct / reject with justification). Corrections are revalidated and produce a new artifact version.
 - **Record viewer** (full JSON with evidence) and **Telemetry** page (header button): documents processed, confident vs uncertain data, AI credits / tokens / estimated USD, cost per document, processing time and time to done, per run or date range.

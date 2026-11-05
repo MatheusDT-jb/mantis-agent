@@ -5,7 +5,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { chromium } from 'playwright'
-import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour } from './lib.mjs'
+import { ROOT, REPO, Suite, sleep, waitFor, click, press, englishNoTour, signIn, linkGitHub, unlinkGitHub } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
 const MAIN_RUN = process.env.MAIN_RUN
@@ -13,6 +13,7 @@ const suite = new Suite('1-app', 'Application test (Development · no data)')
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const context = await browser.newContext({ viewport: { width: 1600, height: 940 } })
 await englishNoTour(context)
+await signIn(context, BASE)
 const page = await context.newPage()
 page.setDefaultTimeout(20_000)
 
@@ -64,7 +65,7 @@ suite.startSection('Re-check after test-script fixes',
   'First attempts failed in the test script, not in the application: (1) "Required columns" appears twice, so a strict selector matched 2 elements; ' +
   '(2) review items are labelled without extension and with spaces, so the script acted on whichever item was selected (the server shows the actions were applied, to other items); ' +
   '(3) the double-check checkbox was clicked outside the viewport, so "cancel" never started and the "without Copilot" run actually had Copilot on. ' +
-  'The tester had signed out at the end of the first pass, so these checks sign in through the API with the same fine-grained PAT.')
+  'The tester had unlinked GitHub at the end of the first pass, so these checks link it again through the API with the same fine-grained PAT.')
 
 await suite.step(page, 'Invalid golden-records CSV is rejected with the reasons', async (t) => {
   await page.goto(BASE)
@@ -78,14 +79,14 @@ await suite.step(page, 'Invalid golden-records CSV is rejected with the reasons'
 const dismiss = page.locator('button', { hasText: 'Dismiss' })
 if (await dismiss.count()) await click(dismiss)
 
-await suite.step(page, 'Sign in with the fine-grained PAT (API)', async (t) => {
+await suite.step(page, 'Link GitHub with the fine-grained PAT (API)', async (t) => {
   const token = process.env.COPILOT_GITHUB_TOKEN
   t.check(token, 'COPILOT_GITHUB_TOKEN not set')
-  const r = await page.request.post(new URL('/api/auth/pat', BASE).toString(), { headers: { 'X-CAE-Client': 'web' }, data: { token } })
-  t.check(r.ok(), `sign-in ${r.status()}`)
+  const r = await linkGitHub(context, BASE, token)
+  t.check(r.ok(), `GitHub link ${r.status()}`)
   await page.reload()
   await waitFor(async () => (await page.locator('footer').innerText()).includes('Copilot ready'), { timeout: 60_000, what: 'Copilot ready' })
-  t.note(`signed in as ${(await api('/api/auth/me')).login}`)
+  t.note(`GitHub ${(await api('/api/auth/me')).github?.login}`)
 })
 
 let task04
@@ -174,10 +175,11 @@ await suite.step(page, 'Hybrid without the Copilot double-check: 03 (title/body 
 })
 
 await settings({ mode: 'hybrid', doubleCheck: true }).catch(() => {})
-await suite.step(page, 'Sign out again', async (t) => {
-  await click(page.locator('button[title^="Sign out"]'))
-  await page.getByText('Sign in to GitHub Copilot').waitFor()
-  t.check(!(await api('/api/auth/me')).authenticated, 'still authenticated')
+await suite.step(page, 'Unlink GitHub again', async (t) => {
+  t.check((await unlinkGitHub(context, BASE)).ok(), 'unlink failed')
+  await page.reload()
+  await page.getByText('Link GitHub to use Copilot').waitFor()
+  t.check(!(await api('/api/auth/me')).github?.linked, 'GitHub still linked')
 })
 suite.finish()
 await browser.close()

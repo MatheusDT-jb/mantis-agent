@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 # GitHub OAuth App with Device Flow used by the Mantis app (aspire/AppHost/appsettings.json, GitHub:ClientId).
@@ -53,18 +52,3 @@ def app_candidates(explicit: str | None = None) -> list[AppLocation]:
     found.append(AppLocation(PRODUCTION_STYLE_URL, "Production-style default"))
     seen: set[str] = set()
     return [c for c in found if not (c.url in seen or seen.add(c.url))]
-
-
-# ---------------------------------------------------------------- settings cache (for -simple, which never calls the app)
-def save_settings_cache(settings: dict, url: str) -> None:
-    home().mkdir(parents=True, exist_ok=True)
-    (home() / "settings.json").write_text(json.dumps(
-        {"settings": settings, "from": url, "at": datetime.now(UTC).isoformat()}, indent=2), encoding="utf-8")
-
-
-def load_settings_cache() -> dict | None:
-    try:
-        data = json.loads((home() / "settings.json").read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) and isinstance(data.get("settings"), dict) else None
-    except (OSError, ValueError):
-        return None

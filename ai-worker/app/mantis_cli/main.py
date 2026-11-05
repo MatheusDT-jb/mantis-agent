@@ -8,24 +8,38 @@ import sys
 HELP = """\
 mantis - the Mantis corporate-actions agent from the command line
 
-Usage
+With your Mantis account (the app must be running)
   mantis -auth
-      Sign in with GitHub (Copilot). Shows a code and a URL; enter the code there. The token is kept in the
-      operating system's credential store and also signs you in to the Mantis app when it is running.
+      Sign in to your Mantis account. Shows a link and a code: open the link, sign in to Mantis if asked, enter
+      the code and approve this device. The sign-in is kept in the operating system's credential store and
+      renewed automatically. GitHub/Copilot comes from the GitHub account linked to your Mantis account.
 
   mantis -r -d <documents> [-gr <golden records.csv>] [-o <folder>]
       Run the workflow through the Mantis app, with your Run settings saved in the app (pipeline mode, models,
-      policy). Checks the app, your sign-in and that the models are available, uploads the documents (and the
-      golden records, which become the app's active set; without -gr the active set is used), follows the run
-      and saves the JSONs and the exceptions report. Ctrl+C cancels the run.
-
-  mantis -simple -r -d <documents> -gr <golden records.csv> [-o <folder>]
-      The same workflow run entirely on this machine with Copilot (your `mantis -auth` sign-in), without the app:
-      nothing is uploaded or stored in the app. Uses the settings last read from the app.
+      policy). Checks your sign-in and that the models are available, uploads the documents (and the golden
+      records, which become your active set; without -gr your active set is used), follows the run and saves
+      the JSONs and the exceptions report. Ctrl+C cancels the run. Asks you to sign in when needed.
 
   mantis -tel [<run>]
       Your runs in the app: pick one (or pass its number or id) to see its KPIs - documents, decisions, data
       quality, timing, AI usage and cost - and the per-document data.
+
+  mantis -logout
+      Sign out: ends this device's session in the app and deletes the local sign-in.
+
+Standalone, without the app (only this machine and Copilot through your GitHub account)
+  mantis -simple -auth
+      Sign in to GitHub for the models of -simple. Shows a code and a URL; enter the code there.
+
+  mantis -simple -r -d <documents> -gr <golden records.csv> [-o <folder>] [--model <id>] [--policy <name>] [--no-check]
+      The same workflow run entirely on this machine: the agent, your documents and golden records, and Copilot.
+      No Mantis account is needed and nothing is sent to the app; it works while the app isn't running.
+      --model     Copilot model for classification, extraction and the double-check (default: the agent's choice)
+      --policy    policy profile, e.g. case or production (default: case)
+      --no-check  skip the Copilot double-check of uncertain documents (they go to human review)
+
+  mantis -simple -logout
+      Delete the GitHub sign-in of -simple from this machine.
 
   mantis -help
       This help.
@@ -36,13 +50,14 @@ Options
   -o, --out FOLDER           Where to save the outputs (default: ./mantis-output/<run>).
   -url, --url URL            Mantis app address. Otherwise $MANTIS_URL, then the address the app writes to
                              ~/.mantis/app.json when started in Development, then http://localhost:8088.
-Every option also works with two dashes (--auth, --run, --simple, --tel, --help).
+Every option also works with two dashes (--auth, --run, --simple, --tel, --logout, --help).
 
 Examples
   mantis -auth
   mantis -r -d ./notices -gr "./golden records.csv"
-  mantis -simple -r -d ./notices/aviso.pdf -gr ./golden.csv -o ./results
   mantis -tel
+  mantis -simple -auth
+  mantis -simple -r -d ./notices/aviso.pdf -gr ./golden.csv -o ./results --model gpt-6-sol
 """
 
 
@@ -57,45 +72,63 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-r", "--run", action="store_true")
     p.add_argument("-simple", "--simple", action="store_true")
     p.add_argument("-auth", "--auth", action="store_true")
+    p.add_argument("-logout", "--logout", action="store_true")
     p.add_argument("-tel", "--tel", "--telemetry", nargs="?", const="", default=None, metavar="RUN")
     p.add_argument("-help", "--help", "-h", "-?", action="store_true", dest="help")
     p.add_argument("-d", "--documents", nargs="+", action="extend", default=[], metavar="PATH")
     p.add_argument("-gr", "--golden-records", "--golden", metavar="CSV")
     p.add_argument("-o", "--out", metavar="FOLDER")
     p.add_argument("-url", "--url", metavar="URL")
+    p.add_argument("--model", metavar="ID")
+    p.add_argument("--policy", metavar="NAME")
+    p.add_argument("--no-check", action="store_true", dest="no_check")
     return p
+
+
+def _fail(message: str) -> int:
+    sys.stderr.write(f"mantis: {message} Run `mantis -help`.\n")
+    return 2
 
 
 def run_cli(argv: list[str]) -> int:
     from .commands import CliError, console
 
     args = build_parser().parse_args(argv)
-    if args.simple:
-        args.run = True  # `mantis -simple -d ...` is accepted as `mantis -simple -r -d ...`
-    commands = [name for name, on in (("-r", args.run), ("-auth", args.auth), ("-tel", args.tel is not None)) if on]
     if args.help or not argv:
         print(HELP)
         return 0
+    if args.simple and not (args.auth or args.logout or args.tel is not None):
+        args.run = True  # `mantis -simple -d ...` is accepted as `mantis -simple -r -d ...`
+    commands = [name for name, on in (("-r", args.run), ("-auth", args.auth), ("-tel", args.tel is not None),
+                                      ("-logout", args.logout)) if on]
     if len(commands) != 1:
         given = f"{' '.join(commands)} given" if commands else "none given"
-        sys.stderr.write(f"mantis: choose one command: -r, -simple -r, -auth or -tel ({given}). Run `mantis -help`.\n")
-        return 2
+        return _fail(f"choose one command: -r, -auth, -tel or -logout, with -simple for the standalone ones ({given}).")
+    if args.simple and args.tel is not None:
+        return _fail("-tel shows your runs in the app; -simple runs never reach the app.")
     if not args.run and (args.documents or args.golden_records or args.out):
-        sys.stderr.write("mantis: -d, -gr and -o go with -r. Run `mantis -help`.\n")
-        return 2
+        return _fail("-d, -gr and -o go with -r.")
     if args.run and not args.documents:
-        sys.stderr.write("mantis: -r needs the documents: -d <file or folder>. Run `mantis -help`.\n")
-        return 2
+        return _fail("-r needs the documents: -d <file or folder>.")
+    if (args.model or args.policy or args.no_check) and not (args.simple and args.run):
+        return _fail("--model, --policy and --no-check go with -simple -r (app runs use your Run settings).")
 
     from . import commands as c
 
     try:
+        if args.simple:
+            if args.auth:
+                return c.cmd_simple_auth()
+            if args.logout:
+                return c.cmd_simple_logout()
+            return c.cmd_run_simple(args.documents, args.golden_records, args.out, model=args.model,
+                                    policy=args.policy or "case", investigate=not args.no_check)
         if args.auth:
             return c.cmd_auth(args.url)
+        if args.logout:
+            return c.cmd_logout(args.url)
         if args.tel is not None:
             return c.cmd_telemetry(args.tel or None, args.url)
-        if args.simple:
-            return c.cmd_run_simple(args.documents, args.golden_records, args.out)
         return c.cmd_run_app(args.documents, args.golden_records, args.out, args.url)
     except CliError as e:
         console.print(f"[red]{e}[/red]")

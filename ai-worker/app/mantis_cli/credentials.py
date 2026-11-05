@@ -1,4 +1,4 @@
-"""Credential store: the GitHub token from `mantis -auth` and the app session cookie.
+"""Credential store: the Mantis OAuth tokens from `mantis -auth` and the GitHub token from `mantis -simple -auth`.
 
 Kept in the OS credential store (Windows Credential Manager, macOS Keychain, Secret Service) through `keyring`.
 Without a usable keyring (headless Linux, CI) or with MANTIS_CREDENTIAL_STORE=file, they go to
@@ -16,7 +16,8 @@ from .config import home
 
 SERVICE = "mantis"
 _GITHUB = "github"
-_SESSION = "app-session"
+_MANTIS = "mantis-oauth"
+_LEGACY_SESSION = "app-session"  # app cookie of the first CLI version, deleted on the next sign-in
 
 
 def _use_file() -> bool:
@@ -98,14 +99,25 @@ def load_github() -> dict | None:
         return None
 
 
-def save_github(token: str, login: str) -> None:
-    _set(_GITHUB, json.dumps({"token": token, "login": login, "saved_at": datetime.now(UTC).isoformat()}))
-    _set(_SESSION, None)  # a new GitHub sign-in starts a new app session
+def save_github(token: str | None, login: str | None = None) -> None:
+    """Saves the GitHub token used by `-simple` (None deletes it)."""
+    _set(_GITHUB, None if token is None else
+         json.dumps({"token": token, "login": login, "saved_at": datetime.now(UTC).isoformat()}))
 
 
-def load_session() -> str | None:
-    return _get(_SESSION)
+def load_mantis() -> dict | None:
+    """{"access_token", "refresh_token", "expires_at"} from `mantis -auth`, or None."""
+    raw = _get(_MANTIS)
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) and data.get("access_token") else None
+    except ValueError:
+        return None
 
 
-def save_session(cookie: str | None) -> None:
-    _set(_SESSION, cookie)
+def save_mantis(tokens: dict | None) -> None:
+    """Saves the Mantis token set (None deletes it)."""
+    _set(_MANTIS, None if tokens is None else json.dumps(tokens))
+    _set(_LEGACY_SESSION, None)
