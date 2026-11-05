@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { detectLang, type Lang } from './i18n'
 
 type RightTab = 'dashboard' | 'chat'
 export type PipelineMode = 'hybrid' | 'copilot'
@@ -49,6 +50,10 @@ interface UiState {
   setModel: (step: keyof ModelChoices, model: string) => void
   settingsOpen: boolean
   setSettingsOpen: (open: boolean) => void
+  lang: Lang
+  setLang: (lang: Lang) => void
+  tourOpen: boolean
+  setTourOpen: (open: boolean) => void
   telemetryOpen: boolean
   setTelemetryOpen: (open: boolean) => void
   previewDocId?: string
@@ -110,6 +115,15 @@ export const useUi = create<UiState>((set) => ({
     }),
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  lang: detectLang(),
+  setLang: (lang) => {
+    localStorage.setItem('cae.lang', lang)
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en'
+    set({ lang })
+  },
+  // offered automatically on the first visit
+  tourOpen: localStorage.getItem('cae.tourDone') !== '1',
+  setTourOpen: (tourOpen) => set({ tourOpen }),
   telemetryOpen: false,
   setTelemetryOpen: (telemetryOpen) => set({ telemetryOpen }),
   setPreviewDocId: (previewDocId) => set({ previewDocId }),

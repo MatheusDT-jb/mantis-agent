@@ -101,6 +101,7 @@ app.MapDocuments();
 app.MapGolden();
 app.MapRuns();
 app.MapTelemetry();
+app.MapDemo();
 app.MapInternal();
 app.MapHub<RunHub>("/hubs/runs");
 

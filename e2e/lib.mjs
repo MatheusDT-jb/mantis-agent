@@ -91,6 +91,16 @@ export async function waitFor(fn, { timeout = 60_000, interval = 1000, what = 'c
   throw new Error(`Timed out after ${Math.round(timeout / 1000)} s waiting for ${what}`)
 }
 
+/**
+ * The app opens the welcome tour on the first visit and follows the browser language (pt-BR Edge → Portuguese).
+ * The functional suites select by English labels, so they start in English with the tour already dismissed
+ * (only when nothing was chosen yet: a language picked during the run is kept across reloads).
+ */
+export const englishNoTour = (context) => context.addInitScript(() => {
+  if (!localStorage.getItem('cae.tourDone')) localStorage.setItem('cae.tourDone', '1')
+  if (!localStorage.getItem('cae.lang')) localStorage.setItem('cae.lang', 'en')
+})
+
 /** Click without Playwright's stability wait (the status bar polls and re-renders the header continuously). */
 export const click = (locator) => locator.click({ force: true, timeout: 10_000 })
 export const press = (locator) => locator.dispatchEvent('click')

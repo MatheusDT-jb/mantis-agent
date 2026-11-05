@@ -111,6 +111,8 @@ export const api = {
     request<ReviewAssistProposal>('POST', `/api/reviews/${id}/assist`, { message, history, model: model || undefined }),
   // chat
   chatHistory: (runId: string) => request<ChatMessage[]>('GET', `/api/runs/${runId}/chat`),
+  // welcome tour
+  startDemo: () => request<{ id: string; shortId: string; goldenSetId: string; documentIds: string[] }>('POST', '/api/demo/run'),
   // telemetry
   telemetrySummary: (f: TelemetryFilter) => request<TelemetrySummary>('GET', `/api/telemetry/summary${telemetryQuery(f)}`),
   telemetryDocuments: (f: TelemetryFilter) => request<TelemetryDocument[]>('GET', `/api/telemetry/documents${telemetryQuery(f)}`),

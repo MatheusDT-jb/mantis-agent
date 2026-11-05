@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { t } from '../i18n'
 
 // Rendered with pdf.js (canvas) instead of an <iframe>: works in every browser, including embedded ones without a PDF viewer.
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -112,12 +113,12 @@ export default function PdfViewer({ url }: { url: string }) {
   return (
     <div className="pdf-viewer" ref={outer}>
       <div className="pdf-toolbar small">
-        <span className="muted">{doc ? `${doc.numPages} page${doc.numPages === 1 ? '' : 's'}` : error ? '' : 'Loading…'}</span>
+        <span className="muted">{doc ? t(doc.numPages === 1 ? 'preview.pagesOne' : 'preview.pagesMany', { n: doc.numPages }) : error ? '' : t('common.loading')}</span>
         <span className="grow" />
-        <span className="muted pdf-hint">drag to pan · Ctrl+wheel to zoom</span>
-        <button className="icon-btn" title="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => applyZoom(zoom - 0.25)}><i className="codicon codicon-zoom-out" /></button>
-        <button className="btn small" title="Fit to width" onClick={() => applyZoom(1)}>{Math.round(zoom * 100)}%</button>
-        <button className="icon-btn" title="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => applyZoom(zoom + 0.25)}><i className="codicon codicon-zoom-in" /></button>
+        <span className="muted pdf-hint">{t('pdf.hint')}</span>
+        <button className="icon-btn" title={t('pdf.zoomOut')} disabled={zoom <= MIN_ZOOM} onClick={() => applyZoom(zoom - 0.25)}><i className="codicon codicon-zoom-out" /></button>
+        <button className="btn small" title={t('pdf.fitWidth')} onClick={() => applyZoom(1)}>{Math.round(zoom * 100)}%</button>
+        <button className="icon-btn" title={t('pdf.zoomIn')} disabled={zoom >= MAX_ZOOM} onClick={() => applyZoom(zoom + 0.25)}><i className="codicon codicon-zoom-in" /></button>
       </div>
       <div
         className={`pdf-pages ${dragging ? 'dragging' : ''}`}
@@ -127,8 +128,8 @@ export default function PdfViewer({ url }: { url: string }) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        {error && <div className="error-text" style={{ padding: 12 }}>Could not render the PDF: {error}</div>}
-        {!doc && !error && <div className="empty"><i className="codicon codicon-loading spin" />Rendering PDF…</div>}
+        {error && <div className="error-text" style={{ padding: 12 }}>{t('pdf.renderError', { error })}</div>}
+        {!doc && !error && <div className="empty"><i className="codicon codicon-loading spin" />{t('pdf.rendering')}</div>}
         {doc && fitWidth > 0 && Array.from({ length: doc.numPages }, (_, i) => (
           <PdfPage key={i} doc={doc} pageNumber={i + 1} width={pageWidth} />
         ))}
@@ -180,5 +181,5 @@ function PdfPage({ doc, pageNumber, width }: { doc: PDFDocumentProxy; pageNumber
     return () => { state.cancelled = true; window.clearTimeout(timer); state.task?.cancel() }
   }, [doc, pageNumber, cssW])
 
-  return <canvas ref={canvas} className="pdf-page" style={{ width: cssW, height: cssH }} aria-label={`Page ${pageNumber}`} />
+  return <canvas ref={canvas} className="pdf-page" style={{ width: cssW, height: cssH }} aria-label={t('pdf.page', { n: pageNumber })} />
 }

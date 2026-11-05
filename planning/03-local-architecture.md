@@ -1,108 +1,136 @@
 # 03 — Local Architecture
 
-> Diagram: [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio). Mermaid versions below render on GitHub.
+> Diagrams: [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio) (page 1 *Development*, page 2 *Production-style*) and [diagrams/workflow-environment-bpmn.drawio](./diagrams/workflow-environment-bpmn.drawio) (start / tear down, every option). The Mermaid versions below render on GitHub.
 
 ## 1. Overview
 
-Three services are orchestrated by **.NET Aspire**, plus Ollama and the database.
+Three services (frontend, backend, AI worker) are orchestrated by **.NET Aspire**. Around them sit the local models (Ollama, Laya), the database and the blob store. GitHub Copilot is the only external AI service.
 
 ```mermaid
 flowchart LR
   user([Operator / Reviewer])
-  subgraph host["Developer machine (Windows + WSL2 + Docker)"]
+  scripts["scripts/start · destroy<br/>(.ps1 · .sh · .cmd)"]
+  subgraph host["Developer machine (Windows · WSL2 · Docker Desktop for Production-style)"]
     subgraph aspire["Aspire AppHost + Dashboard (OTel)"]
-      fe["Frontend<br/>React + TS (Vite)<br/>npm start"]
-      be["Backend API<br/>ASP.NET Core .NET 10<br/>Minimal APIs + SignalR + EF Core"]
-      wk["AI Worker<br/>Python 3.12 FastAPI<br/>LangGraph + Copilot SDK"]
-      ol["Ollama<br/>Llama 3.x (container)"]
-      db[("DB<br/>SQLite (Dev) / PostgreSQL (Prod-style)")]
-      bs[("Blob store<br/>./data/blobs (Dev) / SeaweedFS S3 (Prod-style)")]
+      fe["Frontend<br/>React + TS (Vite)"]
+      be["Backend API<br/>.NET 10 · Minimal APIs · SignalR · EF Core"]
+      subgraph wk["AI Worker — Python 3.12 · FastAPI · LangGraph"]
+        laya["Laya decision model<br/>(in-process, Hybrid)"]
+        ocr["RapidOCR · parsers"]
+        agents["Copilot SDK agents"]
+      end
+      db[("SQLite (Dev) / PostgreSQL (Prod-style)")]
+      bs[("data/blobs (Dev) / SeaweedFS S3 (Prod-style)")]
     end
+    ol["Ollama — Llama 3.1 8B<br/>host (Dev) / container (Prod-style)<br/>Hybrid only"]
   end
-  gh["GitHub<br/>OAuth Device Flow + Copilot API"]
+  gh["GitHub<br/>Device Flow · Copilot API"]
 
+  scripts -->|aspire run --mode --data --models| aspire
   user -->|HTTPS| fe
-  fe -->|REST + SignalR| be
+  fe -->|REST · SignalR · SSE| be
   be -->|EF Core| db
   be -->|files| bs
-  be -->|"HTTP jobs + chat (internal key)"| wk
-  wk -.->|"progress events / results (callback)"| be
-  wk -->|"chat / generate + logprobs"| ol
-  wk -->|"Copilot SDK (user token)"| gh
-  be -->|device flow, /user| gh
-  wk -->|read docs| bs
+  be -->|"HTTP + internal key (+ user token per request)"| wk
+  wk -.->|"events · records · artifacts · usage (callbacks)"| be
+  wk -->|"JSON schema + logprobs"| ol
+  agents -->|"Copilot SDK (user token)"| gh
+  be -->|"device flow, /user"| gh
 ```
 
 | Service | Folder | Tech | Responsibility |
 |---|---|---|---|
-| **AppHost** | `aspire/AppHost` | Aspire 13.x | Starts everything; asks for the mode; wires connection strings, env vars, health checks, dashboard |
-| **ServiceDefaults** | `aspire/ServiceDefaults` | Aspire | OTel, health endpoints, resilience (Polly) for the .NET side |
-| **Frontend** | `frontend/` | React 19, TypeScript, Vite, TanStack Query, Zustand, `@microsoft/signalr`, `react-resizable-panels`, Monaco (JSON viewer), `@vscode/codicons` | 3-column workspace, auth, dashboard, chat, review |
-| **Backend** | `backend/` | .NET 10, ASP.NET Core Minimal APIs, SignalR, EF Core 10 (SQLite + Npgsql providers), Data Protection, Scalar (OpenAPI explorer) | Auth (device flow/PAT), uploads, golden-record sets, runs, review tasks, chat proxy, artifacts, audit |
-| **AI Worker** | `ai-worker/` | Python 3.12, `uv`, FastAPI, LangGraph, `langchain-ollama`/`ollama`, `laya` (decision model, torch CPU), `github-copilot-sdk`, Docling, RapidOCR, pypdfium2, rapidfuzz, exchange_calendars, pydantic v2 | Parse → classify → extract → validate → investigate → route → report. Also chat agent and **CLI** |
-| **Ollama** | container | `ollama/ollama` + `llama3.1:8b-instruct-q4_K_M` (default) or `llama3.2:3b` (lite) | Local open-source LLM with logprobs (Ollama ≥ 0.12.11) |
+| **AppHost** | `aspire/AppHost` | Aspire 13.x | Reads `--mode`, `--data` and `--models`; builds the Development or Production-style resource graph; wires env vars, health checks and the dashboard |
+| **ServiceDefaults** | `aspire/ServiceDefaults` | Aspire | OTel, health endpoints and resilience for the .NET side |
+| **Frontend** | `frontend/` | React 19, TypeScript, Vite, TanStack Query, Zustand, `@microsoft/signalr`, `react-resizable-panels`, `pdfjs-dist`, `react-markdown`, `@vscode/codicons` | 3-column workspace, preview, sign-in, Run settings, live dashboard, chat, review, telemetry |
+| **Backend** | `backend/` | .NET 10, ASP.NET Core Minimal APIs, SignalR, EF Core 10 (SQLite + Npgsql), Data Protection, Scalar | Auth (Device Flow / PAT), documents + preview text, golden-record sets, runs (+ cancel), reviews + assistant, chat proxy, artifacts, telemetry, audit |
+| **AI Worker** | `ai-worker/` | Python 3.12, `uv`, FastAPI, LangGraph, `ollama`, `laya` (torch CPU), `github-copilot-sdk`, RapidOCR (ONNX Runtime), pypdfium2, python-docx, openpyxl, extract-msg, beautifulsoup4, filetype, rapidfuzz, holidays, pydantic v2 | Parse → classify → extract → validate → investigate → route → report, per document. Also the chat agent, the review assistant, the preview endpoint and a **CLI** |
+| **Ollama** | host (Dev) / container (Prod-style) | `llama3.1:8b` (default) or `llama3.2:3b` (lite) | Local LLM with token logprobs, used for **Hybrid** extraction only |
 
-## 2. Run modes (Aspire start prompt)
+## 2. Start options and profiles
 
-`scripts/start.ps1` / `scripts/start.sh` (and the AppHost itself when run interactively) ask:
+`scripts/start.ps1` (Windows), `scripts/start.sh` (Linux/macOS/WSL) and `scripts/start.cmd` (any PowerShell execution policy) are the single entry point. In order, they:
 
-```
-? Which environment do you want to start?
-  > Development  (fast: SQLite, services run natively, only Ollama in Docker)
-    Production-style (everything in containers, PostgreSQL, SeaweedFS (S3))
-```
+1. ask the options below, unless they are passed as parameters;
+2. check the prerequisites and offer to install or start what is missing;
+3. check the toolchain for updates and offer to apply them (`-SkipUpdates` skips this);
+4. **stop the environment this checkout is already running**: Development processes (AppHost → DCP → leftovers) and Production-style containers labelled `cae.app=corporate-actions-agent`. Data, Docker volumes and models are kept;
+5. set up the project: dotnet tools, `uv sync`, `npm install`, and one-time downloads (RapidOCR models, the Laya model with local models, the Copilot runtime);
+6. run the AppHost with `--mode`, `--data` and `--models`. `-SetupOnly` stops after step 5 and doesn't stop the running environment.
 
-The choice is passed as `--mode Dev|Prod` (or `APP_MODE`). The AppHost reads it before building the resource graph. If it's absent and stdin is interactive, the AppHost prompts on the console. In CI the default is `Dev`.
-
-For **Development**, a second prompt chooses the data, passed as `--data Clean|Initial` (or `APP_DATA`):
-
-| Data | Backend settings | Effect |
+| Option | Values | Parameter |
 |---|---|---|
-| **No data** (`Clean`) | `Cae__DataDirectory=../../data/clean/<timestamp>`, `Cae__SeedGoldenRecords=false`, `Cae__SeedSampleDocuments=false` | Fresh empty SQLite DB + blob folder at every start (older `data/clean/*` folders are pruned) |
-| **Initial data** (`Initial`, default) | `Cae__SeedGoldenRecords=true`, `Cae__SeedSampleDocuments=true` | Persistent `./data`. Seeds the default golden set and the sample notices from `./documents` on an empty database |
+| **Environment** | Development (SQLite, native processes) · Production-style (all containers) | `-Mode Dev\|Prod` (`APP_MODE`) |
+| **Models** (Development) | Local models + Copilot · Copilot only | `-Models Local\|Copilot` (`APP_MODELS`) |
+| **Data** (Development) | No data · Initial data | `-Data Clean\|Initial` (`APP_DATA`) |
+| **Switches** | `-Yes` (answer yes to every prompt) · `-SkipUpdates` · `-CheckUpdates` (also report outdated project packages, report only) · `-SetupOnly` | |
 
-`/api/status` reports the profile (`data`), shown in the UI status bar.
+### 2.1 Models profile (Development)
+
+| Profile | Worker / backend settings | Effect |
+|---|---|---|
+| **Local models + Copilot** (`Local`, default) | Worker `OLLAMA_HOST=http://localhost:11434`, `CAE_LLM_MODEL` | Ollama on the host (GPU) and Laya in the worker. Both pipeline modes are available |
+| **Copilot only** (`Copilot`) | Worker `CAE_LOCAL_MODELS=0`, `CAE_LAYA=0`; backend `Cae__ModelsProfile=Copilot` | For machines that can't run local models. Nothing to install, download or start locally (the start script skips Ollama and the Laya download). The worker's `/health` doesn't check Ollama and Laya is never loaded. `/api/status` reports `models: "Copilot"`, the status bar shows *Copilot only*, Run settings are locked to the Copilot-only pipeline, and a Hybrid run is rejected by the backend (400) and the worker (422) |
+
+Production-style always runs its own Ollama container, so its models profile is always `Local`.
+
+### 2.2 Data profile (Development)
+
+| Profile | Backend settings | Effect |
+|---|---|---|
+| **No data** (`Clean`) | `Cae__DataDirectory=../../data/clean/<timestamp>`, `Cae__SeedGoldenRecords=false`, `Cae__SeedSampleDocuments=false` | Fresh, empty SQLite DB and blob folder at **every start** (older `data/clean/*` folders are pruned) |
+| **Initial data** (`Initial`) | `Cae__SeedGoldenRecords=true`, `Cae__SeedSampleDocuments=true` | Persistent `./data`. On an empty database it seeds the default golden set and the 8 sample notices from `./documents` (once; deleted documents stay deleted) |
+
+`/api/status` reports `mode`, `data`, `models` and the worker health; the UI status bar shows them.
+
+### 2.3 Development vs Production-style resources
 
 | Resource | **Development** | **Production-style** |
 |---|---|---|
-| Database | SQLite file `./data/app.db` | `AddPostgres("pg").WithDataVolume()` + `AddDatabase("appdb")` (+ pgAdmin optional) |
-| Blob store | Local folder `./data/blobs` | SeaweedFS container (S3 API, same code path as AWS S3) |
-| Backend | `AddProject<Backend>()`: `dotnet run`, hot reload | `AddDockerfile("backend", "../backend")` |
-| AI Worker | `AddUvicornApp("worker", "../ai-worker", "app.main:app")` via `uv` | `AddDockerfile("worker", "../ai-worker")` |
-| Frontend | `AddViteApp("frontend", "../frontend")` → `npm start` | `AddDockerfile("frontend", "../frontend")`: nginx serving the static build |
-| Ollama | Container (`CommunityToolkit.Aspire.Hosting.Ollama`, GPU passthrough when available) **or** host Ollama via connection string | Container with model volume |
-| Migrations | Applied at backend startup (`Database.MigrateAsync`) | Separate `migrator` one-shot container runs before backend (`WaitForCompletion`) |
-| Secrets | `dotnet user-secrets` / `.env.local` | Aspire parameters (`AddParameter(secret: true)`) |
+| Database | SQLite `./data/app.db` (or `data/clean/<timestamp>/app.db`) | `AddPostgres("pg").WithDataVolume("cae-pg-data")` + database `appdb` |
+| Blob store | Folder `./data/blobs` | SeaweedFS container (S3 API, same AWS SDK code path as Amazon S3), volume `cae-s3-data` |
+| Backend | `AddProject<Cae_Backend>()` (`dotnet run`) | `AddDockerfile("backend")`, volume `cae-backend-data` (Data Protection keys) |
+| AI Worker | `AddUvicornApp(...).WithUv()`, hot reload limited to `app`, `core`, `agents`, `ports` | `AddDockerfile("worker")`: Laya weights baked in (Hugging Face offline), volume `cae-copilot-home` |
+| Frontend | `AddJavaScriptApp("frontend", ..., "start")` → Vite | `AddDockerfile("frontend")`: nginx on **:8088**, proxies `/api`, `/hubs`, `/scalar` to the backend |
+| Ollama | Host install (Ollama for Windows / WSL, GPU), skipped with *Copilot only* | `AddOllama("ollama")` container with GPU (AppHost setting `Gpu=none` → CPU), volume `cae-ollama-models`, model pulled on first start |
+| Migrations | Applied at backend startup | One-shot `migrator` container (`--migrate-only`), the backend waits for it to complete |
+| Secrets | Aspire parameters (`internal-key` generated, `github-client-id`) | Same, plus a generated PostgreSQL password kept in the AppHost user secrets |
 
-Docker runs on **WSL2** (Docker Desktop WSL backend or Docker Engine inside WSL). The scripts check `wsl --status`, `docker info`, and `ollama` model presence before starting, and print fixes if something is missing.
+Only one environment of a checkout runs at a time: starting another profile first stops the current one.
 
-### Prerequisites (not present on this machine today)
+### 2.4 Tear down
 
-| Tool | Status | Note |
+`scripts/destroy.ps1` / `destroy.sh` / `destroy.cmd` remove what this checkout created. They find its processes, the host Ollama, labelled containers, the AppHost volumes and the images built from the repo's Dockerfiles, show the plan, and ask you to type `destroy` (`-Yes` skips this; `-DryRun` only shows the plan). Then they stop the processes, remove the Docker resources, and delete `data/`, `ai-worker/.venv`, `frontend/node_modules`, `frontend/dist`, `bin`/`obj` and Python caches. Keep parts with `-KeepVolumes`, `-KeepImages`, `-KeepData`, `-KeepDeps`, `-KeepOllama`. Machine-wide caches (NuGet, uv, Hugging Face, Copilot runtime) and installed tools aren't touched; the next start recreates everything.
+
+### 2.5 Prerequisites (checked by the start script)
+
+| Tool | Needed for | Installed / started by the script |
 |---|---|---|
-| .NET 10 SDK | ❌ only runtime host found | `winget install Microsoft.DotNet.SDK.10` |
-| Aspire CLI | ❌ | `dotnet tool install -g Aspire.Cli` (or the install script) |
-| Python 3.12 + uv | ❌ (`python` not on PATH) | `winget install astral-sh.uv` then `uv python install 3.12` |
-| Node 22 | ✅ v22 | PowerShell execution policy blocks `npm.ps1`: use `npm.cmd` or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| Docker + WSL2 | WSL ✅, Docker ❓ | Docker Desktop with the WSL2 backend |
-| Ollama | ❓ | Runs as a container through Aspire, so no host install is needed |
+| .NET 10 SDK + Aspire CLI | Everything | winget / `dotnet-install.sh`; `dotnet tool install -g Aspire.Cli` |
+| uv + Python 3.12 (uv-managed) | Development worker | winget / official installer; `uv python install` |
+| Node.js ≥ 22.12 + npm | Development frontend | winget / official Node 22 build |
+| Ollama + `llama3.1:8b` | Development with **local models** | winget / package manager; starts it and pulls the model |
+| Docker Desktop (WSL2, Linux containers) | Production-style | Offers to start it and switch to Linux containers |
 
 ## 3. Communication
 
 | From → To | Protocol | Purpose |
 |---|---|---|
 | Frontend → Backend | REST (JSON), multipart uploads | Commands and queries |
-| Backend → Frontend | **SignalR** hub `/hubs/runs` | `StepUpdated`, `LogAppended`, `DocumentCompleted`, `RunCompleted`, `ReviewCreated`, `ChatDelta` |
-| Backend → Worker | HTTP `POST /v1/runs` (202 Accepted), `POST /v1/chat` (SSE), `POST /v1/reviews/assist`, `POST /v1/records/{id}/revalidate` | Dispatch jobs. Headers: `X-Internal-Key`, `X-GitHub-Token` (per request, never stored by the worker) |
-| Worker → Backend | HTTP callback `POST /internal/runs/{id}/events` (batched, idempotent `event_id`) | Progress + results. The backend persists, then broadcasts |
-| Worker → Ollama | HTTP `/api/chat` with `format=<json schema>`, `logprobs=true`, `top_logprobs=5` | Classification + extraction |
-| Worker → GitHub Copilot | Copilot SDK (`CopilotClient(github_token=…)`), JSON-RPC to the bundled runtime | Investigation + chat with custom tools |
+| Backend → Frontend | **SignalR** hub `/hubs/runs` (group per run) | `runEvent` (step started / log / finished), `recordUpdated` (after a review), `runCompleted` (summary → completion pop-up) |
+| Frontend ⇄ Backend (chat) | `POST /api/runs/{id}/chat`, **Server-Sent Events** proxied from the worker | Streaming answers with tool-call chips |
+| Backend → Worker | HTTP, header `X-Internal-Key` (+ `X-GitHub-Token` per request, never stored by the worker) | `POST /v1/runs` (202), `/v1/runs/{id}/cancel`, `/v1/chat` (SSE), `/v1/reviews/assist`, `/v1/records/revalidate`, `/v1/reports`, `/v1/preview`, `/v1/auth/copilot-check`, `/health` |
+| Worker → Backend | HTTP callbacks `/internal/runs/{id}/events` (batched; step and **usage** events), `/records`, `/artifacts`; `GET /internal/documents/{id}/content` | Progress, AI usage, results and documents. The backend persists, then broadcasts |
+| Worker → Ollama | `/api/chat` with `format=<json schema>`, `logprobs` | Hybrid extraction |
+| Worker → GitHub Copilot | Copilot SDK (`CopilotClient(github_token=…)`), JSON-RPC to the bundled runtime | Copilot-only classification + extraction, investigation, chat, review assistant |
 
-Dispatch goes through an `IJobDispatcher` abstraction (HTTP today, **SQS** on AWS). The worker's event sink is behind `EventSink` (HTTP callback today, SQS on AWS). The worker is **stateless**: all state lives in the backend DB and the blob store.
+The worker is **stateless**: all state lives in the backend DB and the blob store. Cancelling a run sets a flag in the worker; the pipeline checks it before every stage and stops with `RunCancelled`, so the run ends *cancelled* (not *failed*), finished documents keep their outputs and the backend marks interrupted steps as skipped.
 
 ## 4. Authentication (Copilot)
 
-### 4.1 GitHub OAuth Device Flow (primary)
+Sign-in is needed for the Copilot-only pipeline, the Copilot double-check, the chat and the review assistant. A Hybrid run can start signed out; uncertain documents then go straight to a human (`INVESTIGATION_UNAVAILABLE`).
+
+### 4.1 GitHub OAuth Device Flow
 
 ```mermaid
 sequenceDiagram
@@ -114,11 +142,11 @@ sequenceDiagram
   participant WK as AI Worker
   U->>FE: Click "Sign in with GitHub"
   FE->>BE: POST /api/auth/device/start
-  BE->>GH: POST /login/device/code (client_id, scope=read:user)
+  BE->>GH: POST /login/device/code (client_id)
   GH-->>BE: device_code, user_code, verification_uri, interval
   BE-->>FE: user_code + verification_uri (device_code kept server-side)
-  FE-->>U: Show code + "Open github.com/login/device" (copy button)
-  U->>GH: Enter code, authorize the OAuth App
+  FE-->>U: Show the code + "Open github.com/login/device"
+  U->>GH: Enter the code, authorize the OAuth App
   loop every `interval` seconds
     FE->>BE: POST /api/auth/device/poll
     BE->>GH: POST /login/oauth/access_token (grant_type=device_code)
@@ -128,36 +156,40 @@ sequenceDiagram
   BE->>WK: POST /v1/auth/copilot-check (X-GitHub-Token)
   WK->>GH: Copilot SDK: list models (entitlement check)
   WK-->>BE: ok + available models
-  BE->>BE: Encrypt token (ASP.NET Data Protection), create session (HttpOnly cookie)
+  BE->>BE: Encrypt the token (ASP.NET Data Protection), session cookie (HttpOnly)
   BE-->>FE: 200 {user, avatar, models}
   FE-->>U: Panel switches to Dashboard / Chat
 ```
 
-- Needs a **GitHub OAuth App with Device Flow enabled** (client ID only, no secret needed for device flow). The `client_id` is an Aspire parameter.
-- Handles `authorization_pending`, `slow_down` (increase interval), `expired_token`, and `access_denied`. Each is shown in the UI.
+- Needs a **GitHub OAuth App with Device Flow enabled** (client ID only). The `client_id` is the Aspire parameter `github-client-id`; when it's empty, the UI offers PAT sign-in only (`GET /api/auth/config`).
+- `authorization_pending`, `slow_down`, `expired_token` and `access_denied` are each shown in the UI. `POST /api/auth/copilot/recheck` re-runs the entitlement check.
 
-### 4.2 PAT fallback
+### 4.2 Fine-grained PAT
 
-The user pastes a **fine-grained PAT** with Copilot access. The backend validates it with `GET /user` plus the worker's Copilot entitlement check, then stores it encrypted like the device-flow token. The UI masks it and offers *Revoke / Sign out*.
+The user pastes a **fine-grained PAT** with the *Copilot Requests* permission (classic `ghp_` tokens are rejected by the Copilot API, so the backend refuses them). The backend validates it with `GET /user` and the worker's entitlement check, then stores it encrypted like the device-flow token.
 
-**Token hygiene:** tokens are never sent to the browser after login, never logged (Serilog destructuring filter), and never persisted by the worker. They're passed per request over the internal network only, and removed on sign-out.
+**Token hygiene:** tokens never go back to the browser after sign-in, are never logged, and are never persisted by the worker. They travel per request over the internal network only and are removed on sign-out.
 
 ## 5. Backend API (summary)
 
+Interactive reference: `/scalar` (Development and Production-style).
+
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /api/auth/device/start`, `POST /api/auth/device/poll`, `POST /api/auth/pat`, `GET /api/auth/me`, `POST /api/auth/logout` |
-| Documents | `POST /api/documents` (multipart, multi-file), `GET /api/documents`, `GET /api/documents/{id}/content`, `DELETE /api/documents/{id}` |
-| Golden records | `GET /api/golden-sets`, `POST /api/golden-sets` (CSV upload, schema check), `GET /api/golden-sets/{id}/records`, `POST /api/golden-sets/{id}/activate` |
-| Runs | `POST /api/runs` {documentIds, goldenSetId, policyProfile}, `GET /api/runs/{id}`, `GET /api/runs/{id}/steps`, `POST /api/runs/{id}/cancel`, `GET /api/runs/{id}/records/{recordId}`, `GET /api/runs/{id}/exceptions`, `GET /api/runs/{id}/artifacts.zip` |
-| Reviews | `GET /api/reviews?status=open`, `POST /api/reviews/{id}/resolve` {action: approve \| correct \| reject, corrections[], justification} |
-| Chat | `POST /api/runs/{id}/chat` (streams back through SignalR `ChatDelta`), `GET /api/runs/{id}/chat` |
-| Internal (worker only) | `POST /internal/runs/{id}/events`, `GET /internal/blobs/{id}` |
-| Ops | `/health`, `/alive`, `/scalar` (OpenAPI explorer, Dev only) |
+| Status | `GET /api/status` → `mode`, `data`, `models`, `db`, `blob`, worker health (`local_models`, Ollama models, Laya, Copilot model preference) |
+| Auth | `GET /api/auth/config`, `POST /api/auth/device/start`, `POST /api/auth/device/poll`, `POST /api/auth/pat`, `GET /api/auth/me`, `POST /api/auth/copilot/recheck`, `POST /api/auth/logout` |
+| Documents | `POST /api/documents` (multipart, multi-file, SHA-256 de-duplication), `GET /api/documents`, `GET /api/documents/{id}/content` (`?inline=true` for PDF and images), `GET /api/documents/{id}/text` (preview text through the worker, cached), `DELETE /api/documents/{id}` |
+| Golden records | `GET /api/golden-sets`, `POST /api/golden-sets/validate`, `POST /api/golden-sets` (CSV upload), `GET /api/golden-sets/{id}/records`, `POST /api/golden-sets/{id}/activate` |
+| Runs | `POST /api/runs` {documentIds, goldenSetId, useCopilot, policyProfile, pipelineMode, models} — **400** when Copilot-only has no sign-in or Hybrid is requested in a Copilot-only environment · `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/steps/log`, `POST /api/runs/{id}/cancel`, `GET /api/runs/{id}/records/{recordId}`, `GET /api/runs/{id}/artifacts/{name}`, `GET /api/runs/{id}/artifacts.zip` |
+| Reviews | `GET /api/reviews?runId=&status=`, `POST /api/reviews/{id}/resolve` {action: approve \| correct \| reject, corrections[], justification}, `POST /api/reviews/{id}/assist` (review assistant proposal) |
+| Chat | `GET /api/runs/{id}/chat`, `POST /api/runs/{id}/chat` (SSE stream) |
+| Telemetry | `GET /api/telemetry/summary`, `GET /api/telemetry/documents`, `GET /api/telemetry/runs` (filters `from`, `to`, `runId`) |
+| Internal (worker only) | `POST /internal/runs/{id}/events`, `POST /internal/runs/{id}/records`, `POST /internal/runs/{id}/artifacts`, `GET /internal/documents/{id}/content` |
+| Ops | `/health`, `/alive` |
 
 ## 6. Data model (EF Core, migrations tracked in git)
 
-Two migration assemblies keep both providers in sync from **one DbContext**: `Backend.Migrations.Sqlite` and `Backend.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. CI fails if the model has pending changes (`dotnet ef migrations has-pending-model-changes`).
+Two migration assemblies keep both providers in sync from **one DbContext** (`backend/Cae.Data`): `Cae.Migrations.Sqlite` and `Cae.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. Migrations so far: `Initial`, `AddTelemetry`, `AddPipelineMode`.
 
 ```mermaid
 erDiagram
@@ -169,108 +201,97 @@ erDiagram
   RUN ||--o{ RUN_DOCUMENT : has
   RUN ||--o{ RUN_STEP : has
   RUN_DOCUMENT ||--o{ RECORD : produces
-  RECORD ||--o{ FIELD_RESULT : has
-  RECORD ||--o{ VALIDATION_RESULT : has
-  RECORD ||--o{ ANNOTATION : has
   RECORD ||--o{ REVIEW_TASK : raises
   REVIEW_TASK ||--o{ CORRECTION : has
   RUN ||--o{ CHAT_MESSAGE : has
   RUN ||--o{ ARTIFACT : outputs
+  RUN ||--o{ AI_USAGE : consumes
   USER { guid id string github_login string avatar_url }
-  CREDENTIAL { guid id string kind "DEVICE|PAT" bytes token_encrypted datetime expires_at }
+  CREDENTIAL { guid id string kind "DEVICE|PAT" bytes token_encrypted }
   GOLDEN_SET { guid id string name int version string sha256 bool is_default bool is_active }
-  GOLDEN_RECORD { guid id string emissor string cnpj string isin string ticker string classe string segmento string status }
+  GOLDEN_RECORD { guid id string emissor string cnpj string isin string ticker string classe string status }
   DOCUMENT { guid id string file_name string sha256 string mime string blob_key long size }
-  RUN { guid id string status string mode string policy_profile datetime started_at datetime finished_at }
-  RUN_STEP { guid id string stage string status datetime started datetime finished string log_blob_key }
-  RECORD { string id string event_type string decision string priority float doc_confidence json payload }
-  FIELD_RESULT { guid id string name string value string status float c_final json components json evidence }
-  VALIDATION_RESULT { guid id string rule_id string result string severity string details }
-  ANNOTATION { guid id string author string field string text datetime at }
+  RUN { guid id string status string pipeline_mode json models bool use_copilot string policy_profile datetime started_at datetime finished_at }
+  RUN_DOCUMENT { guid id string status datetime started_at datetime finished_at }
+  RUN_STEP { guid id string document_name string stage string status long duration_ms datetime started_at datetime finished_at string log }
+  RECORD { string record_id string event_type string decision string priority float document_confidence string review_state int fields_total int fields_confident int fields_uncertain json payload int version }
   REVIEW_TASK { guid id string reason_code string priority string status string resolution }
   CORRECTION { guid id string field string old_value string new_value string justification string by }
   CHAT_MESSAGE { guid id string role string content datetime at }
-  ARTIFACT { guid id string kind string blob_key string sha256 }
+  ARTIFACT { guid id string name string kind int version string blob_key string sha256 }
+  AI_USAGE { guid id string document_name string provider string model string purpose long input_tokens long output_tokens long cache_read_tokens double premium_requests long nano_aiu long duration_ms }
 ```
 
-An append-only `AUDIT_EVENT` table (not shown) records every state change: who, what, before/after, and trace id.
-
-> **Implementation note:** to keep the schema lean, `FIELD_RESULT`, `VALIDATION_RESULT` and `ANNOTATION` are stored inside `RECORD.PayloadJson` (the full, versioned record JSON). Summary columns (`event_type`, `decision`, `priority`, `document_confidence`, `review_state`) are kept on `RECORD` for querying.
+- `RECORD.payload` holds the full, versioned record JSON (field results, validations, annotations, audit with `llm_usage`). Summary columns are kept for querying and for the Telemetry page.
+- `AI_USAGE` has one row per AI call (Copilot `assistant.usage` events; Ollama and Laya calls at $0). Cost is stored in nano AI units and shown as AI credits and estimated USD at a configurable rate (default 1 credit = $0.01).
+- An append-only `AUDIT_EVENT` table (not shown) records every state change: who, what, before/after.
 
 ## 7. AI Worker internals
 
 ```
 ai-worker/
-  app/main.py                 FastAPI app (jobs, chat, revalidate, health)
-  app/cli.py                  `uv run cae run --input ../documents --golden ../golden_records --out ../output`
-  core/pipeline.py            LangGraph StateGraph (one graph per document, fan-out per run)
-  core/parsing/               registry + handlers (pdf, ocr, office, email, iso20022, mt564, zip)
-  core/llm/ollama_client.py   chat with format=schema + logprobs; token↔span alignment
-  core/classify.py            Laya classification + keyword cross-check + conflict detection
-  core/llm/laya_client.py     Laya decision model (calibrated event-type probabilities)
-  core/extract.py             per-type Pydantic schemas → JSON-schema-constrained extraction
-  core/grounding.py           value → source span (exact / normalized / fuzzy), bbox mapping
-  core/rules/                 GR-*, ID-*, DT-*, AM-*, RT-*, CL-* (pure functions + tests)
-  core/confidence.py          fusion formula (§4 of spec)
-  core/routing.py             policy.yaml → decision + machine reasons
-  agents/copilot_investigator.py   Copilot SDK session, custom tools, verdict parsing
-  agents/chat_agent.py        run-scoped chat (read tools + propose_correction)
-  agents/tools.py             tool definitions shared by both agents
-  ports/                      ExtractorLLM, Investigator, BlobStore, EventSink (local + AWS adapters)
-  config/policy.yaml          thresholds, rule severities, profiles (case | production)
+  app/main.py                 FastAPI: runs (+cancel), preview, chat, review assist, revalidate, reports, health
+  app/cli.py                  `uv run cae run --input ../documents --golden ... --mode hybrid|copilot`
+  core/pipeline.py            LangGraph StateGraph per document; RunConfig (mode, models); RunCancelled guard
+  core/runner.py              runs the documents of a run one at a time, posts events / records / artifacts
+  core/parsing/               registry (magic-byte detection, ZIP / e-mail expansion) + ParsedDocument
+  core/llm/ollama_client.py   chat with format=schema + logprobs; token ↔ value alignment
+  core/llm/laya_client.py     Laya decision model (lazy load, temperature from config/laya_calibration.json)
+  core/classify.py            Laya / Copilot vote + keyword guard + title/body conflict
+  core/extract.py, fields.py  per-type field specs, extraction, focused re-ask
+  core/normalize.py           pt-BR dates, decimals, ratios
+  core/grounding.py           value → evidence span (exact / normalized / typed / fuzzy)
+  core/rules/engine.py        GR-*, ID-*, DT-*, AM-*, RT-*, CL-* rules (also exposed as agent tools)
+  core/golden.py, calendar_b3.py   golden-record lookup, B3 trading calendar (holidays)
+  core/confidence.py, routing.py   fusion and policy → decision + review reasons
+  core/report.py, revalidate.py    record JSON, exceptions report, manifest; revalidation after corrections
+  core/usage.py               AI usage collector → usage events + audit.llm_usage
+  agents/copilot_pipeline.py  Copilot classifier + extractor (Copilot-only mode)
+  agents/copilot_investigator.py   double-check session with custom tools and verdict schema
+  agents/chat_agent.py, review_agent.py, tools.py, factory.py
+  ports/investigator.py       Investigator port (Copilot today, Bedrock on AWS)
+  config/policy.yaml          thresholds, severities, profiles (case | production)
   schemas/                    JSON Schema of the output record
-  tests/                      unit (rules), golden eval (8 docs), contract tests
+  tests/                      pytest (rules, normalization, Laya, Copilot mode, cancel, models profile, usage, review agent) + eval/
 ```
 
-**Copilot tools** (custom, typed with Pydantic; Copilot's built-in shell/file/edit tools are **denied** by the permission handler so documents can't trigger side effects through prompt injection):
+**Copilot tools** (custom, typed with Pydantic; Copilot's built-in shell/file/edit tools are **denied**, so a document can't trigger side effects through prompt injection):
 
-| Tool | Purpose |
+| Agent | Tools |
 |---|---|
-| `search_document(query, top_k)` | Semantic + lexical search over the parsed text, returns spans with page/bbox |
-| `get_page_image(page, region?)` | Returns a page/region image for visual re-reading (scans) |
-| `lookup_golden_record(isin?, ticker?, cnpj?, name?)` | Exact + fuzzy lookup in the active golden set |
-| `check_dates(record)` / `check_amounts(record)` / `check_ratio(record)` | Runs the deterministic rule sets |
-| `next_trading_day(date)` / `is_business_day(date)` | B3 calendar |
-| `validate_identifier(kind, value)` | ISIN / CNPJ / ticker checks |
-| `annotate_field(field, verdict, confidence, evidence_refs, note)` | Writes an annotation. The worker re-verifies cited evidence |
-| `route_to_human(field?, reason, justification)` | Explicit escalation |
-| *(chat only)* `get_run_summary`, `get_record(record_id)`, `list_exceptions`, `propose_correction(record_id, field, value, justification)` | `propose_correction` creates a **pending** correction the user must confirm in the UI; it's never auto-applied |
+| Investigator | `search_document`, `get_page_text`, `lookup_golden_record`, `check_dates`, `check_amounts`, `trading_calendar`, `validate_identifier` · scanned pages attached as images · answers with a verdict schema (`CONFIRMED`, `CHANGED` / `CORRECTED`, `UNRESOLVED`) whose quotes the worker re-finds in the document before applying them |
+| Chat | `get_run_summary`, `get_record`, `list_exceptions`, `propose_correction` (creates a **pending** correction the user must confirm; never auto-applied) |
+| Review assistant | none: turns the analyst's words about one record into a proposal (approve / reject / set values) applied through the normal resolve endpoint |
+| Copilot-only classifier / extractor | none: structured output, self-reported confidence capped at 0.90 unless corroborated |
 
 ## 8. Frontend (UX)
 
-VS Code-like workspace, **blue** internal theme (`#0B3D91` header, `#1F6FEB` accents, `#F3F6FB` panes), resizable 3 columns, keyboard-navigable, dark mode toggle.
+VS Code-like workspace, **blue** internal theme, resizable 3 columns, dark mode, keyboard-navigable.
 
 ```
-┌───────────────────────────────────────────────────────────────────────────────────────────┐
-│ ◆ Corporate Actions Agent        Run #12 ● running            [mode: Dev]   👤 octocat ▾ │
-├──────────────────────┬──────────────────────────┬─────────────────────────────────────────┤
-│ DOCUMENTS        ⤒ + │ GOLDEN RECORDS     ⤒ v3▾ │ COPILOT                [Dashboard|Chat] │
-│ ┌──────────────────┐ │ Set: default (12 rows)   │ ┌ not signed in ───────────────────────┐ │
-│ │ Drop files here  │ │ ┌──────┬──────┬───────┐  │ │  [Sign in with GitHub] (device code) │ │
-│ │ pdf docx xlsx csv│ │ │emissor│isin │ticker │  │ │  or paste a PAT ▸                     │ │
-│ │ eml msg xml md … │ │ ├──────┼──────┼───────┤  │ └──────────────────────────────────────┘ │
-│ └──────────────────┘ │ │ …    │ …    │ …     │  │ ── after sign-in: Dashboard ──────────── │
-│ ▸ 01_energetica.pdf ✓│ └──────┴──────┴───────┘  │ ingest ✓ → parse ✓ → classify ● → …     │
-│ ▸ 05_aurora.pdf    ⚠ │ [Upload CSV] [Validate]  │ ┌ matrix: doc × stage (Actions style) ┐ │
-│ ▸ 07_telecom.pdf   ⟳ │ schema ✓ 0 errors        │ │ 01 ✓✓✓✓✓✓   05 ✓✓✓✓⚠✋   07 ✓⟳·····  │ │
-│ [Run ▶]              │                          │ └ click a box → streamed logs ─────────┘ │
-└──────────────────────┴──────────────────────────┴─────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────────────────────┐
+│ CA Corporate Actions Agent · Asset Servicing     Run 1a2b ● running      📊 ◐ 🔌  👤 octocat │
+├────────────────────────┬──────────────────────────┬───────────────────────────────────────────┤
+│ DOCUMENTS              │ GOLDEN RECORDS           │ COPILOT                  [Dashboard|Chat] │
+│ Drop notices here      │ default set (v1) ▾       │ signed out: Device Flow code / PAT        │
+│ ☐ 01_energetica.pdf 👁 │ emissor │ isin │ ticker  │ signed in: Actions-style job cells       │
+│ ☐ 07_telecom_SCAN  👁 │ …                        │ doc × stage, click = plain-language       │
+│ ⚙ [Run agent · Hybrid] │ [Upload CSV]             │ summary + raw log · Cancel                │
+├────────────────────────┴──────────────────────────┴───────────────────────────────────────────┤
+│ Dev mode · initial data │ Sqlite │ FileSystem │ ✓ AI worker ok │ llama3.1:8b | Copilot only │ Copilot ready │
+└───────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Column 1, Documents:** drag & drop of any supported format (§8 of spec), list with type icon, size, hash, per-document status badge, preview (PDF.js / image / text / table), remove.
-- **Column 2, Golden Records:** default set preloaded from `golden_records/golden records.csv`. The user can upload their own CSV (column mapping + schema validation + diff vs. the previous version). Versioned; one active set per run.
-- **Column 3, Copilot panel** (state machine `signedOut → signingIn → signedIn`):
-  - *Signed out:* Device Flow card (code + copy + "open GitHub" + countdown) and a collapsible PAT form.
-  - *Dashboard* (GitHub Actions style): run header (status, duration, trigger, golden set version), a **stage graph** (`Ingest → Parse/OCR → Classify → Extract → Validate → Investigate → Route → Report`) where each box shows a status icon (queued ◌, running ⟳, success ✓, warning ⚠, needs-human ✋, failed ✗) and duration. A **matrix** shows documents × stages. Clicking a box opens streamed logs (collapsible groups, like Actions).
-  - *Chat:* Copilot chat scoped to the run (markdown, tool-call chips, citations that open the document at the evidence span). On completion the agent posts a summary: counts per decision, **missing data**, **uncertain fields with reasons**, and download links.
-  - Switch with a segmented control `[Dashboard | Chat]`, available after sign-in.
-- **Completion pop-up:** modal with the decision summary, a *Download all (.zip)* button (JSONs + `exceptions_report.md/.csv` + `run_manifest.json`), per-file downloads, and *Open review queue*.
-- **Human review modal:** opened from the review queue or any *Human review* badge.
-  - *Resolve* tab: each review reason explained in plain language, suggested replies, and a mini chat. The analyst types the fix; the worker's review assistant (`POST /v1/reviews/assist`, Copilot, no tools) returns a proposal (approve / reject / set field values), which the analyst applies with one click through the normal resolve endpoint (revalidated by the rules, kept in the audit trail).
-  - *Details* tab: per flagged field, shows value, confidence breakdown, evidence snippet (with highlight), rule results, and Copilot annotation. Actions: Approve / Correct (with justification) / Reject. Corrections trigger worker revalidation, and the artifacts are regenerated as a new version.
+- **Documents:** upload any supported format (PDF, scans/images, Office, e-mail, HTML, Markdown, CSV, JSON, XML, ZIP), duplicates detected by hash. The **eye** button replaces the column with a preview (X / Esc closes): PDFs in a pdf.js reader (zoom, Ctrl+wheel, drag to pan), images inline, Markdown / CSV / JSON / XML / text rendered client-side, HTML in a sandboxed frame, other formats as the text the agent extracts.
+- **Golden records:** the default set or the user's own CSV (validated line by line, versioned, one active set).
+- **Run settings** (gear next to *Run agent*): pipeline **Hybrid** or **Copilot only** with a pipeline diagram and a model picker per LLM step; Copilot double-check on/off; rules profile *case* / *production*; chat and review-assistant models. Hybrid is disabled in a *Copilot only* environment.
+- **Copilot panel:** sign-in (Device Flow or PAT) → **Dashboard** (GitHub Actions style: stage graph and a document × stage matrix; a cell opens a plain-language summary of what passed, failed or was uncertain, with the raw log one click away; Cancel) ⇄ **Chat** (streamed answers, tool-call chips, correction proposals).
+- **Completion pop-up:** decisions, missing data, uncertain items, *Download all (.zip)* and single files, *Open review queue*.
+- **Human review modal:** *Resolve* (each reason in plain language plus a mini chat with the review assistant, whose proposal is applied with one click) and *Details* (every flagged field with value, confidence breakdown, evidence and rule results; approve / correct / reject with justification). Corrections are revalidated and produce a new artifact version.
+- **Record viewer** (full JSON with evidence) and **Telemetry** page (header button): documents processed, confident vs uncertain data, AI credits / tokens / estimated USD, cost per document, processing time and time to done, per run or date range.
 
 ## 9. Observability & quality
 
-- **OpenTelemetry everywhere:** .NET (ServiceDefaults), Python (`opentelemetry-instrumentation-fastapi`, Copilot SDK `[telemetry]` extra), browser (fetch instrumentation). Traces show up in the Aspire dashboard, and a single `trace_id` is stored in each record's `audit`.
-- **Structured logs:** Serilog (backend) and structlog (worker), both with secret redaction.
-- **Tests:** worker `pytest` (rules unit tests, golden eval on the 8 docs, schema contract tests), backend xUnit for the core flows, frontend Vitest + a Playwright smoke test.
+- **OpenTelemetry:** .NET via ServiceDefaults and the Python worker, shown in the Aspire dashboard (resources, logs, traces, metrics, health checks).
+- **Telemetry page:** business metrics from the database (`AI_USAGE`, run and document timings, record field counts).
+- **Tests:** worker `pytest` (44 tests: rules, normalization, Laya calibration, Copilot mode, cancel, models profile, usage, review agent) plus the evaluation on the 8 sample notices (`tests/eval`); backend xUnit (`backend/Cae.Backend.Tests`, telemetry); frontend `tsc` + `oxlint`; and the **end-to-end suite** in `e2e/` (Playwright with Edge). It covers the whole application and every start-script environment switch, and writes `e2e/report/e2e-report.html` with a screenshot per step.

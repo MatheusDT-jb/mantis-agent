@@ -1,0 +1,6 @@
+priority,document,record_id,decision,field,code,issue,suggested_action
+HIGH,demo_03_gama_varejo_dividendo_datas.pdf,demo_03_gama_varejo_dividendo_datas#1,HUMAN_REVIEW,payment_date,DT-004,payment_date ≥ ex_date: payment 2026-08-21 < ex 2026-08-25,Payment before ex date: likely typo — confirm with the issuer IR before booking
+MEDIUM,demo_03_gama_varejo_dividendo_datas.pdf,demo_03_gama_varejo_dividendo_datas#1,HUMAN_REVIEW,ex_date,LOW_CONFIDENCE,Confidence 0.50 < 0.9: rule issue DT-004,Verify the field against the document (evidence and confidence breakdown in the JSON)
+INFO,demo_02_beta_siderurgia_proventos.pdf,demo_02_beta_siderurgia_proventos#1,APPROVED_WITH_NOTES,,RESOLVED,Resolved by investigation: CLASSIFICATION_LOW_CONFIDENCE (0.46),None (see investigation annotations)
+INFO,demo_02_beta_siderurgia_proventos.pdf,demo_02_beta_siderurgia_proventos#1,APPROVED_WITH_NOTES,,RESOLVED,Resolved by investigation: RULE_WARN:CL-002,None (see investigation annotations)
+INFO,demo_02_beta_siderurgia_proventos.pdf,demo_02_beta_siderurgia_proventos#1,APPROVED_WITH_NOTES,,RESOLVED,Resolved by investigation: CLASSIFICATION_CONFLICT (title DIVIDENDO vs body JCP),None (see investigation annotations)

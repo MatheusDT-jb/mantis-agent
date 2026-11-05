@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useUi } from '../store'
 import { DecisionBadge, Modal } from './common'
 import { formatBytes } from '../hooks'
+import { t } from '../i18n'
 
 export default function CompletionModal() {
   const { completionRunId, setCompletionRunId, setRightTab, setReviewOpen } = useUi()
@@ -14,31 +15,31 @@ export default function CompletionModal() {
   const close = () => setCompletionRunId(undefined)
 
   return (
-    <Modal title={`Run ${r.shortId} finished`} icon="pass-filled" onClose={close} wide
+    <Modal title={t('completion.title', { id: r.shortId })} icon="pass-filled" onClose={close} wide
       footer={
         <>
-          <button className="btn" onClick={() => { setRightTab('chat'); close() }}><i className="codicon codicon-comment-discussion" /> Open chat</button>
-          {review.length > 0 && <button className="btn" onClick={() => { setReviewOpen(true); close() }}><i className="codicon codicon-person" /> Review {review.length} item(s)</button>}
-          <a className="btn primary" href={`/api/runs/${r.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> Download everything (.zip)</a>
+          <button className="btn" onClick={() => { setRightTab('chat'); close() }}><i className="codicon codicon-comment-discussion" /> {t('completion.openChat')}</button>
+          {review.length > 0 && <button className="btn" onClick={() => { setReviewOpen(true); close() }}><i className="codicon codicon-person" /> {t(review.length === 1 ? 'completion.reviewOne' : 'completion.reviewMany', { n: review.length })}</button>}
+          <a className="btn primary" href={`/api/runs/${r.id}/artifacts.zip`}><i className="codicon codicon-cloud-download" /> {t('completion.downloadAll')}</a>
         </>
       }>
       <div className="kpis">
-        <div className="kpi"><span className="v" style={{ color: 'var(--success)' }}>{count('AUTO_APPROVED')}</span><span className="l">Auto-approved</span></div>
-        <div className="kpi"><span className="v" style={{ color: 'var(--primary)' }}>{count('APPROVED_WITH_NOTES')}</span><span className="l">Approved with notes</span></div>
-        <div className="kpi"><span className="v" style={{ color: 'var(--human)' }}>{count('HUMAN_REVIEW')}</span><span className="l">Human review</span></div>
-        <div className="kpi"><span className="v" style={{ color: 'var(--danger)' }}>{count('REJECTED')}</span><span className="l">Rejected</span></div>
+        <div className="kpi"><span className="v" style={{ color: 'var(--success)' }}>{count('AUTO_APPROVED')}</span><span className="l">{t('decision.autoApproved')}</span></div>
+        <div className="kpi"><span className="v" style={{ color: 'var(--primary)' }}>{count('APPROVED_WITH_NOTES')}</span><span className="l">{t('completion.approvedWithNotes')}</span></div>
+        <div className="kpi"><span className="v" style={{ color: 'var(--human)' }}>{count('HUMAN_REVIEW')}</span><span className="l">{t('decision.humanReview')}</span></div>
+        <div className="kpi"><span className="v" style={{ color: 'var(--danger)' }}>{count('REJECTED')}</span><span className="l">{t('decision.rejected')}</span></div>
       </div>
       {review.length > 0 && (
         <div className="card">
-          <strong><i className="codicon codicon-person" /> Needs your attention</strong>
+          <strong><i className="codicon codicon-person" /> {t('completion.needsAttention')}</strong>
           {review.map((x) => (
             <div key={x.id} className="row small"><DecisionBadge decision={x.decision} priority={x.priority} /> {x.documentName}</div>
           ))}
-          <div className="small muted">The chat lists every missing/uncertain field with its reason.</div>
+          <div className="small muted">{t('completion.chatLists')}</div>
         </div>
       )}
       <div className="card">
-        <strong><i className="codicon codicon-files" /> Outputs</strong>
+        <strong><i className="codicon codicon-files" /> {t('completion.outputs')}</strong>
         <table className="grid">
           <tbody>
             {r.artifacts.map((a) => (

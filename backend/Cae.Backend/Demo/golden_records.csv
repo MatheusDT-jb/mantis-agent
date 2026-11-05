@@ -1,0 +1,6 @@
+emissor,cnpj,isin,ticker,classe,segmento_listagem,status
+Alfa Energia Renovável S.A.,11.222.333/0001-81,BRALFAACNOR2,ALFA3,ON,Novo Mercado,ativo
+Beta Siderurgia do Sul S.A.,22.333.444/0001-50,BRBSULACNOR6,BSUL3,ON,Nível 1,ativo
+Gama Varejo Nacional S.A.,33.444.555/0001-19,BRGAMAACNOR0,GAMA3,ON,Novo Mercado,ativo
+Delta Logística S.A.,44.555.666/0001-03,BRDLTAACNOR4,DLTA3,ON,Novo Mercado,ativo
+Épsilon Saneamento S.A.,55.666.777/0001-71,BREPSNACNOR8,EPSN3,ON,Nível 2,ativo

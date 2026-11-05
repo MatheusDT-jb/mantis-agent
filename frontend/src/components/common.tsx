@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import type { StepStatus } from '../types'
+import { t } from '../i18n'
+import { enumLabel } from '../reviewText'
 
 const ICON: Record<string, string> = {
   success: 'pass-filled',
@@ -14,19 +16,29 @@ const ICON: Record<string, string> = {
 export function StatusIcon({ status }: { status: StepStatus | string }) {
   const icon = ICON[status] ?? 'circle-large-outline'
   return (
-    <span className={`status-icon ${status}`} title={status}>
+    <span className={`status-icon ${status}`} title={enumLabel('stepStatus', status)}>
       <i className={`codicon codicon-${icon} ${status === 'running' ? 'spin' : ''}`} />
     </span>
   )
 }
 
-export function DecisionBadge({ decision, priority }: { decision?: string; priority?: string | null }) {
+export function DecisionBadge({ decision, priority, reviewState }: { decision?: string; priority?: string | null; reviewState?: string | null }) {
   if (!decision) return null
   const label: Record<string, string> = {
-    AUTO_APPROVED: 'Auto-approved',
-    APPROVED_WITH_NOTES: 'Approved w/ notes',
-    HUMAN_REVIEW: 'Human review',
-    REJECTED: 'Rejected',
+    AUTO_APPROVED: t('decision.autoApproved'),
+    APPROVED_WITH_NOTES: t('decision.approvedWithNotes'),
+    HUMAN_REVIEW: t('decision.humanReview'),
+    REJECTED: t('decision.rejected'),
+  }
+  // a resolved review wins: after a correction the rules re-run and the decision itself may change
+  if (reviewState === 'approved_by_human' || reviewState === 'rejected_by_human') {
+    const approved = reviewState === 'approved_by_human'
+    return (
+      <span className={`badge ${reviewState}`} title={approved ? t('decision.resolvedApprovedTitle') : t('decision.resolvedRejectedTitle')}>
+        <i className={`codicon codicon-${approved ? 'pass-filled' : 'error'}`} />
+        {approved ? t('decision.humanReviewApproved') : t('decision.humanReviewRejected')}
+      </span>
+    )
   }
   return (
     <span className={`badge ${decision}`}>
@@ -55,7 +67,7 @@ export function Modal({ title, icon, onClose, children, footer, wide }: {
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
         <div className="modal-header">
           <h3>{icon && <i className={`codicon codicon-${icon}`} />}{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><i className="codicon codicon-close" /></button>
+          <button className="icon-btn" onClick={onClose} aria-label={t('common.close')} data-action="close"><i className="codicon codicon-close" /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}

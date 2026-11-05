@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
 import { ConfidenceBar, DecisionBadge, Modal } from './common'
+import { t } from '../i18n'
+import { enumLabel } from '../reviewText'
 
 export default function RecordModal() {
   const { recordView, setRecordView } = useUi()
@@ -17,12 +19,12 @@ export default function RecordModal() {
   const issues = r?.validation ? [...r.validation.golden_record.checks, ...r.validation.rules].filter((x) => x.result === 'FAIL' || x.result === 'WARN') : []
 
   return (
-    <Modal wide icon="json" title={r ? r.document.file_name : 'Loading…'} onClose={() => setRecordView(undefined)}
+    <Modal wide icon="json" title={r ? r.document.file_name : t('common.loading')} onClose={() => setRecordView(undefined)}
       footer={
         <>
-          <button className="btn" onClick={() => setRaw(!raw)}><i className="codicon codicon-code" /> {raw ? 'Fields view' : 'Raw JSON'}</button>
+          <button className="btn" onClick={() => setRaw(!raw)}><i className="codicon codicon-code" /> {raw ? t('record.fieldsView') : t('record.rawJson')}</button>
           <a className="btn primary" href={`/api/runs/${recordView.runId}/records/${encodeURIComponent(recordView.recordId)}`} download={`${recordView.recordId}.json`}>
-            <i className="codicon codicon-desktop-download" /> Download JSON
+            <i className="codicon codicon-desktop-download" /> {t('dash.downloadJson')}
           </a>
         </>
       }>
@@ -34,19 +36,19 @@ export default function RecordModal() {
             <DecisionBadge decision={r.routing.decision} priority={r.routing.priority} />
             <span className="badge neutral">{r.classification?.event_type}{r.classification?.event_subtype ? ` · ${r.classification.event_subtype}` : ''}</span>
             <span className="badge neutral">{r.document.source_kind} · {r.document.parser}</span>
-            <span className="badge neutral">golden {r.validation?.golden_record.status}</span>
-            {r.human_review && <span className={`badge ${r.human_review.state}`}>{r.human_review.state.replace(/_/g, ' ')} by {r.human_review.by}</span>}
+            <span className="badge neutral">{t('record.golden', { status: r.validation?.golden_record.status })}</span>
+            {r.human_review && <span className={`badge ${r.human_review.state}`}>{t('record.reviewedBy', { state: enumLabel('reviewState', r.human_review.state), by: r.human_review.by })}</span>}
             <span className="grow" />
-            <span className="small muted">document confidence</span> <ConfidenceBar value={r.routing.document_confidence} />
+            <span className="small muted">{t('step.documentConfidence')}</span> <ConfidenceBar value={r.routing.document_confidence} />
           </div>
           <div className="card small">
-            <strong>Routing justification</strong>
+            <strong>{t('record.routingJustification')}</strong>
             <div>{r.routing.justification}</div>
-            {r.classification && <div className="muted">Classification: {r.classification.justification}</div>}
-            {r.classification?.tax_treatment_note && <div className="muted">Tax: {r.classification.tax_treatment_note}</div>}
+            {r.classification && <div className="muted">{t('record.classification', { text: r.classification.justification })}</div>}
+            {r.classification?.tax_treatment_note && <div className="muted">{t('step.tax', { note: r.classification.tax_treatment_note })}</div>}
           </div>
           <table className="grid">
-            <thead><tr><th>Field</th><th>Value</th><th>Status</th><th>Confidence</th><th>LLM · evid · OCR · rules</th><th>Evidence</th></tr></thead>
+            <thead><tr><th>{t('record.colField')}</th><th>{t('record.colValue')}</th><th>{t('record.colStatus')}</th><th>{t('record.colConfidence')}</th><th>{t('record.colScores')}</th><th>{t('record.colEvidence')}</th></tr></thead>
             <tbody>
               {Object.entries(r.fields).filter(([, f]) => f.status !== 'NOT_APPLICABLE').map(([name, f]) => (
                 <tr key={name} style={f.needs_review ? { background: 'var(--human-soft)' } : undefined}>
@@ -69,7 +71,7 @@ export default function RecordModal() {
           </table>
           {issues.length > 0 && (
             <div className="card small">
-              <strong>Rule issues</strong>
+              <strong>{t('record.ruleIssues')}</strong>
               {issues.map((x, i) => (
                 <div key={i}><span className={`badge ${x.result === 'FAIL' ? 'failed' : 'MEDIUM'}`}>{x.result}</span> <span className="mono">{x.rule_id}</span> ({x.severity}) {x.description}: {x.details}</div>
               ))}
@@ -77,8 +79,8 @@ export default function RecordModal() {
           )}
           {r.investigation.triggered && (
             <div className="card small">
-              <strong><i className="codicon codicon-copilot" /> Investigation</strong>
-              <div className="muted">Triggers: {r.investigation.trigger_reasons.join('; ')}</div>
+              <strong><i className="codicon codicon-copilot" /> {t('record.investigation')}</strong>
+              <div className="muted">{t('record.triggers', { list: r.investigation.trigger_reasons.join('; ') })}</div>
               {r.investigation.error && <div className="error-text">{r.investigation.error}</div>}
               {r.investigation.summary && <div>{r.investigation.summary}</div>}
               {r.investigation.tool_calls.length > 0 && <div>{r.investigation.tool_calls.map((t, i) => <span key={i} className="tool-chip">{t.tool}</span>)}</div>}

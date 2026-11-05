@@ -6,51 +6,57 @@ A short guide to what each part of the **Corporate Actions Agent** does, locally
 
 It reads corporate-action notices (PDF, scans, Office files, e-mails, …) and, for each document:
 
-1. **Parses** it into text with positions (OCR when there is no text layer).
-2. **Classifies** the event type (dividend, JCP, bonus, reverse split, …) with **Laya**, an open-source *decision model* that returns calibrated probabilities instead of text, guarded by a deterministic keyword classifier (legal/tax markers). No generative model is involved.
-3. **Extracts** the fields (issuer, ISIN, ticker, dates, amounts, ratio, currency) with Llama, keeping a **per-token confidence** (logprobs).
+1. **Parses** it into text with positions (RapidOCR when there is no text layer).
+2. **Classifies** the event type (dividend, JCP, bonus, reverse split, …). In the default **Hybrid** mode this is **Laya**, an open-source *decision model* that returns calibrated probabilities instead of text. In **Copilot-only** mode a Copilot model decides. Both are guarded by a deterministic keyword classifier (legal/tax markers).
+3. **Extracts** the fields (issuer, ISIN, ticker, dates, amounts, ratio, currency): Llama via Ollama with a **per-token confidence** (logprobs) in Hybrid mode, or a Copilot model (self-reported confidence, capped) in Copilot-only mode.
 4. **Grounds** each value in the source text, so nothing invented survives.
 5. **Validates** against `golden_records.csv` and coherence rules (dates, gross × IRRF = net, ratios).
-6. **Investigates** low-confidence or failing fields with an LLM agent that calls the same validation tools.
+6. **Double-checks** low-confidence or failing fields with a Copilot agent that calls the same validation tools (when signed in and enabled).
 7. **Routes**: `AUTO_APPROVED`, `APPROVED_WITH_NOTES`, `HUMAN_REVIEW` (with justification), or `REJECTED`.
 8. **Emits** one JSON per document + `exceptions_report.md/.csv` + `run_manifest.json`.
 
-Diagram of this path, with the technology at each step: [planning/diagrams/document-journey.drawio](./planning/diagrams/document-journey.drawio).
+Diagrams: the path of one document with the technology at each step in [document-journey.drawio](./planning/diagrams/document-journey.drawio); BPMN workflows for the [environment](./planning/diagrams/workflow-environment-bpmn.drawio), the [run](./planning/diagrams/workflow-run-bpmn.drawio) and [each document](./planning/diagrams/workflow-document-bpmn.drawio) ([planning/04](./planning/04-workflow-bpmn.md)).
 
 ## Local version
 
+Diagram: [local-architecture.drawio](./planning/diagrams/local-architecture.drawio) (page 1 Development, page 2 Production-style). Details: [planning/03](./planning/03-local-architecture.md).
+
 ```
-Browser ──► Frontend (React) ──REST/SignalR──► Backend (.NET) ──HTTP──► AI Worker (Python) ──► Ollama (Llama)
-                                                  │    ▲ callbacks          ├──► Laya (in-process, CPU)
-                                                  ▼    │                    └──► GitHub Copilot (Copilot SDK)
-                                           SQLite / PostgreSQL + blob store
-                         all started by the Aspire AppHost (Dev or Production-style mode)
+scripts/start ─► Aspire AppHost (--mode Dev|Prod  --data Clean|Initial  --models Local|Copilot)
+Browser ──► Frontend (React) ──REST/SignalR/SSE──► Backend (.NET) ──HTTP──► AI Worker (Python) ──► Ollama (Llama, Hybrid)
+                                                      │    ▲ callbacks          ├──► Laya (in-process, Hybrid)
+                                                      ▼    │                    └──► GitHub Copilot (Copilot SDK)
+                                               SQLite / PostgreSQL + blob store
 ```
 
 | Component | Folder | Function |
 |---|---|---|
-| **Aspire AppHost** | `aspire/AppHost` | One command to start everything. Asks for **Dev** (SQLite, native processes) or **Production-style** (all containers, PostgreSQL). Wires connection strings, health checks, and the dashboard |
+| **Start / stop scripts** | `scripts/` | `start.ps1` / `.sh` / `.cmd`: ask (or take) the **environment** (Development \| Production-style), the **models** (Local models + Copilot \| Copilot only) and the **data** (No data \| Initial data). They check and install prerequisites, offer toolchain updates, **stop the environment already running** for this checkout, set up dependencies and start the AppHost. `destroy.*` tears everything down (`-DryRun`, `-Keep*`) |
+| **Aspire AppHost** | `aspire/AppHost` | Builds the resource graph for the chosen profile: **Development** (SQLite, native processes, host Ollama) or **Production-style** (all containers: PostgreSQL, SeaweedFS S3, Ollama, migrator, nginx :8088). Passes the data and models profiles to the services. Dashboard with OpenTelemetry |
 | **Aspire ServiceDefaults** | `aspire/ServiceDefaults` | OpenTelemetry, health endpoints, and resilience defaults for .NET services |
-| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format; the eye button previews a document in place of the list, including the text the agent extracts), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat; clicking a job cell shows a plain-language summary of what passed, failed or was uncertain, with the raw log one click away). Completion pop-up with downloads, a **human review modal** (*Resolve*: problems in plain language + a mini chat where the analyst types the fix and Copilot prepares a proposal to apply; *Details*: every flagged field with evidence and manual corrections), and a **Telemetry** page (header button): documents, confident vs. uncertain data, AI credits/tokens/est. USD, cost per document, processing time and time to done |
-| **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads, golden-record sets, runs, review tasks, artifacts, chat proxy, SignalR live events. **EF Core** with tracked migrations for SQLite and PostgreSQL |
-| **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Llama client, rules engine, Copilot investigator and chat agent, report writers. Also a **CLI** (`cae run`) that works without the UI |
-| **Ollama** | host or container | Runs the open-source **Llama** model locally. JSON-schema-constrained output with token logprobs |
-| **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents |
-| **GitHub Copilot** | external | Investigator + chat via the **Copilot SDK**, with the user's token. Only our custom tools are allowed; built-in shell/file tools are denied |
-| **Database** | `data/app.db` (Dev, initial data) · `data/clean/<timestamp>/app.db` (Dev, no data, recreated each start) / Postgres | Users, credentials, golden sets, documents, runs, steps, records, field results, validations, annotations, review tasks, corrections, chat, audit, **AI usage** (one row per LLM call: tokens, AI credits, model, purpose; feeds `/api/telemetry/*`) |
+| **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format; the eye button previews a document in place of the list, including the text the agent extracts), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat; clicking a job cell shows a plain-language summary). **Run settings** (pipeline Hybrid \| Copilot only, model per step, Copilot double-check, rules profile), completion pop-up with downloads, **human review modal** (*Resolve*: plain language + review assistant; *Details*: field by field), and a **Telemetry** page (documents, data quality, AI credits/tokens/est. USD, cost per document, time to done) |
+| **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), uploads + preview text, golden-record sets, runs (mode checks, cancel), review tasks + assistant, artifacts, chat proxy (SSE), telemetry, SignalR live events, `/api/status` (mode, data, models). **EF Core** with tracked migrations for SQLite and PostgreSQL |
+| **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Laya and Ollama clients, rules engine, Copilot agents (Copilot-only classifier/extractor, investigator, chat, review assistant), report writers, AI usage capture, preview. Also a **CLI** (`cae run`) that works without the UI |
+| **Ollama** | host (Development) / container (Production-style) | Runs the open-source **Llama** model locally for Hybrid extraction. JSON-schema-constrained output with token logprobs. Not used with *Copilot only* |
+| **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The Hybrid event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents. Not loaded with *Copilot only* |
+| **GitHub Copilot** | external | Via the **Copilot SDK** with the user's token, model chosen per step: Copilot-only classification + extraction, the double-check investigator, the chat and the review assistant. Only our custom tools are allowed; built-in shell/file tools are denied |
+| **Database** | `data/app.db` (Initial data) · `data/clean/<timestamp>/app.db` (No data, recreated each start) / PostgreSQL | Users, credentials, golden sets, documents, runs (+ pipeline mode and models), steps, records, review tasks, corrections, chat, audit, **AI usage** (one row per AI call: tokens, AI credits, model, purpose; feeds `/api/telemetry/*`) |
 | **Blob store** | `data/blobs` / SeaweedFS (S3) | Uploaded documents and generated artifacts |
+| **End-to-end tests** | `e2e/` | Playwright (Edge) suite for the whole application and every start-script switch; writes `e2e/report/e2e-report.html` |
 
 ### Inside the AI worker
 
 | Module | Function |
 |---|---|
-| `core/parsing` | Detects the real file type and converts any format into `ParsedDocument` (pages, lines, bbox, OCR confidence) |
+| `core/parsing` | Detects the real file type and converts any format into `ParsedDocument` (pages, lines, bbox, OCR confidence); expands ZIP files and e-mail attachments |
 | `core/llm` | Ollama client (structured JSON + logprobs, maps tokens to each JSON value to compute confidence) and the Laya client (lazy load, temperature calibration from `config/laya_calibration.json`) |
-| `core/classify`, `core/extract` | Event-type classification (Laya decides; keyword legal/tax markers cross-check it; title/body conflict) and per-type field extraction (Llama) |
+| `core/classify`, `core/extract` | Event-type classification (Laya or Copilot decides; keyword legal/tax markers cross-check it; title/body conflict) and per-type field extraction (Llama or Copilot) |
 | `core/grounding` | Finds each value's evidence span in the source. No evidence = not `EXTRACTED` |
 | `core/rules` | Deterministic validation rules (`GR-*`, `ID-*`, `DT-*`, `AM-*`, `RT-*`, `CL-*`), also exposed as agent tools |
-| `core/confidence`, `core/routing` | Combine confidence components; apply `config/policy.yaml` thresholds (0.90) and produce justified decisions |
-| `agents/` | Copilot investigator and chat agent, plus shared tool definitions |
+| `core/confidence`, `core/routing` | Combine confidence components; apply `config/policy.yaml` thresholds (0.90, rules profile *case* \| *production*) and produce justified decisions |
+| `core/pipeline`, `core/runner` | LangGraph graph per document (cancel check before every stage), documents of a run one at a time, events / records / artifacts posted to the backend |
+| `core/usage` | Captures every AI call (Copilot `assistant.usage`, Ollama, Laya) for the Telemetry page and `audit.llm_usage` |
+| `agents/` | Copilot-only classifier/extractor, investigator, chat agent, review assistant, plus shared tool definitions |
 | `core/report` | Writes record JSONs, the exceptions report, and the manifest |
 
 ### Why Laya classifies and Llama extracts
@@ -67,31 +73,42 @@ Laya cannot extract free values like dates, amounts or ISINs. Its question types
 
 That is the default **Hybrid** mode. A **Copilot-only** mode replaces Laya and Ollama with Copilot for classification and extraction (`agents/copilot_pipeline.py`; RapidOCR still reads scans). The same keyword guard, grounding, rules and routing apply; because Copilot exposes no token probabilities, its self-reported confidence is capped at 0.90 unless corroborated. The mode and the model of every LLM step (classify, extract, investigate, chat, review assistant) are chosen in *Run settings* and stored with each run and record ([planning/08](./planning/08-pipeline-modes.md)).
 
+An environment started with **`-Models Copilot`** has no local models at all: the worker skips Ollama and never loads Laya, the UI locks Run settings to Copilot only, and Hybrid runs are rejected.
+
 ## AWS version
 
+Diagram: [aws-architecture.drawio](./planning/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps). Details: [planning/05](./planning/05-aws-architecture.md).
+
 ```
-Users ─► CloudFront + WAF ─► S3 (SPA)
-                         └─► internal ALB ─► ECS Fargate: Backend ─► Aurora PostgreSQL
-                                                     │  ▲               ElastiCache (SignalR)
-                                              SQS jobs  SQS events
-                                                     ▼  │
-                                             ECS Fargate: AI Worker ─► Amazon Bedrock (Llama CMI + investigator)
-                                              (Laya in-process)     └► S3 documents / artifacts
+Users ─► CloudFront + WAF ─► S3 (SPA)                 Cognito (corporate IdP)
+                         └─► internal ALB ─► ECS Fargate: Backend ─► Aurora PostgreSQL (+ AI usage, cancel flag)
+                                                     │  ▲       │       ElastiCache (SignalR)
+                                              SQS jobs  SQS events   Service Connect (chat, assistant, preview)
+                                                     ▼  │       ▼
+                                             ECS Fargate: AI Worker ─► Bedrock: Llama via Custom Model Import (Hybrid)
+                                       (RapidOCR, Laya in-process)  ├► Bedrock Converse (model per step: investigate,
+                                                                    │   chat, review assistant; Bedrock-only classify + extract)
+                                                                    └► S3 documents / artifacts
           VPC with private subnets only; every AWS API reached through VPC endpoints (no internet egress)
 ```
 
 | Local piece | AWS replacement | Why |
 |---|---|---|
 | Vite / nginx | **S3 + CloudFront + WAF** | Static hosting at the edge, protected |
-| GitHub sign-in | **Cognito** (federated to corporate IdP) | No external identity provider |
+| GitHub sign-in | **Cognito** (federated to corporate IdP); Bedrock is called with the worker's IAM role | No external identity provider, no per-user AI token |
 | Backend process/container | **ECS Fargate** behind **internal ALB** (CloudFront VPC origin) + **ElastiCache** backplane | Managed containers, WebSockets, horizontal scale |
-| HTTP job dispatch / callbacks | **SQS** `runs-jobs` / `runs-events` (+ DLQs) | Durable, retryable, autoscaling signal |
-| SQLite / Postgres | **Aurora PostgreSQL Serverless v2** | Same EF Core migrations |
+| HTTP job dispatch / callbacks | **SQS** `runs-jobs` / `runs-events` (+ DLQs); sync calls over **ECS Service Connect** | Durable, retryable, autoscaling signal |
+| In-memory cancel flag | Cancel flag in **Aurora**, checked before every stage | Works with many worker tasks |
+| SQLite / Postgres | **Aurora PostgreSQL Serverless v2** (migrator and seed as one-off ECS tasks) | Same EF Core migrations |
 | Blob folder / SeaweedFS S3 | **S3** (KMS, versioning, Object Lock) | Durable, auditable artifacts |
-| Ollama + Llama | **Bedrock Custom Model Import** (Llama, `return_logprobs`) | Keeps logprob-based confidence |
-| Laya (in the worker) | **Same, in-process in the worker task** (weights baked into the ECR image) | A ~650 MB encoder running on CPU. It is not an external provider, and no internet egress is needed |
-| GitHub Copilot | **Bedrock Converse** tool-use model (+ Guardrails) | Bedrock is the only AI provider |
+| Ollama + Llama (Hybrid extraction) | **Bedrock Custom Model Import** (Llama, `return_logprobs`) | Keeps logprob-based confidence |
+| Laya (Hybrid classifier) | **Same, in-process in the worker task** (weights baked into the ECR image) | A ~650 MB encoder running on CPU. Not an external provider, no internet egress |
+| GitHub Copilot (Copilot-only pipeline, investigator, chat, review assistant) | **Bedrock Converse** (tool use, model per step) + **Guardrails** | Bedrock is the only AI provider |
+| `-Models Local \| Copilot` | CDK context `models=hybrid \| bedrock` (bedrock: no CMI copy, no Laya, Hybrid rejected) | Same switch, as a deployment choice |
+| Telemetry (AI credits) | Bedrock token usage × per-model price table (USD) + CloudWatch | Same Telemetry page |
+| start / destroy scripts, `-Data` | **CDK + CodePipeline** (`cdk deploy` / `cdk destroy`, seed task for dev/staging) | Repeatable environments per account |
+| `e2e/` Playwright suite | **CodeBuild** stage against staging | Same tests gate production |
 | Aspire dashboard | **CloudWatch + X-Ray** (ADOT) | Same OpenTelemetry signals |
 | Secrets | **Secrets Manager + KMS** | Managed secrets/encryption |
 
-The code is the same in both environments. Only **adapters** change, selected by configuration: `ExtractorLLM` (Ollama ↔ Bedrock), `Investigator` (Copilot ↔ Bedrock), `BlobStore` (filesystem/SeaweedFS ↔ S3), `JobSource`/`EventSink` (HTTP ↔ SQS).
+The code is the same in both environments. Only **adapters** change, selected by configuration: extractor (Ollama ↔ Bedrock CMI), Copilot agents (Copilot SDK ↔ Bedrock Converse), `BlobStore` (filesystem/SeaweedFS ↔ S3), job source / event sink (HTTP ↔ SQS).

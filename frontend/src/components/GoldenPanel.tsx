@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useUi } from '../store'
+import { t } from '../i18n'
 
 export default function GoldenPanel() {
   const qc = useQueryClient()
@@ -41,10 +42,10 @@ export default function GoldenPanel() {
   }, [records.data, filter])
 
   return (
-    <div className="panel">
+    <div className="panel" data-tour="golden">
       <div className="panel-header">
-        <span className="title"><i className="codicon codicon-database" /> Golden records</span>
-        <button className="icon-btn" title="Upload your own CSV" onClick={() => input.current?.click()}><i className="codicon codicon-cloud-upload" /></button>
+        <span className="title"><i className="codicon codicon-database" /> {t('golden.title')}</span>
+        <button className="icon-btn" title={t('golden.uploadCsvTitle')} onClick={() => input.current?.click()}><i className="codicon codicon-cloud-upload" /></button>
         <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) validate.mutate(f); e.target.value = '' }} />
       </div>
       <div className="panel-body">
@@ -52,10 +53,10 @@ export default function GoldenPanel() {
           {sets.data && sets.data.length === 0 && !validation && (
             <div className="empty cta">
               <i className="codicon codicon-database" />
-              <strong>No golden records yet</strong>
-              <span>Upload a CSV with the columns <span className="mono">emissor, cnpj, isin, ticker, classe, status</span> before starting a run.</span>
+              <strong>{t('golden.empty')}</strong>
+              <span>{t('golden.emptyHintBefore')} <span className="mono">emissor, cnpj, isin, ticker, classe, status</span> {t('golden.emptyHintAfter')}</span>
               <button className="btn primary" onClick={() => input.current?.click()}>
-                <i className="codicon codicon-cloud-upload" /> Upload CSV
+                <i className="codicon codicon-cloud-upload" /> {t('golden.uploadCsv')}
               </button>
             </div>
           )}
@@ -64,19 +65,19 @@ export default function GoldenPanel() {
             <select className="grow" value={active?.id ?? ''} onChange={(e) => setGoldenSetId(e.target.value)}>
               {(sets.data ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} · v{s.version} · {s.rows} rows{s.isActive ? ' · active' : ''}
+                  {s.name} · v{s.version} · {t('golden.rows', { n: s.rows })}{s.isActive ? ` · ${t('golden.active')}` : ''}
                 </option>
               ))}
             </select>
             {active && !active.isActive && (
-              <button className="btn small" onClick={() => activate.mutate(active.id)}>Set active</button>
+              <button className="btn small" onClick={() => activate.mutate(active.id)}>{t('golden.setActive')}</button>
             )}
           </div>
           )}
           {active && (
             <div className="small muted">
-              Used to validate issuer, ISIN, ticker, CNPJ and share class. SHA-256 <span className="mono">{active.sha256.slice(0, 12)}…</span>
-              {active.isDefault ? ' · default set' : ` · uploaded by ${active.uploadedBy}`}
+              {t('golden.usedFor')} SHA-256 <span className="mono">{active.sha256.slice(0, 12)}…</span>
+              {active.isDefault ? ` · ${t('golden.defaultSet')}` : ` · ${t('golden.uploadedBy', { user: active.uploadedBy })}`}
             </div>
           )}
           {validation && (
@@ -84,32 +85,32 @@ export default function GoldenPanel() {
               <div className="row">
                 <i className={`codicon codicon-${validation.valid ? 'pass-filled' : 'error'}`} style={{ color: validation.valid ? 'var(--success)' : 'var(--danger)' }} />
                 <strong className="grow">{validation.file.name}</strong>
-                <span className="small muted">{validation.rows} rows</span>
+                <span className="small muted">{t('golden.rows', { n: validation.rows })}</span>
               </div>
               {validation.valid ? (
                 <div className="row">
-                  <input type="text" className="grow" value={name} onChange={(e) => setName(e.target.value)} placeholder="Set name" />
-                  <button className="btn primary small" disabled={upload.isPending} onClick={() => upload.mutate()}>Save & activate</button>
-                  <button className="btn small" onClick={() => setValidation(null)}>Cancel</button>
+                  <input type="text" className="grow" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('golden.setName')} />
+                  <button className="btn primary small" disabled={upload.isPending} onClick={() => upload.mutate()}>{t('golden.saveActivate')}</button>
+                  <button className="btn small" onClick={() => setValidation(null)}>{t('common.cancel')}</button>
                 </div>
               ) : (
                 <>
                   <ul className="error-text" style={{ margin: 0, paddingLeft: 18 }}>
                     {validation.errors.slice(0, 12).map((e) => <li key={e}>{e}</li>)}
                   </ul>
-                  <div className="small muted">Required columns: emissor, cnpj, isin, ticker, classe, status (segmento_listagem optional).</div>
-                  <button className="btn small" onClick={() => setValidation(null)}>Dismiss</button>
+                  <div className="small muted">{t('golden.requiredColumns')}</div>
+                  <button className="btn small" onClick={() => setValidation(null)}>{t('common.dismiss')}</button>
                 </>
               )}
             </div>
           )}
           {upload.error && <div className="error-text">{(upload.error as Error).message}</div>}
-          {active && <input type="text" placeholder="Filter by issuer, ticker, ISIN…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+          {active && <input type="text" placeholder={t('golden.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />}
         </div>
         {active && (
         <table className="grid">
           <thead>
-            <tr><th>Issuer</th><th>Ticker</th><th>ISIN</th><th>Class</th><th>Status</th></tr>
+            <tr><th>{t('golden.colIssuer')}</th><th>Ticker</th><th>ISIN</th><th>{t('golden.colClass')}</th><th>{t('golden.colStatus')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (

@@ -363,3 +363,23 @@ table.grid.tele-docs td.doc-name { max-width: 240px; overflow: hidden; text-over
 .pipe-engine .model-select, .setting-control .model-select { width: 100%; font-family: var(--font, inherit); font-size: 12px; }
 .choice-card.disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 900px) { .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pipe-stage:nth-child(3)::after { display: none; } }
+
+/* ---------------------------------------------------------------- clickable job rows */
+.matrix tr.job-row { cursor: pointer; }
+.matrix tr.job-row:hover td { background: var(--panel-alt); }
+.matrix tr.job-row.selected td { background: var(--primary-soft); }
+.matrix tr.job-row .cell { cursor: pointer; }
+
+/* ---------------------------------------------------------------- welcome tour */
+.tour-backdrop { position: fixed; inset: 0; background: rgba(10, 20, 40, .55); z-index: 200; display: grid; place-items: center; }
+.tour-layer { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+.tour-dim { position: fixed; inset: 0; background: rgba(10, 20, 40, .55); }
+.tour-hole { position: fixed; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(10, 20, 40, .55), 0 0 0 3px var(--primary); transition: all .2s ease; }
+.tour-card { position: fixed; pointer-events: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: 0 20px 60px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+.tour-card h3 { margin: 0; font-size: 15px; }
+.tour-card p { margin: 0; font-size: 13px; }
+.tour-card.welcome { position: relative; width: min(520px, 92vw); padding: 24px; gap: 12px; }
+.tour-card.welcome h2 { margin: 0; font-size: 19px; }
+.tour-card.welcome p { font-size: 14px; }
+.tour-logo { width: 40px; height: 40px; border-radius: 10px; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.lang-btn { width: auto !important; padding: 0 6px; gap: 4px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; }

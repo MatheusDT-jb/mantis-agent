@@ -4,6 +4,8 @@ import { api, type TelemetryFilter } from '../api'
 import { useUi } from '../store'
 import type { TelemetryStat, TelemetrySummary, UsageTotals } from '../types'
 import { DecisionBadge, Modal } from './common'
+import { locale, t } from '../i18n'
+import { enumLabel, stageLabel } from '../reviewText'
 
 /** Operational metrics: documents, data quality, AI usage/cost, timing (planning/06-telemetry.md). */
 export default function TelemetryModal() {
@@ -23,29 +25,29 @@ export default function TelemetryModal() {
   const refresh = () => { summary.refetch(); runs.refetch(); if (tab === 'documents') docs.refetch() }
 
   return (
-    <Modal wide icon="graph" title="Telemetry" onClose={() => setTelemetryOpen(false)}
-      footer={<button className="btn" onClick={() => setTelemetryOpen(false)}>Close</button>}>
+    <Modal wide icon="graph" title={t('header.telemetry')} onClose={() => setTelemetryOpen(false)}
+      footer={<button className="btn" onClick={() => setTelemetryOpen(false)}>{t('common.close')}</button>}>
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label className="small muted">From</label>
+        <label className="small muted">{t('tele.from')}</label>
         <input type="date" value={filter.from ?? ''} onChange={(e) => setFilter({ ...filter, from: e.target.value || undefined })} />
-        <label className="small muted">To</label>
+        <label className="small muted">{t('tele.to')}</label>
         <input type="date" value={filter.to ?? ''} onChange={(e) => setFilter({ ...filter, to: e.target.value || undefined })} />
         <select value={filter.runId ?? ''} onChange={(e) => setFilter({ ...filter, runId: e.target.value || undefined })}>
-          <option value="">All runs</option>
+          <option value="">{t('tele.allRuns')}</option>
           {(runs.data ?? []).map((r) => (
-            <option key={r.id} value={r.id}>Run {r.shortId} · {new Date(r.createdAt).toLocaleString()} · {r.documents} doc(s)</option>
+            <option key={r.id} value={r.id}>{t('tele.runOption', { id: r.shortId, date: new Date(r.createdAt).toLocaleString(locale()), n: r.documents })}</option>
           ))}
         </select>
-        {(filter.from || filter.to || filter.runId) && <button className="btn small" onClick={() => setFilter({})}>Clear</button>}
+        {(filter.from || filter.to || filter.runId) && <button className="btn small" onClick={() => setFilter({})}>{t('tele.clear')}</button>}
         <span className="grow" />
         <div className="tabs-inline">
-          <button className={`btn small ${tab === 'overview' ? 'primary' : ''}`} onClick={() => setTab('overview')}>Overview</button>
-          <button className={`btn small ${tab === 'documents' ? 'primary' : ''}`} onClick={() => setTab('documents')}>Per document</button>
+          <button className={`btn small ${tab === 'overview' ? 'primary' : ''}`} onClick={() => setTab('overview')}>{t('tele.overview')}</button>
+          <button className={`btn small ${tab === 'documents' ? 'primary' : ''}`} onClick={() => setTab('documents')}>{t('tele.perDocument')}</button>
         </div>
-        <button className="icon-btn" title="Refresh" onClick={refresh}><i className={`codicon codicon-refresh ${summary.isFetching ? 'spin' : ''}`} /></button>
+        <button className="icon-btn" title={t('docs.refresh')} onClick={refresh}><i className={`codicon codicon-refresh ${summary.isFetching ? 'spin' : ''}`} /></button>
       </div>
 
-      {summary.isLoading && <div className="empty"><i className="codicon codicon-loading spin" />Loading metrics…</div>}
+      {summary.isLoading && <div className="empty"><i className="codicon codicon-loading spin" />{t('tele.loading')}</div>}
       {summary.error && <div className="error-text">{(summary.error as Error).message}</div>}
       {s && tab === 'overview' && <Overview s={s} />}
       {tab === 'documents' && <DocumentsTable loading={docs.isLoading} rows={docs.data ?? []} />}
@@ -59,76 +61,73 @@ function Overview({ s }: { s: TelemetrySummary }) {
     <>
       {!u.since ? (
         <div className="card small telemetry-note">
-          <i className="codicon codicon-info" /> No AI usage recorded yet. Cost metrics only exist for runs processed after telemetry was enabled;
-          document counts, quality and timing include earlier runs.
+          <i className="codicon codicon-info" /> {t('tele.noUsage')}
         </div>
       ) : (
         <div className="small muted">
-          AI usage recorded since {new Date(u.since).toLocaleString()} · 1 AI credit = {usd(s.rates.usdPerAiCredit)} (configurable: Telemetry:UsdPerAiCredit)
+          {t('tele.usageSince', { date: new Date(u.since).toLocaleString(locale()), usd: usd(s.rates.usdPerAiCredit) })}
         </div>
       )}
 
       <div className="kpi-grid">
-        <Kpi icon="files" label="Documents processed" value={num(d.processed)}
-          sub={`${num(d.done)} done · ${num(d.inReview)} awaiting review`} />
-        <Kpi icon="pass" label="Confident data" value={pct(q.confidentPct)}
-          sub={`${pct(q.uncertainPct)} uncertain · ${num(q.fieldsTotal)} fields`} tone="success" />
-        <Kpi icon="sparkle" label="AI credits (pipeline)" value={credits(u.pipeline.aiCredits)}
-          sub={`${usd(u.pipeline.estUsd)} est. · ${num(u.pipeline.calls)} calls`} />
-        <Kpi icon="credit-card" label="Avg cost / document" value={usd(c.allDocuments)}
-          sub={`${usd(c.investigatedOnly)} per investigated doc (${num(c.investigatedDocuments)})`} />
-        <Kpi icon="watch" label="Avg processing time" value={ms(s.timing.processing.avgMs)}
+        <Kpi icon="files" label={t('tele.kpiProcessed')} value={num(d.processed)}
+          sub={t('tele.kpiProcessedSub', { done: num(d.done), review: num(d.inReview) })} />
+        <Kpi icon="pass" label={t('tele.kpiConfident')} value={pct(q.confidentPct)}
+          sub={t('tele.kpiConfidentSub', { uncertain: pct(q.uncertainPct), fields: num(q.fieldsTotal) })} tone="success" />
+        <Kpi icon="sparkle" label={t('tele.kpiCredits')} value={credits(u.pipeline.aiCredits)}
+          sub={t('tele.kpiCreditsSub', { usd: usd(u.pipeline.estUsd), calls: num(u.pipeline.calls) })} />
+        <Kpi icon="credit-card" label={t('tele.kpiAvgCost')} value={usd(c.allDocuments)}
+          sub={t('tele.kpiAvgCostSub', { usd: usd(c.investigatedOnly), n: num(c.investigatedDocuments) })} />
+        <Kpi icon="watch" label={t('tele.kpiAvgProcessing')} value={ms(s.timing.processing.avgMs)}
           sub={`p50 ${ms(s.timing.processing.p50Ms)} · p90 ${ms(s.timing.processing.p90Ms)}`} />
-        <Kpi icon="history" label="Avg time to done" value={ms(s.timing.timeToDone.avgMs)}
-          sub={`review wait avg ${ms(s.timing.reviewWait.avgMs)} (${num(s.timing.reviewWait.count)})`} tone="human" />
+        <Kpi icon="history" label={t('tele.kpiTimeToDone')} value={ms(s.timing.timeToDone.avgMs)}
+          sub={t('tele.kpiTimeToDoneSub', { avg: ms(s.timing.reviewWait.avgMs), n: num(s.timing.reviewWait.count) })} tone="human" />
       </div>
 
       <div className="telemetry-cols">
         <div className="card">
-          <strong className="small">Data quality (fields)</strong>
+          <strong className="small">{t('tele.dataQuality')}</strong>
           <Stack parts={[
-            { label: 'Confident', value: q.confident, cls: 'ok' },
-            { label: 'Uncertain', value: q.uncertain, cls: 'warn' },
-            { label: 'Other (optional missing)', value: Math.max(0, q.fieldsTotal - q.confident - q.uncertain), cls: 'neutral' },
+            { label: t('tele.confident'), value: q.confident, cls: 'ok' },
+            { label: t('tele.uncertain'), value: q.uncertain, cls: 'warn' },
+            { label: t('tele.other'), value: Math.max(0, q.fieldsTotal - q.confident - q.uncertain), cls: 'neutral' },
           ]} />
           <div className="small muted">
-            Human-corrected: <b>{num(q.humanCorrected)}</b> ({pct(q.correctedPct)}) · human-confirmed: <b>{num(q.humanConfirmed)}</b>.
-            Corrections are the closest accuracy signal without ground truth.
+            {t('tele.humanCorrected')} <b>{num(q.humanCorrected)}</b> ({pct(q.correctedPct)}) · {t('tele.humanConfirmed')} <b>{num(q.humanConfirmed)}</b>. {t('tele.correctionsSignal')}
           </div>
         </div>
         <div className="card">
-          <strong className="small">Decisions (records)</strong>
+          <strong className="small">{t('tele.decisions')}</strong>
           <Bars rows={Object.entries(d.byDecision).map(([k, v]) => ({ label: <DecisionBadge decision={k} />, value: v }))} />
         </div>
         <div className="card">
-          <strong className="small">Event types</strong>
+          <strong className="small">{t('tele.eventTypes')}</strong>
           <Bars rows={Object.entries(d.byEventType).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v }))} />
         </div>
         <div className="card">
-          <strong className="small">Average time per stage</strong>
-          <Bars rows={s.timing.byStage.filter((x) => x.stat.count > 0).map((x) => ({ label: x.stage, value: x.stat.avgMs ?? 0, text: statText(x.stat) }))} />
+          <strong className="small">{t('tele.avgPerStage')}</strong>
+          <Bars rows={s.timing.byStage.filter((x) => x.stat.count > 0).map((x) => ({ label: stageLabel(x.stage), value: x.stat.avgMs ?? 0, text: statText(x.stat) }))} />
         </div>
       </div>
 
       <div className="card">
         <div className="row">
-          <strong className="small grow">Daily activity</strong>
-          <span className="small muted"><span className="legend-dot docs" /> documents <span className="legend-dot cost" /> est. USD</span>
+          <strong className="small grow">{t('tele.dailyActivity')}</strong>
+          <span className="small muted"><span className="legend-dot docs" /> {t('tele.legendDocs')} <span className="legend-dot cost" /> {t('tele.legendUsd')}</span>
         </div>
         <Daily points={s.daily} />
       </div>
 
       <div className="telemetry-cols two">
         <div className="card">
-          <strong className="small">AI usage by model</strong>
-          <UsageTable rows={u.byModel} keyLabel="Model" />
+          <strong className="small">{t('tele.usageByModel')}</strong>
+          <UsageTable rows={u.byModel} keyLabel={t('tele.colModel')} />
         </div>
         <div className="card">
-          <strong className="small">AI usage by purpose</strong>
-          <UsageTable rows={u.byPurpose} keyLabel="Purpose" />
+          <strong className="small">{t('tele.usageByPurpose')}</strong>
+          <UsageTable rows={u.byPurpose} keyLabel={t('tele.colPurpose')} />
           <div className="small muted">
-            Chat ({usd(u.chat.estUsd)}, {num(u.chat.calls)} calls) is reported separately and excluded from cost per document.
-            Local models (Ollama, Laya) run at $0.
+            {t('tele.chatSeparate', { usd: usd(u.chat.estUsd), calls: num(u.chat.calls) })}
           </div>
         </div>
       </div>
@@ -138,33 +137,33 @@ function Overview({ s }: { s: TelemetrySummary }) {
 
 function DocumentsTable({ rows, loading }: { rows: import('../types').TelemetryDocument[]; loading: boolean }) {
   if (loading) return <div className="empty"><i className="codicon codicon-loading spin" /></div>
-  if (rows.length === 0) return <div className="empty"><i className="codicon codicon-graph" />No documents in this range</div>
+  if (rows.length === 0) return <div className="empty"><i className="codicon codicon-graph" />{t('tele.noDocuments')}</div>
   return (
     <div style={{ overflow: 'auto', maxHeight: '60vh' }}>
       <table className="grid tele-docs">
         <thead>
           <tr>
-            <th>Document</th><th>Run</th><th>Type</th><th>Decision</th><th title="confident / uncertain / human-corrected, of total">Fields ✓/?/✎</th><th>AI calls</th>
-            <th>Tokens in/out</th><th>AI credits</th><th>Est. USD</th><th>Processing</th><th>Time to done</th>
+            <th>{t('dash.colDocument')}</th><th>{t('tele.colRun')}</th><th>{t('dash.colType')}</th><th>{t('dash.colDecision')}</th><th title={t('tele.colFieldsTitle')}>{t('tele.colFields')}</th><th>{t('tele.colAiCalls')}</th>
+            <th>{t('tele.colTokens')}</th><th>{t('tele.colCredits')}</th><th>{t('tele.colUsd')}</th><th>{t('tele.colProcessing')}</th><th>{t('tele.colTimeToDone')}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={`${r.runId}/${r.documentName}`}>
-              <td className="mono doc-name" title={r.documentName}>{r.investigated && <i className="codicon codicon-copilot" title="Investigated by Copilot" style={{ marginRight: 4 }} />}{r.documentName}</td>
+              <td className="mono doc-name" title={r.documentName}>{r.investigated && <i className="codicon codicon-copilot" title={t('tele.investigated')} style={{ marginRight: 4 }} />}{r.documentName}</td>
               <td className="mono small">{r.runShortId}</td>
               <td>{r.eventType ?? '—'}</td>
               <td>
                 {r.decision ? r.decision.split(', ').map((x) => <DecisionBadge key={x} decision={x} />) : <span className="badge neutral">{r.status}</span>}
-                {r.reviewState && r.reviewState !== 'none' && <span className={`badge ${r.reviewState}`} style={{ marginLeft: 4 }}>{r.reviewState.replace(/_/g, ' ')}</span>}
+                {r.reviewState && r.reviewState !== 'none' && <span className={`badge ${r.reviewState}`} style={{ marginLeft: 4 }}>{enumLabel('reviewState', r.reviewState)}</span>}
               </td>
-              <td className="mono">{r.fieldsConfident}/{r.fieldsUncertain}/{r.fieldsCorrected} <span className="muted">of {r.fieldsTotal}</span></td>
+              <td className="mono">{r.fieldsConfident}/{r.fieldsUncertain}/{r.fieldsCorrected} <span className="muted">{t('tele.ofTotal', { n: r.fieldsTotal })}</span></td>
               <td className="mono">{r.llmCalls}</td>
               <td className="mono">{num(r.inputTokens)} / {num(r.outputTokens)}</td>
               <td className="mono">{credits(r.aiCredits)}</td>
               <td className="mono">{usd(r.estUsd)}</td>
               <td className="mono">{ms(r.processingMs)}</td>
-              <td className="mono">{r.done ? ms(r.timeToDoneMs) : <span className="muted">open</span>}</td>
+              <td className="mono">{r.done ? ms(r.timeToDoneMs) : <span className="muted">{t('tele.open')}</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -185,7 +184,7 @@ function Kpi({ icon, label, value, sub, tone }: { icon: string; label: string; v
 
 function Stack({ parts }: { parts: { label: string; value: number; cls: string }[] }) {
   const total = parts.reduce((a, p) => a + p.value, 0)
-  if (total === 0) return <div className="small muted">No fields yet</div>
+  if (total === 0) return <div className="small muted">{t('tele.noFields')}</div>
   return (
     <>
       <div className="stack-bar">
@@ -201,7 +200,7 @@ function Stack({ parts }: { parts: { label: string; value: number; cls: string }
 }
 
 function Bars({ rows }: { rows: { label: ReactNode; value: number; text?: string }[] }) {
-  if (rows.length === 0) return <div className="small muted">No data</div>
+  if (rows.length === 0) return <div className="small muted">{t('tele.noData')}</div>
   const max = Math.max(...rows.map((r) => r.value), 1)
   return (
     <div className="col" style={{ gap: 4 }}>
@@ -217,7 +216,7 @@ function Bars({ rows }: { rows: { label: ReactNode; value: number; text?: string
 }
 
 function Daily({ points }: { points: TelemetrySummary['daily'] }) {
-  if (points.length === 0) return <div className="small muted">No activity in this range</div>
+  if (points.length === 0) return <div className="small muted">{t('tele.noActivity')}</div>
   const W = 1000, H = 140, pad = 24
   const bw = Math.min(48, (W - 2 * pad) / points.length - 6)
   const maxDocs = Math.max(...points.map((p) => p.documents), 1)
@@ -225,14 +224,14 @@ function Daily({ points }: { points: TelemetrySummary['daily'] }) {
   const x = (i: number) => pad + (i + 0.5) * ((W - 2 * pad) / points.length)
   const line = points.map((p, i) => `${x(i)},${H - pad - (maxUsd ? (p.estUsd / maxUsd) * (H - 2 * pad) : 0)}`).join(' ')
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="daily-chart" role="img" aria-label="Documents and estimated cost per day">
+    <svg viewBox={`0 0 ${W} ${H}`} className="daily-chart" role="img" aria-label={t('tele.dailyAria')}>
       <line x1={pad} x2={W - pad} y1={H - pad} y2={H - pad} className="axis" />
       {points.map((p, i) => {
         const h = (p.documents / maxDocs) * (H - 2 * pad)
         return (
           <g key={p.date}>
             <rect x={x(i) - bw / 2} y={H - pad - h} width={bw} height={h} className="docs" rx={3}>
-              <title>{`${p.date}: ${p.documents} document(s), ${usd(p.estUsd)}, ${credits(p.aiCredits)} credits, ${num(p.tokens)} tokens`}</title>
+              <title>{t('tele.dailyTitle', { date: p.date, n: p.documents, usd: usd(p.estUsd), credits: credits(p.aiCredits), tokens: num(p.tokens) })}</title>
             </rect>
             <text x={x(i)} y={H - 6} textAnchor="middle" className="tick">{p.date.slice(5)}</text>
           </g>
@@ -247,14 +246,14 @@ function Daily({ points }: { points: TelemetrySummary['daily'] }) {
 }
 
 function UsageTable({ rows, keyLabel }: { rows: UsageTotals[]; keyLabel: string }) {
-  if (rows.length === 0) return <div className="small muted">No AI calls recorded</div>
+  if (rows.length === 0) return <div className="small muted">{t('tele.noAiCalls')}</div>
   return (
     <table className="grid">
-      <thead><tr><th>{keyLabel}</th><th>Calls</th><th>Tokens in/out</th><th>Cached</th><th>AI credits</th><th>Est. USD</th></tr></thead>
+      <thead><tr><th>{keyLabel}</th><th>{t('tele.colCalls')}</th><th>{t('tele.colTokens')}</th><th>{t('tele.colCached')}</th><th>{t('tele.colCredits')}</th><th>{t('tele.colUsd')}</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={`${r.provider ?? ''}/${r.key}`}>
-            <td>{r.key}{r.provider && keyLabel === 'Model' ? <span className="muted small"> · {r.provider}</span> : null}</td>
+            <td>{r.key}{r.provider && keyLabel === t('tele.colModel') ? <span className="muted small"> · {r.provider}</span> : null}</td>
             <td className="mono">{num(r.calls)}</td>
             <td className="mono">{num(r.inputTokens)} / {num(r.outputTokens)}</td>
             <td className="mono">{num(r.cacheReadTokens)}</td>
@@ -267,11 +266,11 @@ function UsageTable({ rows, keyLabel }: { rows: UsageTotals[]; keyLabel: string 
   )
 }
 
-const num = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString())
+const num = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString(locale()))
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`)
-const credits = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString(undefined, { maximumFractionDigits: 3 }))
+const credits = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString(locale(), { maximumFractionDigits: 3 }))
 const usd = (v: number | null | undefined) =>
-  v == null ? '—' : `$${v.toLocaleString(undefined, { minimumFractionDigits: v !== 0 && Math.abs(v) < 0.1 ? 4 : 2, maximumFractionDigits: v !== 0 && Math.abs(v) < 0.1 ? 4 : 2 })}`
+  v == null ? '—' : `$${v.toLocaleString(locale(), { minimumFractionDigits: v !== 0 && Math.abs(v) < 0.1 ? 4 : 2, maximumFractionDigits: v !== 0 && Math.abs(v) < 0.1 ? 4 : 2 })}`
 
 function ms(v: number | null | undefined) {
   if (v == null) return '—'
