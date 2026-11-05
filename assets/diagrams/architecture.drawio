@@ -1,0 +1,135 @@
+<mxfile host="drawio" version="24.7.17">
+  <diagram id="mantis-architecture" name="Arquitetura local">
+    <mxGraphModel dx="1700" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1700" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="aspire" value="" style="rounded=1;arcSize=2;dashed=1;dashPattern=8 4;fillColor=#fbfcfe;strokeColor=#5d6b7e;strokeWidth=1.5;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="40" y="130" width="1310" height="530" as="geometry" />
+        </mxCell>
+        <mxCell id="aspireLbl" value="&lt;b&gt;ASPIRE APPHOST&lt;/b&gt; · sobe e conecta tudo (scripts/start)&lt;br&gt;&lt;span style=&quot;font-size:11px&quot;&gt;Dev: processos locais + SQLite · Prod: Docker, PostgreSQL, S3, Ollama, nginx&lt;/span&gt;" style="text;html=1;align=right;verticalAlign=top;fontColor=#0b2a5c;fontSize=13;fontFamily=Segoe UI;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="890" y="140" width="445" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="&lt;b&gt;Analista&lt;/b&gt; · navegador&lt;br&gt;interface em inglês ou português" style="rounded=1;arcSize=40;fillColor=#0b2a5c;strokeColor=#0b2a5c;fontColor=#ffffff;fontSize=13;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="110" y="30" width="240" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="&lt;b&gt;Terminal&lt;/b&gt;&lt;br&gt;mantis -r · -runs · -tel" style="rounded=1;arcSize=40;fillColor=#0b2a5c;strokeColor=#0b2a5c;fontColor=#ffffff;fontSize=13;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="500" y="30" width="180" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="&lt;b&gt;Cliente MCP&lt;/b&gt;&lt;br&gt;IDE · harness · agente" style="rounded=1;arcSize=40;fillColor=#0b2a5c;strokeColor=#0b2a5c;fontColor=#ffffff;fontSize=13;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="700" y="30" width="180" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="fe" value="FRONTEND&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:11px&quot;&gt;React + TypeScript (Vite)&lt;/span&gt;" style="swimlane;startSize=50;rounded=1;arcSize=4;fillColor=#1f6feb;swimlaneFillColor=#f2f6ff;strokeColor=#1f6feb;fontColor=#ffffff;fontSize=14;fontStyle=1;fontFamily=Segoe UI;html=1;whiteSpace=wrap;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="60" y="190" width="340" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="fe1" value="&lt;b&gt;Lotes e execuções&lt;/b&gt;&lt;br&gt;documentos do lote · Execução nº 1, nº 2…" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#9db8ec;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="fe">
+          <mxGeometry x="15" y="64" width="310" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="fe2" value="&lt;b&gt;Painel ao vivo&lt;/b&gt;&lt;br&gt;um job por documento, no estilo do GitHub Actions" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#9db8ec;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="fe">
+          <mxGeometry x="15" y="136" width="310" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="fe3" value="&lt;b&gt;Revisão humana&lt;/b&gt;&lt;br&gt;abas Resolver e Detalhes · assistente de revisão" style="rounded=1;arcSize=12;fillColor=#fff4d6;strokeColor=#bf8700;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="fe">
+          <mxGeometry x="15" y="208" width="310" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="fe4" value="&lt;b&gt;Telemetria&lt;/b&gt;&lt;br&gt;tokens, créditos de IA e custo por documento" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#9db8ec;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="fe">
+          <mxGeometry x="15" y="280" width="310" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="fe5" value="&lt;b&gt;Tour de boas-vindas&lt;/b&gt; · chat sobre a execução" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#9db8ec;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="fe">
+          <mxGeometry x="15" y="352" width="310" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="be" value="BACKEND&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:11px&quot;&gt;ASP.NET Core (.NET 10) · único dono do estado&lt;/span&gt;" style="swimlane;startSize=50;rounded=1;arcSize=4;fillColor=#0b2a5c;swimlaneFillColor=#f1f4f9;strokeColor=#0b2a5c;fontColor=#ffffff;fontSize=14;fontStyle=1;fontFamily=Segoe UI;html=1;whiteSpace=wrap;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="510" y="190" width="360" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="be1" value="&lt;b&gt;Minimal APIs&lt;/b&gt; /api&lt;br&gt;cookie · token de dispositivo · PAT com escopos" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+          <mxGeometry x="15" y="64" width="330" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="be2" value="&lt;b&gt;Servidor MCP&lt;/b&gt; /mcp&lt;br&gt;execute-workflow · tarefas delegadas ao cliente" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+          <mxGeometry x="15" y="136" width="330" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="be3" value="&lt;b&gt;RunService + SignalR&lt;/b&gt;&lt;br&gt;callbacks → etapas, registros, revisões, uso de IA" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+          <mxGeometry x="15" y="208" width="330" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="be4" value="&lt;b&gt;Contas e auditoria&lt;/b&gt;&lt;br&gt;cada conta vê só os próprios lotes e revisões" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+          <mxGeometry x="15" y="280" width="330" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="be5" value="&lt;b&gt;Criptografia em repouso&lt;/b&gt;&lt;br&gt;AES-256-GCM · chave mestra fora de data/" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+          <mxGeometry x="15" y="352" width="330" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="wk" value="AI WORKER&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:11px&quot;&gt;Python 3.12 · FastAPI · LangGraph&lt;/span&gt;" style="swimlane;startSize=50;rounded=1;arcSize=4;fillColor=#1a7f37;swimlaneFillColor=#f0faf3;strokeColor=#1a7f37;fontColor=#ffffff;fontSize=14;fontStyle=1;fontFamily=Segoe UI;html=1;whiteSpace=wrap;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="980" y="190" width="350" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="wk1" value="&lt;b&gt;Pipeline do documento&lt;/b&gt;&lt;br&gt;7 etapas num grafo LangGraph" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#7fc795;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="wk">
+          <mxGeometry x="15" y="64" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="wk2" value="&lt;b&gt;Regras e confiança&lt;/b&gt;&lt;br&gt;~30 regras em código · fusão de confiança por campo" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#7fc795;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="wk">
+          <mxGeometry x="15" y="136" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="wk3" value="&lt;b&gt;Agentes do Copilot SDK&lt;/b&gt;&lt;br&gt;investigador · assistente de revisão · chat" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#7fc795;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="wk">
+          <mxGeometry x="15" y="208" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="wk4" value="&lt;b&gt;Portas e adaptadores&lt;/b&gt;&lt;br&gt;extrator · investigador · arquivos (local ou AWS)" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#7fc795;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="wk">
+          <mxGeometry x="15" y="280" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="wk5" value="&lt;b&gt;mantis -simple&lt;/b&gt;&lt;br&gt;o mesmo pipeline direto no terminal, sem o app" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#7fc795;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="wk">
+          <mxGeometry x="15" y="352" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="md" value="MODELOS&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:11px&quot;&gt;atrás de portas · escolhidos por etapa&lt;/span&gt;" style="swimlane;startSize=50;rounded=1;arcSize=4;fillColor=#7ee2a0;swimlaneFillColor=#f6fdf8;strokeColor=#3fb950;fontColor=#0f3d1e;fontSize=14;fontStyle=1;fontFamily=Segoe UI;html=1;whiteSpace=wrap;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="1440" y="190" width="270" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="md1" value="&lt;b&gt;Laya&lt;/b&gt; · local&lt;br&gt;classificador calibrado por temperatura" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#3fb950;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="md">
+          <mxGeometry x="15" y="64" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="md2" value="&lt;b&gt;Llama 3.1 8B&lt;/b&gt; · Ollama, local&lt;br&gt;extração literal com logprobs" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#3fb950;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="md">
+          <mxGeometry x="15" y="148" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="md3" value="&lt;b&gt;RapidOCR&lt;/b&gt; · ONNX, local&lt;br&gt;leitura dos scans, confiança por linha" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#3fb950;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="md">
+          <mxGeometry x="15" y="232" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="md4" value="&lt;b&gt;GitHub Copilot&lt;/b&gt;&lt;br&gt;investigação · chat · modo só Copilot" style="rounded=1;arcSize=12;fillColor=#e3edff;strokeColor=#1f6feb;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="md">
+          <mxGeometry x="15" y="316" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="db" value="&lt;b&gt;SQLite&lt;/b&gt; (Dev)&lt;br&gt;&lt;b&gt;PostgreSQL&lt;/b&gt; (Prod)&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;EF Core · 2 históricos de migração&lt;/span&gt;" style="shape=cylinder3;boundedLbl=1;size=12;fillColor=#fff3b0;strokeColor=#c9a400;fontColor=#3d3200;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="520" y="740" width="190" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="blob" value="&lt;b&gt;Blobs criptografados&lt;/b&gt;&lt;br&gt;disco (Dev) · SeaweedFS S3 (Prod)" style="shape=cylinder3;boundedLbl=1;size=12;fillColor=#fff3b0;strokeColor=#c9a400;fontColor=#3d3200;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="730" y="740" width="190" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="gh" value="&lt;b&gt;GitHub&lt;/b&gt;&lt;br&gt;Device Flow ou PAT fine-grained&lt;br&gt;dá o Copilot e a foto, não o login" style="rounded=1;arcSize=14;fillColor=#e3edff;strokeColor=#1f6feb;fontColor=#0b3d91;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="990" y="750" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="a1" target="fe">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="/api · token de dispositivo" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.222;entryY=0;" edge="1" parent="1" source="a2" target="be">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="/mcp · token de acesso" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.778;entryY=0;" edge="1" parent="1" source="a3" target="be">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="REST /api&lt;br&gt;SignalR · SSE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;startArrow=block;startFill=1;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="fe" target="be">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="/v1/* jobs&lt;br&gt;⇅&lt;br&gt;/internal/*&lt;br&gt;callbacks" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;startArrow=block;startFill=1;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="be" target="wk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="classificar&lt;br&gt;extrair&lt;br&gt;ler scans&lt;br&gt;investigar" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1a7f37;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="wk" target="md">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="EF Core" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#c9a400;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.29;exitY=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="be" target="db">
+          <mxGeometry x="0.5" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="arquivos" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#c9a400;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.875;exitY=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="be" target="blob">
+          <mxGeometry x="0.5" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1f6feb;strokeWidth=1.5;dashed=1;endArrow=open;endFill=0;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=1;exitY=0.95;entryX=0.0;entryY=0.5;" edge="1" parent="1" source="be" target="gh">
+          <mxGeometry x="0.45" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="935" y="598" />
+              <mxPoint x="935" y="790" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
