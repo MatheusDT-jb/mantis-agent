@@ -52,8 +52,7 @@ desde o começo, a regra do projeto foi **desconfiar até provar**.
 - O **Aspire AppHost** sobe e conecta o conjunto. Os modelos ficam atrás de *portas*, então o mesmo pipeline roda com
   modelos locais, só com Copilot ou (por desenho) com o Amazon Bedrock.
 
-Mais: [ARCHITECTURE.md](ARCHITECTURE.md) · o código em nível macro, com links para cada arquivo:
-[guia do código](planning/09-code-guide.md) · fonte editável do diagrama:
+Mais: [ARCHITECTURE.md](ARCHITECTURE.md) · fonte editável do diagrama:
 [architecture.drawio](assets/diagrams/architecture.drawio).
 
 ### Proposta na AWS
@@ -73,16 +72,18 @@ sai para a internet (todo serviço da AWS é acessado por VPC endpoints).
   o *prompt caching* do Bedrock no investigador; e o texto extraído em memória no worker. Como as versões fazem parte da
   chave, o cache nunca muda uma decisão.
 
-O desenho completo, com os fluxos, a rede, a segurança, o custo e os passos de migração, está em
-[planning/05 · arquitetura na AWS](planning/05-aws-architecture.md), e a redundância e o cache estão detalhados no
-[§7](planning/05-aws-architecture.md#7-redundancy-and-cache-evolutions).
+O desenho detalhado (execução na página 1; entrega e como cada opção local vira um serviço da AWS na página 2) está em
+[aws-architecture.drawio](docs/diagrams/aws-architecture.drawio), e o resumo por componente no
+[ARCHITECTURE.md](ARCHITECTURE.md#aws-version).
 
 ## Pipeline
 
 [![Pipeline do Mantis](assets/diagrams/pipeline.png)](assets/diagrams/pipeline.png)
 
 *Clique na imagem para ampliar.* A etapa 5 só existe para os avisos incertos; os outros passam direto da 4 para a 6.
-Cada etapa e o arquivo onde ela está: [guia do código §3.4](planning/09-code-guide.md#34-the-document-pipeline-langgraph).
+O percurso de um aviso, com a tecnologia de cada etapa: [document-journey.drawio](docs/diagrams/document-journey.drawio);
+os fluxos BPMN do [ambiente](docs/diagrams/workflow-environment-bpmn.drawio), do [lote](docs/diagrams/workflow-run-bpmn.drawio)
+e de [cada documento](docs/diagrams/workflow-document-bpmn.drawio).
 
 | # | Etapa | O que acontece |
 |---|---|---|
@@ -99,8 +100,8 @@ cada etapa que usa LLM:
 - **Híbrido** (padrão): Laya e Llama rodam localmente, e o Copilot só aparece para os avisos incertos.
 - **Só Copilot**: o Copilot classifica, extrai e investiga; os scans continuam com o RapidOCR.
 
-No lote de exemplo os dois modos chegam ao mesmo resultado ([planning/08](planning/08-pipeline-modes.md)). Fonte
-editável do diagrama: [pipeline.drawio](assets/diagrams/pipeline.drawio).
+No lote de exemplo os dois modos chegam ao mesmo resultado. Fonte editável do diagrama:
+[pipeline.drawio](assets/diagrams/pipeline.drawio).
 
 ## Pessoa no circuito
 
@@ -181,8 +182,8 @@ boas-vindas começa na primeira visita.
 entrada, em um passo só. "Esqueci a senha" manda um link por email (válido por 1 hora, uso único). Sem o Gmail
 configurado, o link sai no log do backend (dashboard do Aspire). No canto superior direito ficam a foto do GitHub
 vinculado (ou as iniciais) e o menu da conta: perfil, senha, GitHub e Copilot, dispositivos conectados e excluir a conta.
-Cada conta vê só os próprios dados: lotes, documentos, golden records, execuções, revisões e telemetria
-([planning/13](planning/13-runs-and-executions.md)). Excluir a conta apaga tudo isso.
+Cada conta vê só os próprios dados: lotes, documentos, golden records, execuções, revisões e telemetria. Excluir a
+conta apaga tudo isso.
 
 **Lotes e execuções.** O trabalho fica organizado em **lotes** (*runs*): cada lote tem os **seus documentos** e usa um
 conjunto de golden records da sua biblioteca, e pode ser **executado várias vezes** (*Execução nº 1, nº 2…*). No topo,
@@ -281,8 +282,7 @@ pasta de usuário (`Cae:Mcp:LocalFiles:Roots` muda isso), nunca em pastas ou arq
 `.mantis`, `AppData`…), atalhos ou links, nem na pasta de dados do Mantis. Num servidor remoto ou em contêiner a
 ferramenta responde `local_files_unavailable` e indica as alternativas (`add-documents` ou a CLI).
 
-Também dá para montar um lote em várias chamadas e escolher **onde ele roda**
-([planning/13](planning/13-runs-and-executions.md) §8): `create-run`, `add-documents` (quantas vezes quiser),
+Também dá para montar um lote em várias chamadas e escolher **onde ele roda**: `create-run`, `add-documents` (quantas vezes quiser),
 `upload-golden-records` / `set-run-golden-set`, e então
 - **remoto**: `execute-run` (todos, só os novos ou os escolhidos), o mesmo pipeline do servidor; ou
 - **local**: `get-local-execution-kit` (instruções, prompts e schemas das etapas de classificação e extração, campos,
@@ -295,8 +295,7 @@ Também dá para montar um lote em várias chamadas e escolher **onde ele roda**
   faltando nem indisponível: ele nunca é enviado; o custo médio por documento conta só os documentos medidos.
 
 As demais ferramentas (`get-run-status`, `get-run-outputs`, `resolve-review`, …) recebem o `run_id` do lote e trabalham
-na última execução (ou na indicada em `execution_id`). Exemplo completo: `cd e2e && npm run mcp` (mostra um link e um código para aprovar no app; `--token` aceita um token de acesso OAuth).
-Detalhes no [planning/11](planning/11-mcp-interface.md) e no [planning/13](planning/13-runs-and-executions.md).
+na última execução (ou na indicada em `execution_id`).
 </details>
 
 <details>
@@ -329,7 +328,7 @@ execução termina mesmo assim, e as investigações vão para revisão humana c
 
 Se o PowerShell bloquear scripts, use o `scripts\start.cmd` (funciona com qualquer política de execução). No
 Linux/macOS, o `start.sh` instala por usuário sempre que possível. Todas as opções (`-Yes`, `-SkipUpdates`,
-`-CheckUpdates`, `-SetupOnly`) e as notas sobre WSL estão no [planning/03](planning/03-local-architecture.md).
+`-CheckUpdates`, `-SetupOnly`): `Get-Help .\scripts\start.ps1 -Detailed` ou `./scripts/start.sh --help`.
 </details>
 
 <details>
@@ -347,8 +346,7 @@ Remove os processos deste checkout, contêineres, volumes do Docker, imagens ger
 
 ## Decisões que definem o projeto
 
-As alternativas de cada escolha estão no [pacote de planejamento](planning/README.md). Estas são as que mais mudam o
-comportamento do Mantis:
+Estas são as escolhas que mais mudam o comportamento do Mantis:
 
 - **Um pipeline com um agente dentro, não um agente solto.** Ler, classificar, extrair e validar são etapas conhecidas, e
   ficaram em código. Só investigar um caso duvidoso é aberto o bastante para um agente, e ele recebe ferramentas
@@ -357,7 +355,7 @@ comportamento do Mantis:
   `Decimal`, alíquotas e proporções são interpretados por código determinístico. Assim o logprob mede a cópia, e cada
   valor volta a um trecho do documento.
 - **O Laya classifica, o Llama extrai.** Um classificador calibrado dá probabilidades honestas; um modelo gerativo local dá
-  logprobs por token. Testei o Laya na extração e descartei ([planning/07](planning/07-laya-pipeline.md)).
+  logprobs por token. Testei o Laya na extração e descartei ([por quê](ARCHITECTURE.md#why-laya-classifies-and-llama-extracts)).
 - **O tipo de evento tem um segundo parecer.** Palavras-chave e marcadores legais, no código, votam junto com o modelo.
   Qualquer divergência derruba a confiança, e os marcadores de JCP (Lei 9.249/95, TJLP, 17,5%) pesam mais que um título
   "Dividendos". Foi o que segurou os avisos 03 e 07.
@@ -415,11 +413,12 @@ dados do provedor (retenção, região) e a classificação da informação.
   uploads acima do limite (413) e a verificação de que nada legível fica em disco; migração dos dados antigos para
   criptografados; servidor MCP (tokens, escopos, Origin, ida e volta de uma tarefa delegada, erros de schema,
   cancelamento).
-- **MCP de ponta a ponta:** o `e2e/mcp-client.mjs` envia os 8 avisos por MCP, responde às tarefas citando o documento e
+- **MCP de ponta a ponta:** um cliente MCP de teste envia os 8 avisos por MCP, responde às tarefas citando o documento e
   grava as saídas localmente, conferidas contra o manifesto; as decisões batem com a referência.
-- **App de ponta a ponta:** o Playwright no Edge percorre o app inteiro em 3 suítes (aplicação, troca de ambientes e as
-  funcionalidades novas: tour, idioma, status da revisão, linhas dos jobs). Resultado: **114 passos, 0 falhas em
-  aberto**, com uma captura de tela por passo no [relatório HTML](e2e/report/e2e-report.html). Veja [e2e/](e2e/README.md).
+- **App, CLI e MCP de ponta a ponta:** suítes do Playwright no Edge percorrem o app inteiro, a troca de ambientes, contas
+  e lotes, o comando `mantis` e o servidor MCP. Última execução: **288 passos, 0 falhas em aberto**, com passos,
+  resultado esperado, resultado obtido e uma captura de tela por passo num relatório HTML. As suítes e o relatório ficam
+  só na máquina de desenvolvimento (fora do repositório).
 - **Ainda sem teste:** carga e concorrência, uma implantação real na AWS e avisos reais (não sintéticos).
 
 ## Escala (milhares de avisos)
@@ -428,7 +427,7 @@ dados do provedor (retenção, região) e a classificação da informação.
   - Cada aviso é independente, então o trabalho paraleliza por documento.
   - Os uploads são deduplicados por SHA-256.
   - A extração em massa é local e barata; só os incertos chegam ao Copilot.
-- **Na AWS** ([proposta acima](#proposta-na-aws), [planning/05](planning/05-aws-architecture.md)): workers que escalam pela
+- **Na AWS** ([proposta acima](#proposta-na-aws)): workers que escalam pela
   fila do SQS, Aurora, S3 e **Bedrock** em todas as etapas com modelo. Com o cache C1, reprocessar um aviso idêntico não
   custa nenhuma chamada de modelo.
 - **O que ainda falta:**
@@ -445,26 +444,23 @@ backend/     API .NET 10 (minimal APIs, SignalR, EF Core) + migrações (SQLite,
 frontend/    React + TypeScript (Vite): área de trabalho em 3 colunas, painel, revisão, telemetria, tour, EN/PT
 aspire/      Aspire AppHost (Desenvolvimento / estilo Produção) + ServiceDefaults
 scripts/     start.ps1 · start.sh · start.cmd (opções + preparo) · destroy.* (derrubar) · add-migration.ps1
-e2e/         suítes do Playwright + relatório HTML + mcp-client.mjs (harness MCP) + render-diagrams.mjs (diagramas do README)
 assets/      logo + diagramas do README (fontes draw.io .drawio e Mermaid .mmd → .png)
-planning/    plano, especificação do domínio, arquitetura local + AWS, fluxos BPMN, telemetria, modos de pipeline, guia do código
+docs/        diagramas draw.io: arquitetura local e na AWS, percurso do documento, fluxos BPMN
 output/      a entrega do case: JSONs dos registros, relatório de exceções, manifesto da execução
 documents/ golden_records/ enunciado/   entradas fornecidas pelo case
 ```
+
+`planning/` (plano e especificações), `e2e/` (suítes de ponta a ponta e relatório) e `mantis-output/` (saídas do
+`mantis`) ficam só na máquina local: estão no `.gitignore`.
 
 ## Documentação
 
 | Quero… | Leia |
 |---|---|
-| Me localizar no código (links clicáveis para cada arquivo) | [Guia do código](planning/09-code-guide.md) |
 | Entender o sistema em uma página | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Ver os tipos de evento, campos, regras e o schema da saída | [Especificação do domínio e da saída](planning/02-domain-and-output-spec.md) · [JSON Schema](ai-worker/schemas/corporate_action_record.schema.json) |
-| Rodar, configurar, opções de início, APIs, modelo de dados | [Arquitetura local](planning/03-local-architecture.md) |
-| Acompanhar cada cenário (caminho feliz, conflitos, OCR, falhas, revisão) | [Fluxos (BPMN)](planning/04-workflow-bpmn.md) |
-| Levar para a AWS (redundância, DR, cache) | [Arquitetura na AWS](planning/05-aws-architecture.md) · [§7 redundância e cache](planning/05-aws-architecture.md#7-redundancy-and-cache-evolutions) |
-| Entender as métricas e os custos | [Telemetria](planning/06-telemetry.md) |
-| Saber por que o Laya classifica e o Llama extrai | [Laya como classificador](planning/07-laya-pipeline.md) |
-| Comparar o Híbrido com o só Copilot | [Modos de pipeline](planning/08-pipeline-modes.md) |
-| Rodar o fluxo por um cliente MCP | [Interface MCP](planning/11-mcp-interface.md) |
-| Ver as evidências dos testes de ponta a ponta | [e2e/](e2e/README.md) · [relatório](e2e/report/e2e-report.html) |
-| Atualizar um diagrama do README | edite `assets/diagrams/*.drawio` (no draw.io) ou `*.mmd` e rode `cd e2e && node render-diagrams.mjs` |
+| Ver o schema da saída | [JSON Schema](ai-worker/schemas/corporate_action_record.schema.json) |
+| Ver a arquitetura local e na AWS, o percurso do documento e os fluxos BPMN | [docs/diagrams/](docs/diagrams) (abra no draw.io) |
+| Saber por que o Laya classifica e o Llama extrai | [ARCHITECTURE.md](ARCHITECTURE.md#why-laya-classifies-and-llama-extracts) |
+| Comparar o Híbrido com o só Copilot | [ARCHITECTURE.md](ARCHITECTURE.md#pipeline-modes) |
+| Rodar o fluxo por um cliente MCP | [Como rodar](#como-rodar) → *Usar via MCP* |
+| Atualizar um diagrama do README | edite `assets/diagrams/*.drawio` (no draw.io) ou `*.mmd` e exporte o `.png` |

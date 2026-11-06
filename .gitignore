@@ -44,3 +44,8 @@ coverage/
 # Generated outputs from ad-hoc runs (committed case outputs live in output/)
 output/_scratch/
 ai-worker/.eval/
+
+# Local only: planning docs, end-to-end suites + report, and `mantis` CLI outputs
+/planning/
+/e2e/
+mantis-output/

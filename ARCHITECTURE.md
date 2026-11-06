@@ -1,6 +1,6 @@
 # Architecture
 
-A short guide to what each part of **Mantis** does, locally and on AWS. Detailed planning lives in [planning/](./planning/README.md).
+A short guide to what each part of **Mantis** does, locally and on AWS.
 
 ## What the system does
 
@@ -15,11 +15,11 @@ It reads corporate-action notices (PDF, scans, Office files, e-mails, …) and, 
 7. **Routes**: `AUTO_APPROVED`, `APPROVED_WITH_NOTES`, `HUMAN_REVIEW` (with justification), or `REJECTED`.
 8. **Emits** one JSON per document + `exceptions_report.md/.csv` + `run_manifest.json`.
 
-Diagrams: the path of one document with the technology at each step in [document-journey.drawio](./docs/diagrams/document-journey.drawio); BPMN workflows for the [environment](./docs/diagrams/workflow-environment-bpmn.drawio), the [run](./docs/diagrams/workflow-run-bpmn.drawio) and [each document](./docs/diagrams/workflow-document-bpmn.drawio) ([planning/04](./planning/04-workflow-bpmn.md)).
+Diagrams: the path of one document with the technology at each step in [document-journey.drawio](./docs/diagrams/document-journey.drawio); BPMN workflows for the [environment](./docs/diagrams/workflow-environment-bpmn.drawio), the [run](./docs/diagrams/workflow-run-bpmn.drawio) and [each document](./docs/diagrams/workflow-document-bpmn.drawio).
 
 ## Local version
 
-Diagram: [local-architecture.drawio](./docs/diagrams/local-architecture.drawio) (page 1 Development, page 2 Production-style). Details: [planning/03](./planning/03-local-architecture.md).
+Diagram: [local-architecture.drawio](./docs/diagrams/local-architecture.drawio) (page 1 Development, page 2 Production-style).
 
 ```
 scripts/start ─► Aspire AppHost (--mode Dev|Prod  --data Clean|Initial  --models Local|Copilot)
@@ -36,14 +36,14 @@ MCP client ──OAuth token───► /mcp ───────────�
 | **Aspire ServiceDefaults** | `aspire/ServiceDefaults` | OpenTelemetry, health endpoints, and resilience defaults for .NET services |
 | **Frontend** | `frontend/` | React + TypeScript, VS Code-like 3 columns: **Documents** (upload any format; the eye button previews a document in place of the list, including the text the agent extracts), **Golden Records** (default or custom CSV), **Copilot** panel (sign-in → Actions-style dashboard ⇄ chat; clicking a job cell shows a plain-language summary). **Run settings** (pipeline Hybrid \| Copilot only, model per step, Copilot double-check, rules profile), completion pop-up with downloads, **human review modal** (*Resolve*: plain language + review assistant; *Details*: field by field), and a **Telemetry** page (documents, data quality, AI credits/tokens/est. USD, cost per document, time to done) |
 | **Backend** | `backend/` | ASP.NET Core (.NET 10). GitHub Device Flow / PAT sign-in (token encrypted), runs that own their documents and are executed many times (execution #n, mode checks, cancel), golden-record library per account, per-account data isolation (EF query filters), uploads + preview text, review tasks + assistant, artifacts, chat proxy (SSE), telemetry, SignalR live events, `/api/status` (mode, data, models). **EF Core** with tracked migrations for SQLite and PostgreSQL |
-| **MCP server** | `backend/Cae.Backend/Mcp` | `/mcp` (official C# MCP SDK, Streamable HTTP, **Mantis OAuth only**: VS Code signs in with authorization code + PKCE, clients without a browser with the `mantis-mcp` device flow; tokens bound to `/mcp`, [planning/12](./planning/12-accounts-oauth.md) §6; fixed port 8765 in Development, `:8088/mcp` in Production-style). Runs are built and executed with tools (`create-run`, `add-documents`, `execute-run`; `execute-workflow` as a one-call shortcut) on the same pipeline and storage as the UI, or **executed locally** by the client's own model (`get-local-execution-kit`, `submit-local-results`: verified by the server and stored as an execution, [planning/13](./planning/13-runs-and-executions.md)); AI steps are handed to the client's own provider as **delegated tasks** (`DelegationService`), answered with `submit-task-result` and applied by the worker with the same checks as a Copilot answer; investigation tools, outputs, records, reviews, telemetry ([planning/11](./planning/11-mcp-interface.md)) |
+| **MCP server** | `backend/Cae.Backend/Mcp` | `/mcp` (official C# MCP SDK, Streamable HTTP, **Mantis OAuth only**: VS Code signs in with authorization code + PKCE, clients without a browser with the `mantis-mcp` device flow; tokens bound to `/mcp`; fixed port 8765 in Development, `:8088/mcp` in Production-style). Runs are built and executed with tools (`create-run`, `add-documents`, `execute-run`; `execute-workflow` as a one-call shortcut) on the same pipeline and storage as the UI, or **executed locally** by the client's own model (`get-local-execution-kit`, `submit-local-results`: verified by the server and stored as an execution); AI steps are handed to the client's own provider as **delegated tasks** (`DelegationService`), answered with `submit-task-result` and applied by the worker with the same checks as a Copilot answer; investigation tools, outputs, records, reviews, telemetry |
 | **AI Worker** | `ai-worker/` | Python 3.12 + FastAPI. The agent pipeline (LangGraph), parsers/OCR, Laya and Ollama clients, rules engine, Copilot agents (Copilot-only classifier/extractor, investigator, chat, review assistant), report writers, AI usage capture, preview. Also the **`mantis` command** (`ai-worker/app/mantis_cli`): runs the workflow through the app (`-r`) or entirely on the machine with Copilot (`-simple -r`), signs in (`-auth`) and shows telemetry (`-tel`); and developer tools (`python -m app.devtools run / eval`) |
 | **Ollama** | host (Development) / container (Production-style) | Runs the open-source **Llama** model locally for Hybrid extraction. JSON-schema-constrained output with token logprobs. Not used with *Copilot only* |
 | **Laya** | inside the AI worker | Open-source decision model ([convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), Apache-2.0, multilingual checkpoint). **The Hybrid event-type classifier**: scores the type in one forward pass (~1 s on CPU) and returns a probability per option. It never generates text, so it cannot invent values. Temperature-calibrated on labeled documents. Not loaded with *Copilot only* |
 | **GitHub Copilot** | external | Via the **Copilot SDK** with the user's token, model chosen per step: Copilot-only classification + extraction, the double-check investigator, the chat and the review assistant. Only our custom tools are allowed; built-in shell/file tools are denied |
 | **Database** | `data/app.db` (Initial data) · `data/clean/<timestamp>/app.db` (No data, recreated each start) / PostgreSQL | Users, credentials, golden sets, documents, runs (+ pipeline mode and models), steps, records, review tasks, corrections, chat, audit, **AI usage** (one row per AI call: tokens, AI credits, model, purpose; feeds `/api/telemetry/*`) |
 | **Blob store** | `data/blobs` / SeaweedFS (S3) | Uploaded documents and generated artifacts |
-| **End-to-end tests** | `e2e/` | Playwright (Edge) suite for the whole application and every start-script switch; writes `e2e/report/e2e-report.html` |
+| **End-to-end tests** | `e2e/` (local only, git-ignored) | Playwright (Edge) suite for the whole application and every start-script switch; writes `e2e/report/e2e-report.html` |
 
 ### Inside the AI worker
 
@@ -63,7 +63,7 @@ MCP client ──OAuth token───► /mcp ───────────�
 
 ### Why Laya classifies and Llama extracts
 
-Laya cannot extract free values like dates, amounts or ISINs. Its question types are only `choice`, `score` and `noul` (yes/no). In our tests, three candidate-selection framings for dates (choice over all dates, yes/no per date, role classification per date) reached at most 63% accuracy, versus 100% for Llama. So **Laya classifies** and **Llama extracts** ([planning/07](./planning/07-laya-pipeline.md)):
+Laya cannot extract free values like dates, amounts or ISINs. Its question types are only `choice`, `score` and `noul` (yes/no). In our tests, three candidate-selection framings for dates (choice over all dates, yes/no per date, role classification per date) reached at most 63% accuracy, versus 100% for Llama. So **Laya classifies** and **Llama extracts**:
 
 - The label comes from Laya; its temperature-calibrated probability is the classification confidence.
 - The keyword classifier (legal/tax markers) cross-checks it. Any disagreement multiplies the confidence by 0.7, so the document goes to Copilot investigation, then to a human if still uncertain.
@@ -73,13 +73,13 @@ Laya cannot extract free values like dates, amounts or ISINs. Its question types
 
 ### Pipeline modes
 
-That is the default **Hybrid** mode. A **Copilot-only** mode replaces Laya and Ollama with Copilot for classification and extraction (`agents/copilot_pipeline.py`; RapidOCR still reads scans). The same keyword guard, grounding, rules and routing apply; because Copilot exposes no token probabilities, its self-reported confidence is capped at 0.90 unless corroborated. The mode and the model of every LLM step (classify, extract, investigate, chat, review assistant) are chosen in *Run settings* and stored with each run and record ([planning/08](./planning/08-pipeline-modes.md)).
+That is the default **Hybrid** mode. A **Copilot-only** mode replaces Laya and Ollama with Copilot for classification and extraction (`agents/copilot_pipeline.py`; RapidOCR still reads scans). The same keyword guard, grounding, rules and routing apply; because Copilot exposes no token probabilities, its self-reported confidence is capped at 0.90 unless corroborated. The mode and the model of every LLM step (classify, extract, investigate, chat, review assistant) are chosen in *Run settings* and stored with each run and record.
 
 An environment started with **`-Models Copilot`** has no local models at all: the worker skips Ollama and never loads Laya, the UI locks Run settings to Copilot only, and Hybrid runs are rejected.
 
 ## AWS version
 
-Diagram: [aws-architecture.drawio](./docs/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps). Details: [planning/05](./planning/05-aws-architecture.md).
+Diagram: [aws-architecture.drawio](./docs/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps).
 
 ```
 Users ─► CloudFront + WAF ─► S3 (SPA)                 Cognito (corporate IdP)
