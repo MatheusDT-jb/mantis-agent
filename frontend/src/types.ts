@@ -369,8 +369,12 @@ export interface TelemetrySummary {
     investigatedOnly: number | null
     aiCreditsPerDocument: number | null
     processedDocuments: number
+    /** Documents whose AI calls Mantis made itself: the averages are over these. */
+    measuredDocuments?: number
     investigatedDocuments: number
   }
+  /** Executed locally by an MCP client (MCP · local): its AI ran on the client's provider, which doesn't send cost to Mantis. */
+  clientSide?: { executions: number; documents: number; tokensReported: number; notSent: number; inputTokens: number; outputTokens: number }
   daily: { date: string; documents: number; aiCredits: number; estUsd: number; tokens: number }[]
   rates: { usdPerAiCredit: number; usdPerPremiumRequest: number }
 }
@@ -398,6 +402,9 @@ export interface TelemetryDocument {
   investigated: boolean
   processingMs: number | null
   timeToDoneMs: number | null
+  source?: string | null
+  /** measured (Mantis's own model calls) | client-reported (MCP · local, tokens only) | client-not-sent (MCP · local, nothing sent) */
+  usage?: 'measured' | 'client-reported' | 'client-not-sent'
 }
 
 export interface TelemetryRun {

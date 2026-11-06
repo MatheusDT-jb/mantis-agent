@@ -72,6 +72,7 @@ export default function DeviceApproval({ me, onDone }: { me: AccountMe; onDone: 
                 {request.requestedFromIp && ` ${t('device.from', { ip: request.requestedFromIp })}`}
               </div>
             )}
+            {request.mcpOnly && <div className="small muted" data-testid="device-mcp-only"><i className="codicon codicon-plug" /> {t('device.mcpOnly')}</div>}
             <div className="auth-note warn"><i className="codicon codicon-warning" /> {t('device.warning')}</div>
             {error && <div className="error-text" role="alert"><i className="codicon codicon-error" /> {error}</div>}
             <div className="row">

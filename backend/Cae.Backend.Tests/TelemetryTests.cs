@@ -92,6 +92,47 @@ public class TelemetryTests
     }
 
     [Fact]
+    public void Documents_executed_by_an_mcp_client_are_marked_and_left_out_of_the_cost_averages()
+    {
+        var ui = Guid.NewGuid();
+        var silent = Guid.NewGuid();
+        var reporting = Guid.NewGuid();
+        var input = new TelemetryInput(
+            Docs:
+            [
+                new(ui, "u1", T0, T0, "a.pdf", "done", T0, T0.AddSeconds(10), "ui"),
+                new(silent, "l1", T0, T0, "b.pdf", "done", T0, T0.AddSeconds(1), "mcp-local"),
+                new(reporting, "l2", T0, T0, "c.pdf", "done", T0, T0.AddSeconds(1), "mcp-local"),
+            ],
+            Records: [], Reviews: [],
+            Usage:
+            [
+                new(ui, "a.pdf", "investigate", "copilot", "claude-sonnet-5.5", 1000, 200, 0, 0, 1, 2e9, 4000, T0),   // $0.02
+                // c.pdf: the client sent its token counts (no cost); b.pdf: it sent nothing
+                new(reporting, "c.pdf", "local", "mcp-client", "client-model", 5000, 400, 0, 0, 0, 0, 0, T0),
+            ],
+            Steps: []);
+
+        var rows = TelemetryCalculator.Documents(input, Rates).ToDictionary(r => r.DocumentName);
+        Assert.Equal(TelemetryCalculator.UsageMeasured, rows["a.pdf"].Usage);
+        Assert.Equal(TelemetryCalculator.UsageClientNotSent, rows["b.pdf"].Usage);
+        Assert.Equal(TelemetryCalculator.UsageClientReported, rows["c.pdf"].Usage);
+        Assert.Equal("mcp-local", rows["b.pdf"].Source);
+
+        var s = ToJson(TelemetryCalculator.Summary(input, Rates));
+        var client = s["clientSide"]!;
+        Assert.Equal(2, client["executions"]!.GetValue<int>());
+        Assert.Equal(2, client["documents"]!.GetValue<int>());
+        Assert.Equal(1, client["tokensReported"]!.GetValue<int>());
+        Assert.Equal(1, client["notSent"]!.GetValue<int>());
+        Assert.Equal(5000, client["inputTokens"]!.GetValue<long>());
+        // The average is over the one document whose AI calls Mantis made: $0.02, not $0.02 / 3.
+        Assert.Equal(0.02, s["costPerDocument"]!["allDocuments"]!.GetValue<double>(), 6);
+        Assert.Equal(1, s["costPerDocument"]!["measuredDocuments"]!.GetValue<int>());
+        Assert.Equal(3, s["costPerDocument"]!["processedDocuments"]!.GetValue<int>());
+    }
+
+    [Fact]
     public void Document_in_open_review_is_processed_but_not_done()
     {
         var run = Guid.NewGuid();

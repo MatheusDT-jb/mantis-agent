@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Sets up and starts Mantis with .NET Aspire.
 .DESCRIPTION
@@ -806,7 +806,7 @@ if ($SetupOnly) {
 $devInfo = if ($Mode -eq 'Dev') { ", $(if ($localModels) { 'local models + Copilot' } else { 'Copilot only' }), $Data data" } else { "" }
 Write-Host "`nStarting Aspire AppHost ($Mode$devInfo). The dashboard URL (with login token) is printed below." -ForegroundColor Cyan
 $mcpUrl = if ($Mode -eq 'Dev') { "http://localhost:$(if ($env:CAE_MCP_PORT) { $env:CAE_MCP_PORT } else { 8765 })/mcp" } else { "http://localhost:8088/mcp" }
-Write-Host "MCP endpoint: $mcpUrl (create an access token in the app: key icon > Access tokens)" -ForegroundColor DarkGray
+Write-Host "MCP endpoint: $mcpUrl (OAuth: the MCP client opens the browser to sign in; Account > Connected devices > Install in VS Code)" -ForegroundColor DarkGray
 if ($Mode -eq "Prod") { Write-Host "First run builds 4 images and pulls the Llama model into the Ollama container: this takes a while." -ForegroundColor Yellow }
 $appArgs = @("--mode", $Mode)
 if ($Mode -eq "Dev") { $appArgs += @("--data", $Data, "--models", $Models) }

@@ -2,7 +2,7 @@
 
 **Status: implemented (M0–M4, most of M5, M6 harness).** See §17 for what was built and where it differs from this plan. **Next:** [13 — Runs and executions](./13-runs-and-executions.md) §8 adds tools to build a run in several calls (create a run, send documents and golden records), execute it remotely, or read everything and execute it locally. Run the whole workflow from any MCP client (a terminal agent, an IDE, a test harness) instead of the web UI. The pipeline and the storage stay the same; MCP is just another interface, like the UI and the `mantis` command.
 
-> **Relation to [10 — Security hardening](./10-security.md):** 10 owns the **access tokens** (§2.2–2.3: `cae_pat_` tokens, `CaePat` handler, scopes), authentication on every `/api` endpoint, the document size limit (§3), and the service refactor (§2.4). This document owns the **MCP tool surface for the workflow**: `execute-workflow`, delegated tasks, outputs and telemetry. It replaces the run tools sketched in 10 §2.4 (`runs_start`, `runs_get`, …). See §16 for how the two fit together.
+> **Relation to [10 — Security hardening](./10-security.md):** 10 owns the scopes, authentication on every `/api` endpoint, the document size limit (§3), and the service refactor (§2.4); its personal access tokens (§2.2–2.3: `cae_pat_` tokens, `CaePat` handler) were removed in favour of Mantis OAuth ([12](./12-accounts-oauth.md) U6, §8). This document owns the **MCP tool surface for the workflow**: `execute-workflow`, delegated tasks, outputs and telemetry. It replaces the run tools sketched in 10 §2.4 (`runs_start`, `runs_get`, …). See §16 for how the two fit together.
 
 ## 1. Goals and non-goals
 
@@ -13,7 +13,7 @@
 | Everything sent over MCP is **stored like a normal run** | Documents (blob + row, SHA-256 de-duplication), golden-record CSV (versioned set), run, steps, delegated tasks (packet + the client's answer), records, artifacts, AI usage and audit events |
 | The user ends up with the **same JSONs locally** | `get-run-outputs` returns every record JSON, the exceptions report and the manifest as text, with paths to save them under |
 | A **telemetry** tool | `get-telemetry` wraps the existing `/api/telemetry/*` endpoints |
-| Authentication with an **application token** | The access tokens from [10 §2.2–2.3](./10-security.md) (built by another agent); §8 lists what MCP needs from them |
+| Authentication with an **application token** | Planned with the access tokens from [10 §2.2–2.3](./10-security.md); built with **Mantis OAuth** ([12 §6](./12-accounts-oauth.md)), §8 |
 
 Non-goals (first version): exposing the AI worker directly; server-side Copilot in MCP runs; a new pipeline. The MCP client's chat and the web UI's review assistant are not reproduced: the client's own model already has the outputs, and human review stays available (§6.6).
 
@@ -36,7 +36,7 @@ flowchart LR
     blob[("Blob store: documents,<br/>checkpoints, artifacts")]
     ui["Web UI<br/>(sees MCP runs live)"]
   end
-  agent -->|"Bearer cae_pat_ token · tools/call"| mcp
+  agent -->|"Bearer OAuth token · tools/call"| mcp
   mcp --> runs --> wk
   mcp --> deleg --> wk
   wk -.->|events · records · delegation requests| be
@@ -216,7 +216,7 @@ A packet carries everything the client's provider needs, with the **same instruc
 
 ### 6.1 Documents and golden records (input)
 
-MCP arguments are JSON, so binary files travel as **base64** (`content_base64`). That covers PDFs, scans, images, Office files, e-mails and ZIPs. Text formats can be sent as plain `text`. The size limit is the single `Cae:MaxDocumentBytes` setting from [10 §3](./10-security.md), checked from the base64 length **before** decoding, plus a per-call total (`Mcp:MaxCallBytes`, default 40 MB). Larger files go through the REST upload (`POST /api/documents` with the same access token) and are referenced by `document_id`. Golden records are CSV text, a `golden_set_id`, or the active set.
+MCP arguments are JSON, so binary files travel as **base64** (`content_base64`). That covers PDFs, scans, images, Office files, e-mails and ZIPs. Text formats can be sent as plain `text`. The size limit is the single `Cae:MaxDocumentBytes` setting from [10 §3](./10-security.md), checked from the base64 length **before** decoding, plus a per-call total (`Mcp:MaxCallBytes`, default 40 MB). Larger files go through the REST upload (`POST /api/documents`, signed in for `/api`: MCP tokens work on `/mcp` only, [12 §6](./12-accounts-oauth.md)) and are referenced by `document_id`. Golden records are CSV text, a `golden_set_id`, or the active set.
 
 ### 6.2 Images
 
@@ -270,7 +270,7 @@ sequenceDiagram
   participant M as Backend /mcp
   participant DB as DB + blob store
   participant W as AI Worker
-  C->>M: execute-workflow(documents, golden_records, options) [Bearer cae_pat_ token]
+  C->>M: execute-workflow(documents, golden_records, options) [Bearer OAuth token]
   M->>DB: store documents (dedupe), golden set version, run (source=mcp), audit
   M->>W: POST /v1/runs (investigator=client)
   loop each document
@@ -298,26 +298,25 @@ sequenceDiagram
   C->>C: write ./output/*
 ```
 
-## 8. Authentication (access tokens from 10)
+## 8. Authentication (Mantis OAuth)
 
-> **Updated by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) §6:** MCP clients sign in with Mantis OAuth (authorization code + PKCE, with protected resource metadata and audience-bound tokens), and stdio clients through the `mantis mcp` bridge with the CLI's device-flow tokens. The personal tokens below are temporary: accepted behind `Mcp:AllowPersonalTokens` only until OAuth ships, then removed (12 §5). Tools always run as the signed-in user, on that user's data only.
-
-The tokens are designed in [10 §2.2–2.3](./10-security.md) and built separately: `cae_pat_…` personal access tokens, shown once, stored as a SHA-256 hash, with expiry and revocation, read by the `CaePat` handler, which issues the same user claims as the cookie session. The MCP server relies on that and adds only this:
+> **Updated by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) §6:** this section first planned the `cae_pat_…` personal access tokens of [10 §2.2–2.3](./10-security.md). `/mcp` is now **OAuth only**: the personal tokens were removed in 12 U6 (12 §5) and there are no tokens to create or paste. Tools always run as the signed-in user, on that user's data only.
 
 | Topic | Detail |
 |---|---|
-| Presentation | `Authorization: Bearer cae_pat_…` on every MCP HTTP request (and on the REST upload used for large files) |
-| Attribution | Runs, delegated tasks, audit and telemetry are attributed to the token's user and record the token id |
+| Clients with a browser (VS Code, …) | Authorization code + PKCE ([12 §4.3, §6.1](./12-accounts-oauth.md)): the first call gets `401` with the protected resource metadata, the client opens the browser, the user signs in to Mantis and approves |
+| Clients without a browser (terminal agents, remote machines) | The device flow of the `mantis-mcp` client ([12 §6.2](./12-accounts-oauth.md)): the client shows a link and a code, the user approves it on `<app>/device`, the client gets an access token (1 day) and a rotating refresh token (30 days) |
+| Presentation | `Authorization: Bearer <OAuth access token>` on every MCP HTTP request. The tokens are bound to the MCP resource (RFC 8707): they work on `/mcp` only, never on `/api` |
+| Attribution | Runs, delegated tasks, audit and telemetry are attributed to the token's user |
 | Scopes (names from 10 §2.2) | `execute-workflow`: `runs:write` + `documents:write` (+ `golden:write` when a CSV is sent) · `submit-task-result`, `skip-task`, `cancel-run`: `runs:write` · `get-run-status`, `get-pending-tasks`, `get-run-outputs`, `get-record`, `list-runs`: `runs:read` · investigation tools: `runs:read` + `documents:read` · `list-golden-sets`: `golden:read` · `resolve-review`: `reviews:write` · `get-telemetry`: `telemetry:read` |
-| Failure | `401` with `WWW-Authenticate: Bearer` (the MCP OAuth resource metadata can come later, 10 §2.4); `403` names the missing scope |
+| Failure | `401` with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp"` (also for a CLI token, the browser session or a former `cae_pat_…` token); a missing scope is a tool error `insufficient_scope` ([12 §10.1](./12-accounts-oauth.md)) |
 | Copilot credential | `investigation: client` (default) makes no server-side Copilot call. `investigation: copilot` uses the token owner's stored GitHub credential, as in 10 §2.3, and fails with "sign in to Copilot in the app" when there is none |
-| MCP controls from 10 §2.4 | `Origin` check, localhost binding in Development, rate limits per token, an audit event per tool call (no document content) |
+| MCP controls from 10 §2.4 | `Origin` check, localhost binding in Development, rate limits per OAuth grant (account + client, else per address), an audit event per tool call (no document content) |
 
-Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Code `.vscode/mcp.json`:
+Client configuration: *Account → Connected devices → VS Code (MCP)* ([12 §6.1](./12-accounts-oauth.md)) installs the server in VS Code, or gives the `.vscode/mcp.json` entry, with only the URL:
 
 ```json
-{ "servers": { "corporate-actions": { "type": "http", "url": "http://localhost:8765/mcp",
-  "headers": { "Authorization": "Bearer ${input:cae-token}" } } } }
+{ "servers": { "mantis": { "type": "http", "url": "http://localhost:8765/mcp" } } }
 ```
 
 ## 9. Telemetry
@@ -325,6 +324,7 @@ Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Co
 - **`get-telemetry { view: "summary" | "documents" | "runs", from?, to?, run_id?, source? }`** returns the JSON of `/api/telemetry/summary|documents|runs`, with a new `source` filter (`ui`, `mcp`, `cli`).
 - MCP runs count in the same metrics: documents, confident vs uncertain fields, processing time and time to done. **Time to done includes the time the run waited for the client**, shown separately as *waiting for client*.
 - The client's AI cost is only known if it reports `usage`. It is recorded as provider `mcp-client` with the given cost, or $0 (*not reported*), and shown on its own line so it isn't mixed with Copilot AI credits.
+- **Executed locally** (`source = mcp-local`, `submit-local-results`, [13 §8](./13-runs-and-executions.md)): the AI ran on the client's own model and provider, which doesn't send cost to Mantis (token counts only if the client sends `usage`). That data isn't unavailable: it is never sent. The summary adds `clientSide { executions, documents, tokensReported, notSent, inputTokens, outputTokens }` and `costPerDocument.measuredDocuments`; cost and AI credits per document are averaged over measured documents only (Mantis's own model calls); per-document rows get `source` and `usage` (`measured` \| `client-reported` \| `client-not-sent`). `get-telemetry` returns the same data, and the web telemetry window and `mantis -tel` show it as *executed locally by the MCP client* / *not sent (MCP · local)*.
 
 ## 10. Security
 
@@ -346,7 +346,7 @@ Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Co
 | **Backend** | `Mcp/` folder: `McpTools.cs` (attribute-based tools), `McpOutputs.cs` (files / zip), `DelegationService.cs` (tasks, submit, skip, resume, TTL via `DelegationExpiryService`). Tools call the services from 10 §2.4. `Program.cs`: `AddMcpServer().WithHttpTransport().WithToolsFromAssembly()` (+ `WithTasks(runTaskStore)` optional), `MapMcp("/mcp").RequireAuthorization(...)`. Internal endpoints: `POST /internal/executions/{id}/delegations`, checkpoint put/get/delete. Telemetry `source` filter and *waiting for client* time. Request size limits on `/mcp` |
 | **Data** | `Run.Source` (`ui` \| `mcp` \| `cli`), `Run.Investigator` (`copilot` \| `client` \| `none`, replacing `UseCopilot` in the API), `Run.ClientInfoJson`, statuses `awaiting_client` (run + run document); new `DelegatedTask` and `PipelineCheckpoint`; `AiUsage.Provider = mcp-client`. Migration `AddMcpDelegation` for SQLite and PostgreSQL (`scripts/add-migration.ps1`) |
 | **Worker** | `core/delegation.py` (packet builder shared with Copilot, answer → `Investigation` / model vote / extraction), `ports/client.py` (`ClientInvestigator`, `ClientPipelineModels` → LangGraph `interrupt`), `core/checkpoint.py` (`BackendCheckpointSaver`), runner continues past paused documents, `main.py`: `investigator` + `classification` in `RunRequest`, `POST /v1/runs/{id}/resume`, `POST /v1/tools/{name}` (run/document-scoped wrappers over `agents/tools.build_tool_functions`), `GET /v1/pages` (page PNG render / crop) |
-| **Frontend** | `?run=<id>` deep link; *MCP* source badge on runs; ⏸ *waiting for client* step status and run pill; pending tasks listed in the step details (packet summary, expiry, *Resolve with Copilot*, M5); telemetry source filter; a *Connect via MCP* card (URL, config snippet, link to token management) |
+| **Frontend** | `?run=<id>` deep link; *MCP* source badge on runs; ⏸ *waiting for client* step status and run pill; pending tasks listed in the step details (packet summary, expiry, *Resolve with Copilot*, M5); telemetry source filter; a *Connect via MCP* card (URL, config snippet; built as the OAuth-only *VS Code (MCP)* card of [12 §6.1](./12-accounts-oauth.md)) |
 | **AppHost / scripts** | Fixed MCP port in Development (`--mcp-port`, default 8765) printed by the start script; nginx `location /mcp` in Production-style; `scripts/mcp-config.*` (client config snippets); optional stdio bridge |
 | **Docs** | README *Use via MCP*; planning 03 (API, data model), 04 (MCP lane + scenarios), 05 (AWS), 06 (telemetry source); diagrams (run BPMN with an MCP client lane, document BPMN with delegated tasks, local / AWS architecture) |
 
@@ -354,7 +354,7 @@ Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Co
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **M0 — Decisions & prerequisites** | Confirm §15 decisions; access tokens and authentication on `/api` from [10](./10-security.md) (phases S0–S3) available; the service refactor (10 §2.4); add the C# SDK; fixed MCP port + nginx route | `/mcp` answers `initialize` with a valid `cae_pat_` token and 401 without |
+| **M0 — Decisions & prerequisites** | Confirm §15 decisions; access tokens and authentication on `/api` from [10](./10-security.md) (phases S0–S3) available; the service refactor (10 §2.4); add the C# SDK; fixed MCP port + nginx route | `/mcp` answers `initialize` with a valid `cae_pat_` token (an OAuth token since [12](./12-accounts-oauth.md) U6) and 401 without |
 | **M1 — Read-only tools** | `get-run-status`, `get-run-outputs`, `get-record`, `list-golden-sets`, `get-telemetry` (+ `source` filter) for existing runs | A client lists golden sets, reads telemetry and downloads the outputs of a UI run; outputs are byte-identical to the UI's zip |
 | **M2 — `execute-workflow` without delegation** | Run start through the shared `RunService`; document / golden inputs (base64, text, id), validation and storage; `Source=mcp`; `investigation: none` and `copilot`; progress notifications; `wait_seconds`; `cancel-run` | The 8 sample notices run over MCP with the same decisions as a UI run without Copilot; the run, documents and golden version appear in the UI; audit events per call |
 | **M3 — Delegated investigation** | Shared packet builder; `ClientInvestigator` + LangGraph interrupt + `BackendCheckpointSaver` (spike first); `DelegatedTask`, migration; `get-pending-tasks`, `submit-task-result`, `skip-task`, investigation tools incl. `get-page-image`; TTL service; report regeneration on completion; UI ⏸ state | Scripted answers reproduce the Copilot outcomes on the samples (02, 03, 06, 07 `APPROVED_WITH_NOTES`; 04, 05, 08 `HUMAN_REVIEW`); a fabricated quote is ignored; a skipped / expired task ends in `INVESTIGATION_UNAVAILABLE`; a worker restart mid-wait resumes correctly |
@@ -381,7 +381,7 @@ Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Co
 ## 14. AWS
 
 - `/mcp` is served by the backend Fargate service behind the internal ALB, exposed through CloudFront + WAF on the same domain.
-- Tokens: the `cae_pat_` access tokens (10), or Cognito machine-to-machine (client credentials) when the MCP OAuth flow is added.
+- Tokens: Mantis OAuth tokens bound to the MCP resource ([12](./12-accounts-oauth.md)); the `cae_pat_` access tokens of 10 were removed. The Cognito mapping is revisited with [12 D12](./12-accounts-oauth.md).
 - Delegated tasks and checkpoints live in Aurora and S3. Resumes go through SQS like any job.
 - **Policy point:** the AWS design keeps Bedrock as the only *server-side* provider. Delegation sends document data to the *client's* provider, outside the account, so it's off by default there (`Mcp:AllowClientDelegation=false`). It can be enabled for approved internal clients. Otherwise, uncertain documents go to human review (`investigation: none`) or a Bedrock investigator.
 
@@ -403,7 +403,7 @@ Client configuration (generated by `scripts/mcp-config.ps1`, M5), e.g. for VS Co
 
 | Topic | Owner | Note |
 |---|---|---|
-| Access tokens, `CaePat` handler, scopes, token UI | [10 §2.2–2.5](./10-security.md) | Used as is (§8) |
+| Scopes and authentication (the access tokens, `CaePat` handler and token UI were removed in [12](./12-accounts-oauth.md) U6) | [10 §2.2–2.5](./10-security.md), [12 §6](./12-accounts-oauth.md) | MCP signs in with Mantis OAuth (§8) |
 | Authentication on every `/api` endpoint | 10 §2.1 | Prerequisite (M0) |
 | Service refactor (`DocumentService`, `GoldenService`, `RunService`, `ReviewService`, `TelemetryService`) | 10 §2.4 | MCP tools call these |
 | `/mcp` hosting, Origin check, rate limits, audit, prompt-injection framing | 10 §2.4 | Shared; this plan adds the delegated-task packets to the framing |
@@ -424,7 +424,7 @@ What was built, and where it differs from the plan above.
 | Shared run start | `RunService.StartAsync(RunSpec)` used by `POST /api/runs` and `execute-workflow`; `RunEndpoints.ResolveReviewAsync` used by the REST endpoint and `resolve-review` |
 | Data | `Run.Source`, `Run.Investigator`, `Run.ClientInfoJson`, `Run.WorkerStateJson` (encrypted), run status `awaiting_client`, `DelegatedTask` (packet, snapshot, answer, tool calls encrypted with the `mcp` data class); migration `AddMcpDelegation` (SQLite + PostgreSQL) |
 | Worker | `agents/client.py` (`ClientInvestigator`, `ClientPipelineModels`, packet builders), `core/snapshot.py` (state ↔ JSON), `ports/investigator.py` (`DelegationRequired`), pipeline pause / `resume(state, stage)`, runner `pending` + `finalize_run`, `main.py` `/v1/runs/{id}/resume`, `/v1/runs/{id}/finalize`, `/v1/tools/{name}`, `/v1/pages`; pipeline mode `client` |
-| Frontend | `?run=<id>` deep link, *MCP* badge, ⏸ `awaiting_client` cells / run status, pending-task note with expiry, telemetry *interface* filter, token modal snippet uses `/api/status` → `mcp.url` |
+| Frontend | `?run=<id>` deep link, *MCP* badge, ⏸ `awaiting_client` cells / run status, pending-task note with expiry, telemetry *interface* filter, the *VS Code (MCP)* card uses `/api/status` → `mcp.url` |
 | Hosting | AppHost: backend endpoint `mcp` on a fixed port (8765, `--mcp-port` / `CAE_MCP_PORT`), `Cae:Mcp:Url`, `Cae:Mcp:PublicBaseUrl`; Vite proxy `/mcp`; nginx `location /mcp`; start scripts print the URL |
 | Tests | `Cae.Backend.Tests/McpTests.cs` (JSON-RPC over the real `/mcp` with a fake worker), `ai-worker/tests/test_delegation.py`, `e2e/mcp-client.mjs` (`npm run mcp`) |
 
@@ -436,7 +436,7 @@ What was built, and where it differs from the plan above.
 - **Investigation tools need a paused state.** They run over the document's latest snapshot, so they work for documents that were handed to the client (the normal case). `check-dates` / `check-amounts` need extracted fields (investigate tasks). Tool calls are stored with the task and passed to the record's `investigation.tool_calls`.
 - **`get-page-image`** renders the whole page (PDF via pypdfium2, images / TIFF frames), 50–200 dpi. No region crop and no `cae://` resources yet.
 - **Unsupported files** are reported in `rejected_documents` and don't join the run (the upload rules of 10 §3 apply), instead of joining as `REJECTED`.
-- **`/mcp` signs in with OAuth** ([12 §10.1](./12-accounts-oauth.md)): authorization code + PKCE in the browser, tokens bound to the MCP resource; personal access tokens are the fallback (`Cae:Mcp:AllowPersonalTokens`). Never the browser session. Rate limit: `Cae:Mcp:CallsPerMinute` (120) per token or OAuth grant. Request body limit on `/mcp` only: 4/3 × `Mcp:MaxCallBytes` (base64).
+- **`/mcp` signs in with OAuth only** ([12 §10.1](./12-accounts-oauth.md)): authorization code + PKCE in the browser, or the `mantis-mcp` device flow (a link and a code) for clients without a browser ([12 §6.2](./12-accounts-oauth.md)); tokens bound to the MCP resource. The personal access tokens (and `Cae:Mcp:AllowPersonalTokens`) were removed in 12 U6. Never the browser session. Rate limit: `Cae:Mcp:CallsPerMinute` (120) per OAuth grant (account + client), else per address. Request body limit on `/mcp` only: 4/3 × `Mcp:MaxCallBytes` (base64).
 - **M4:** `classification: client` (or `auto` in a `-Models Copilot` environment) hands classification and extraction over as `classify` / `extract` tasks; their answers go through `classify_with_model` / `build_fields` (keyword guard, grounding, 0.90 self-confidence cap). A skipped / expired classify or extract task ends in `HUMAN_REVIEW` (`LLM_UNAVAILABLE`).
 - **Not built yet (M5 leftovers):** Tasks extension, MCP prompts / resources, stdio bridge, `scripts/mcp-config.*` (replaced by *Account → Connected devices → VS Code (MCP)*: install links, `mcp.json` download and the `code --add-mcp` command, [12 §6.1](./12-accounts-oauth.md)), UI *Resolve with Copilot* takeover, sampling, *waiting for client* time in telemetry, `Mcp:AllowClientDelegation`, `client_verdict_cap`.
 

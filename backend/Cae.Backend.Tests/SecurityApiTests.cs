@@ -61,20 +61,50 @@ public sealed class ApiHost : IDisposable
         return c;
     }
 
-    public async Task<(string Token, Guid UserId)> CreateTokenAsync(string scopes, DateTime? expires = null, bool revoked = false)
+    public const string TesterEmail = "tester@example.com";
+    public const string TesterPassword = "a long and unusual quiet sentence";
+    private readonly Dictionary<string, HttpClient> _browsers = new();
+
+    /// <summary>A browser session of an account (signed up the first time) and the account id.</summary>
+    public async Task<(HttpClient Browser, Guid UserId)> BrowserAsync(string email = TesterEmail)
     {
-        using var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
-        var user = db.Users.FirstOrDefault() ?? db.Users.Add(new User { GitHubLogin = "tester", GitHubId = 42 }).Entity;
-        var token = AccessTokenFormat.Generate();
-        db.AccessTokens.Add(new AccessToken
+        if (!_browsers.TryGetValue(email, out var browser))
         {
-            UserId = user.Id, Name = "test", Prefix = AccessTokenFormat.DisplayPrefix(token), SecretHash = AccessTokenFormat.Hash(token),
-            Scopes = scopes, ExpiresAt = expires ?? DateTime.UtcNow.AddDays(1), RevokedAt = revoked ? DateTime.UtcNow : null,
-        });
-        await db.SaveChangesAsync();
-        return (token, user.Id);
+            browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            browser.DefaultRequestHeaders.Add("X-CAE-Client", "web");
+            var r = await browser.PostAsJsonAsync("/api/auth/signup", new { name = "Tester", email, password = TesterPassword, lang = "en" });
+            if (r.StatusCode == HttpStatusCode.Conflict) r = await browser.PostAsJsonAsync("/api/auth/login", new { email, password = TesterPassword });
+            if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"sign-in of {email}: {r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+            _browsers[email] = browser;
+        }
+        var me = await browser.GetFromJsonAsync<JsonObject>("/api/auth/me");
+        return (browser, Guid.Parse(me!["account"]!["id"]!.GetValue<string>()));
     }
+
+    private static FormUrlEncodedContent Form(params (string Key, string Value)[] fields) =>
+        new(fields.Select(f => KeyValuePair.Create(f.Key, f.Value)));
+
+    /// <summary>
+    /// An OAuth access token of the account, issued through the device flow and approved in its browser session:
+    /// <c>mantis-cli</c> (the REST API, like <c>mantis -auth</c>) or, with <paramref name="mcp"/>, <c>mantis-mcp</c>
+    /// (bound to /mcp, the code sign-in of an MCP client without a browser).
+    /// </summary>
+    public async Task<(string Token, Guid UserId)> CreateTokenAsync(string scopes, bool mcp = false, string email = TesterEmail)
+    {
+        var (browser, userId) = await BrowserAsync(email);
+        using var device = Factory.CreateClient();
+        var clientId = mcp ? MantisOAuth.McpDeviceClientId : MantisOAuth.CliClientId;
+        var start = (await (await device.PostAsync("/oauth/device", Form(("client_id", clientId), ("scope", scopes)))).Content.ReadFromJsonAsync<JsonObject>())!;
+        var approved = await browser.PostAsync("/api/oauth/verify", Form(("user_code", start["user_code"]!.GetValue<string>()), ("approve", "true")));
+        if (approved.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Redirect))
+            throw new InvalidOperationException($"device approval: {approved.StatusCode} {await approved.Content.ReadAsStringAsync()}");
+        var tokens = (await (await device.PostAsync("/oauth/token", Form(("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", start["device_code"]!.GetValue<string>()), ("client_id", clientId)))).Content.ReadFromJsonAsync<JsonObject>())!;
+        return (tokens["access_token"]?.GetValue<string>() ?? throw new InvalidOperationException($"token: {tokens.ToJsonString()}"), userId);
+    }
+
+    /// <summary>An MCP access token (the code sign-in of <c>mantis-mcp</c>): works on /mcp only.</summary>
+    public Task<(string Token, Guid UserId)> McpTokenAsync(string scopes, string email = TesterEmail) => CreateTokenAsync(scopes, mcp: true, email);
 
     /// <summary>A run owned by <paramref name="ownerId"/> (documents are uploaded into runs, planning/13).</summary>
     public async Task<Guid> CreateRunAsync(Guid ownerId, string name = "Test run")
@@ -89,6 +119,7 @@ public sealed class ApiHost : IDisposable
 
     public void Dispose()
     {
+        foreach (var b in _browsers.Values) b.Dispose();
         Factory.Dispose();
         Restore();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -163,12 +194,15 @@ public class SecurityApiTests
     }
 
     [Fact]
-    public async Task Revoked_expired_and_malformed_tokens_are_rejected()
+    public async Task Revoked_and_unknown_tokens_are_rejected()
     {
         using var host = new ApiHost();
-        var (revoked, _) = await host.CreateTokenAsync("documents:read", revoked: true);
-        var (expired, _) = await host.CreateTokenAsync("documents:read", expires: DateTime.UtcNow.AddMinutes(-1));
-        foreach (var bad in new[] { revoked, expired, "cae_pat_notavalidtoken", AccessTokenFormat.Generate() })
+        var (revoked, _) = await host.CreateTokenAsync("documents:read");
+        var (browser, _) = await host.BrowserAsync();
+        foreach (var d in (await browser.GetFromJsonAsync<JsonArray>("/api/me/devices"))!)
+            Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync($"/api/me/devices/{d!["id"]!.GetValue<string>()}")).StatusCode);
+        // A revoked OAuth token, a former personal token (cae_pat_…, no longer accepted anywhere) and garbage.
+        foreach (var bad in new[] { revoked, "cae_pat_0000000000000000000000000000000000000000000AbCdEf", "not-a-token" })
         {
             using var c = host.Client(bad);
             var r = await c.GetAsync("/api/runs");
@@ -181,14 +215,17 @@ public class SecurityApiTests
     }
 
     [Fact]
-    public async Task Token_management_accepts_the_browser_session_only()
+    public async Task Personal_tokens_are_gone_and_browser_only_endpoints_refuse_tokens()
     {
         using var host = new ApiHost();
         var (token, _) = await host.CreateTokenAsync(string.Join(' ', Scopes.All));
         using var c = host.Client(token);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/me/tokens")).StatusCode);
-        var create = await c.PostAsJsonAsync("/api/me/tokens", new { name = "x", scopes = new[] { "runs:read" } });
-        Assert.Equal(HttpStatusCode.Unauthorized, create.StatusCode);
+        // A token can't manage devices or the account: those are browser-session only.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/me/devices")).StatusCode);
+        var (browser, _) = await host.BrowserAsync();
+        // The personal token endpoints don't exist anymore (U6).
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/me/tokens")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.PostAsJsonAsync("/api/me/tokens", new { name = "x", scopes = new[] { "runs:read" } })).StatusCode);
     }
 
     [Fact]

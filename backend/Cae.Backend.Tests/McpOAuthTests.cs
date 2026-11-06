@@ -62,7 +62,7 @@ public class McpOAuthTests
     {
         ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["state"] = "s-123",
         ["code_challenge"] = challenge, ["code_challenge_method"] = "S256", ["resource"] = Mcp,
-        ["scope"] = scope ?? string.Join(' ', Scopes.Presets["mcp-workflow"]),
+        ["scope"] = scope ?? string.Join(' ', Scopes.McpWorkflow),
     };
 
     /// <summary>The browser part: /oauth/authorize → consent page → approve; returns the redirect to the client.</summary>
@@ -256,7 +256,7 @@ public class McpOAuthTests
     }
 
     [Fact]
-    public async Task Mcp_refuses_cli_tokens_and_the_browser_session_and_personal_tokens_are_a_switchable_fallback()
+    public async Task Mcp_refuses_cli_tokens_the_browser_session_and_former_personal_tokens()
     {
         using var host = Host();
         using var browser = await SignedUpAsync(host);
@@ -289,23 +289,75 @@ public class McpOAuthTests
             Assert.Contains("error=\"invalid_token\"", r.Headers.WwwAuthenticate.ToString());
         }
 
-        // Personal tokens: the fallback, on by default.
-        var (pat, _) = await host.CreateTokenAsync("runs:read");
-        using (var mcp = Client(host, pat))
-            Assert.Equal(HttpStatusCode.OK, (await McpTests.Rpc(mcp, "tools/list")).Status);
+        // The personal tokens of the first versions are gone (U6): a cae_pat_ value is refused like any unknown token.
+        using (var pat = Client(host, "cae_pat_0000000000000000000000000000000000000000000AbCdEf"))
+        {
+            var r = await pat.PostAsync("/mcp", new StringContent("{}", Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+            Assert.Contains("error=\"invalid_token\"", r.Headers.WwwAuthenticate.ToString());
+        }
     }
 
     [Fact]
-    public async Task Personal_tokens_can_be_turned_off_for_mcp()
+    public async Task Clients_without_a_browser_sign_in_with_a_code_and_get_tokens_for_mcp_only()
     {
-        using var host = Host(new() { ["Cae__Mcp__AllowPersonalTokens"] = "false" });
-        var (pat, _) = await host.CreateTokenAsync("runs:read");
-        using var mcp = Client(host, pat);
-        var r = await mcp.PostAsync("/mcp", new StringContent("{}", Encoding.UTF8, "application/json"));
-        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
-        Assert.Contains("resource_metadata=", r.Headers.WwwAuthenticate.ToString());
-        Assert.Equal(HttpStatusCode.OK, (await mcp.GetAsync("/api/runs")).StatusCode); // still a REST credential
+        using var host = Host();
+        using var browser = await SignedUpAsync(host);
+        using var client = Client(host);
+
+        // The device flow of mantis-mcp, asking for nothing specific: the MCP workflow, with a refresh token.
+        var device = await Json(await client.PostAsync("/oauth/device", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = MantisOAuth.McpDeviceClientId,
+        })));
+        var userCode = device["user_code"]!.GetValue<string>();
+        var described = await Json(await browser.GetAsync($"/api/oauth/verify?user_code={Uri.EscapeDataString(userCode)}"));
+        Assert.Equal("MCP client (code sign-in)", described["clientName"]!.GetValue<string>());
+        Assert.True(described["mcpOnly"]!.GetValue<bool>());
+        var scopes = described["scopes"]!.AsArray().Select(s => s!.GetValue<string>()).ToArray();
+        Assert.Contains("runs:write", scopes);
+        Assert.Contains("offline_access", scopes);
+        Assert.DoesNotContain("copilot", scopes);
+
+        var pending = await client.PostAsync("/oauth/token", DeviceTokenForm(device));
+        Assert.Equal("authorization_pending", (await Json(pending))["error"]!.GetValue<string>());
+        var approved = await browser.PostAsync("/api/oauth/verify", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["user_code"] = userCode, ["approve"] = "true",
+        }));
+        Assert.Contains(approved.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Redirect });
+        var tokens = await Json(await client.PostAsync("/oauth/token", DeviceTokenForm(device)));
+        var access = tokens["access_token"]!.GetValue<string>();
+        Assert.NotNull(tokens["refresh_token"]);
+
+        using (var mcp = Client(host, access))
+        {
+            var (status, reply) = await McpTests.Rpc(mcp, "tools/list");
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("add-documents-from-paths", reply!["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
+            // Bound to the MCP resource: no key to the REST API.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await mcp.GetAsync("/api/runs")).StatusCode);
+        }
+        var refreshed = await Json(await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = tokens["refresh_token"]!.GetValue<string>(), ["client_id"] = MantisOAuth.McpDeviceClientId,
+        })));
+        using (var mcp = Client(host, refreshed["access_token"]!.GetValue<string>()))
+            Assert.Equal(HttpStatusCode.OK, (await McpTests.Rpc(mcp, "tools/list")).Status);
+
+        // Listed in Connected devices; revoking it signs the client out.
+        var devices = (await browser.GetFromJsonAsync<JsonArray>("/api/me/devices"))!;
+        var row = Assert.Single(devices, d => d!["client"]!.GetValue<string>() == MantisOAuth.McpDeviceClientId);
+        Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync($"/api/me/devices/{row!["id"]!.GetValue<string>()}")).StatusCode);
+        using (var mcp = Client(host, refreshed["access_token"]!.GetValue<string>()))
+            Assert.Equal(HttpStatusCode.Unauthorized, (await McpTests.Rpc(mcp, "tools/list")).Status);
     }
+
+    private static FormUrlEncodedContent DeviceTokenForm(JsonObject device) => new(new Dictionary<string, string>
+    {
+        ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["device_code"] = device["device_code"]!.GetValue<string>(),
+        ["client_id"] = MantisOAuth.McpDeviceClientId,
+    });
 
     private sealed class FakeMetadata(Func<string, HttpResponseMessage> answer) : HttpMessageHandler
     {

@@ -252,7 +252,7 @@ public class McpTests
         var (status, _) = await Rpc(anon, "tools/list");
         Assert.Equal(HttpStatusCode.Unauthorized, status);
 
-        var (token, _) = await host.CreateTokenAsync(Scopes);
+        var (token, _) = await host.McpTokenAsync(Scopes);
         using var c = host.Client(token);
         var (ok, reply) = await Rpc(c, "tools/list");
         Assert.Equal(HttpStatusCode.OK, ok);
@@ -271,7 +271,7 @@ public class McpTests
         Assert.Equal(HttpStatusCode.Forbidden, (await c.SendAsync(req)).StatusCode);
 
         // A read-only token can't start runs.
-        var (ro, _) = await host.CreateTokenAsync("documents:read golden:read runs:read telemetry:read");
+        var (ro, _) = await host.McpTokenAsync("documents:read golden:read runs:read telemetry:read");
         using var roc = host.Client(ro);
         var denied = await Call(roc, "execute-workflow", new JsonObject
         {
@@ -286,7 +286,7 @@ public class McpTests
     {
         var worker = new FakeWorker();
         using var host = Host(worker);
-        var (token, _) = await host.CreateTokenAsync(Scopes);
+        var (token, _) = await host.McpTokenAsync(Scopes);
         using var c = host.Client(token);
 
         var runId = await StartRun(c);
@@ -403,7 +403,7 @@ public class McpTests
     {
         var worker = new FakeWorker();
         using var host = Host(worker);
-        var (token, _) = await host.CreateTokenAsync(Scopes);
+        var (token, _) = await host.McpTokenAsync(Scopes);
         using var c = host.Client(token);
 
         var runId = await StartRun(c);
@@ -434,7 +434,7 @@ public class McpTests
         var worker = new FakeWorker();
         using var host = new ApiHost(new() { ["Cae__ModelsProfile"] = "Copilot" },
             services: s => s.AddHttpClient<WorkerClient>().ConfigurePrimaryHttpMessageHandler(() => worker));
-        var (token, _) = await host.CreateTokenAsync(Scopes);
+        var (token, _) = await host.McpTokenAsync(Scopes);
         using var c = host.Client(token);
         await StartRun(c);
         Assert.Equal("client", worker.Calls.Single(x => x.Path == "/v1/runs").Body!["pipeline_mode"]!.GetValue<string>());

@@ -166,7 +166,7 @@ sequenceDiagram
 
 - Needs a **GitHub OAuth App with Device Flow enabled** (client ID only). The `client_id` is the Aspire parameter `github-client-id`; when it's empty, the UI offers the fine-grained token only (`GET /api/github/config`).
 - `authorization_pending`, `slow_down`, `expired_token` and `access_denied` are each shown in the UI. `POST /api/github/recheck` re-runs the entitlement check; `POST /api/github/unlink` removes the link and revokes the stored token.
-- A user row from before accounts (GitHub only) is taken over when the same GitHub account is linked: its Run settings and personal tokens move to the account.
+- A user row from before accounts (GitHub only) is taken over when the same GitHub account is linked: its Run settings move to the account.
 
 ### 4.2 Fine-grained PAT
 
@@ -178,6 +178,8 @@ The user pastes a **fine-grained PAT** with the *Copilot Requests* permission (c
 
 `mantis -auth` signs in to the **Mantis account** (not GitHub) with the OAuth device flow of OpenIddict (RFC 8628): `POST /oauth/device` returns a user code such as `WDJB-MJHT` and `verification_uri` = the web UI's `/device` page; the signed-in user looks the code up and approves it there (`GET`/`POST /api/oauth/verify`), then the CLI's polling of `POST /oauth/token` returns a **reference access token (1 day)** and a **rotating refresh token (30 days, sliding)**. `mantis -logout` revokes it (`POST /oauth/revoke`), which ends the whole device grant. Grants are listed and revoked in *Account → Connected devices* (`/api/me/devices`). Details: [12 §4](./12-accounts-oauth.md).
 
+MCP clients sign in with the same OAuth server, with tokens bound to `/mcp` (they don't work on `/api`): VS Code with authorization code + PKCE (`/oauth/authorize` → the web UI's `/authorize` consent page), and clients without a browser (terminal agents, remote machines) with the device flow of the `mantis-mcp` client, approved on the same `/device` page. There are no personal access tokens (removed in [12](./12-accounts-oauth.md) U6). Details: [12 §6](./12-accounts-oauth.md).
+
 ## 5. Backend API (summary)
 
 Interactive reference: `/scalar` (Development and Production-style).
@@ -187,8 +189,7 @@ Interactive reference: `/scalar` (Development and Production-style).
 | Status | `GET /api/status` → `mode`, `data`, `models`, `db`, `blob`, worker health (`local_models`, Ollama models, Laya, Copilot model preference) |
 | Account | `GET /api/auth/me`, `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/password/forgot`, `POST /api/auth/password/reset`, `POST /api/auth/password/change`, `PUT /api/auth/profile`, `DELETE /api/auth/account` |
 | GitHub link | `GET /api/github/config`, `POST /api/github/device/start`, `POST /api/github/device/poll`, `POST /api/github/pat`, `POST /api/github/unlink`, `POST /api/github/recheck` |
-| OAuth (Mantis) | `POST /oauth/device`, `POST /oauth/token`, `POST /oauth/revoke`, `/.well-known/openid-configuration`; for the web UI: `GET`/`POST /api/oauth/verify` (the /device page), `GET`/`DELETE /api/me/devices` |
-| Personal tokens (temporary) | `GET`/`POST /api/me/tokens`, `DELETE /api/me/tokens/{id}` |
+| OAuth (Mantis) | `POST /oauth/device` (clients `mantis-cli` and `mantis-mcp`), `POST /oauth/token`, `POST /oauth/revoke`, `/oauth/authorize` (MCP clients with a browser), `/.well-known/openid-configuration`, `/.well-known/oauth-protected-resource/mcp`; for the web UI: `GET`/`POST /api/oauth/verify` (the /device page), `GET`/`POST /api/oauth/authorize` (the consent page), `GET`/`DELETE /api/me/devices` |
 | Documents | `POST /api/documents` (multipart, multi-file, SHA-256 de-duplication), `GET /api/documents`, `GET /api/documents/{id}/content` (`?inline=true` for PDF and images), `GET /api/documents/{id}/text` (preview text through the worker, cached), `DELETE /api/documents/{id}` |
 | Golden records | `GET /api/golden-sets`, `POST /api/golden-sets/validate`, `POST /api/golden-sets` (CSV upload), `GET /api/golden-sets/{id}/records`, `POST /api/golden-sets/{id}/activate` |
 | Runs | `POST /api/runs` {documentIds, goldenSetId, useCopilot, policyProfile, pipelineMode, models} — **400** when Copilot-only has no sign-in or Hybrid is requested in a Copilot-only environment · `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/steps/log`, `POST /api/runs/{id}/cancel`, `GET /api/runs/{id}/records/{recordId}`, `GET /api/runs/{id}/artifacts/{name}`, `GET /api/runs/{id}/artifacts.zip` |
@@ -200,7 +201,7 @@ Interactive reference: `/scalar` (Development and Production-style).
 
 ## 6. Data model (EF Core, migrations tracked in git)
 
-Two migration assemblies keep both providers in sync from **one DbContext** (`backend/Cae.Data`): `Cae.Migrations.Sqlite` and `Cae.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. Migrations so far: `Initial`, `AddTelemetry`, `AddPipelineMode`, `AddUserSettings`, `AddSecurity`, `AddAccounts` (Identity columns on `Users`, the `AspNetUser*` tables, and OpenIddict's applications, authorizations, scopes and tokens).
+Two migration assemblies keep both providers in sync from **one DbContext** (`backend/Cae.Data`): `Cae.Migrations.Sqlite` and `Cae.Migrations.Postgres`. `scripts/add-migration.ps1 <Name>` generates both. Migrations so far: `Initial`, `AddTelemetry`, `AddPipelineMode`, `AddUserSettings`, `AddSecurity`, `AddAccounts` (Identity columns on `Users`, the `AspNetUser*` tables, and OpenIddict's applications, authorizations, scopes and tokens), `RemovePersonalTokens` (drops the `AccessTokens` table of the removed personal access tokens, [12 §5](./12-accounts-oauth.md)).
 
 ```mermaid
 erDiagram

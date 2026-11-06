@@ -41,6 +41,7 @@ Human corrections are the closest thing to an accuracy signal (precision proxy) 
 - **Average cost per document**, shown two ways:
   - over **all processed documents** (the real unit cost of the pipeline)
   - over **investigated documents only** (Copilot is called only for low-confidence documents)
+  - Both count **measured documents** only (Mantis's own model calls). Documents executed locally by an MCP client (`mcp-local`) are reported apart as `clientSide`: their AI ran on the client's provider, which never sends the cost to Mantis ([11 §9](./11-mcp-interface.md)).
 - **Chat** usage is reported separately (it isn't attributable to a single document) and is excluded from cost per document.
 
 ### Time

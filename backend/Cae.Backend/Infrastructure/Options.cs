@@ -72,8 +72,6 @@ public class McpOptions
     /// <summary>MCP endpoint URL shown to users (fixed port in Dev, set by the AppHost); defaults to this origin + /mcp.
     /// It is also the OAuth resource (RFC 8707) MCP tokens are bound to, so it must be stable.</summary>
     public string? Url { get; set; }
-    /// <summary>Personal access tokens (cae_pat_…) on /mcp: the fallback for clients without OAuth (planning/12 §5).</summary>
-    public bool AllowPersonalTokens { get; set; } = true;
     /// <summary>MCP clients identified by a Client ID Metadata Document URL (planning/12 §4.4) are registered on first use.</summary>
     public bool AllowClientMetadataDocuments { get; set; } = true;
     /// <summary>add-documents-from-paths / upload-golden-records csv_path: the server reads files from its own disk.</summary>

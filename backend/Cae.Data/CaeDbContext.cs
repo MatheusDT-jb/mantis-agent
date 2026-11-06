@@ -52,7 +52,6 @@ public class CaeDbContext : IdentityUserContext<User, Guid>
     public DbSet<Artifact> Artifacts => Set<Artifact>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<AiUsage> AiUsages => Set<AiUsage>();
-    public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<EncryptionKeyCheck> EncryptionKeyChecks => Set<EncryptionKeyCheck>();
     public DbSet<DelegatedTask> DelegatedTasks => Set<DelegatedTask>();
 
@@ -137,13 +136,6 @@ public class CaeDbContext : IdentityUserContext<User, Guid>
         b.Entity<AiUsage>().Property(u => u.Model).HasMaxLength(200);
         b.Entity<AiUsage>().Property(u => u.EventId).HasMaxLength(120);
 
-        b.Entity<AccessToken>().HasIndex(t => t.SecretHash).IsUnique();
-        b.Entity<AccessToken>().HasIndex(t => t.UserId);
-        b.Entity<AccessToken>().HasOne(t => t.User).WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<AccessToken>().Property(t => t.Name).HasMaxLength(100);
-        b.Entity<AccessToken>().Property(t => t.Prefix).HasMaxLength(20);
-        b.Entity<AccessToken>().Property(t => t.SecretHash).HasMaxLength(64);
-        b.Entity<AccessToken>().Property(t => t.Scopes).HasMaxLength(500);
         b.Entity<EncryptionKeyCheck>().HasKey(k => k.KeyId);
         b.Entity<EncryptionKeyCheck>().Property(k => k.KeyId).HasMaxLength(32);
         b.Entity<Execution>().Property(r => r.Source).HasMaxLength(10);

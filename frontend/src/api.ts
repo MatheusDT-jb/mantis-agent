@@ -58,18 +58,8 @@ function safeJson(text: string): unknown {
 
 export interface Limits { maxDocumentBytes: number; maxDocumentsPerUpload: number; maxGoldenBytes: number; maxGoldenRows: number }
 
-export interface AccessTokenItem {
-  id: string; name: string; prefix: string; scopes: string[]; createdAt: string; expiresAt: string
-  lastUsedAt?: string | null; revokedAt?: string | null; status: 'active' | 'expired' | 'revoked'
-}
-
 export const api = {
   status: () => request<{ mode: string; data?: string; models?: string; db: string; blob: string; encryption?: boolean; limits?: Limits; mcp?: { url: string } | null; worker?: WorkerHealth | null }>('GET', '/api/status'),
-  // access tokens (scripts / MCP clients)
-  tokens: () => request<{ scopes: string[]; presets: Record<string, string[]>; defaultDays: number; maxDays: number; tokens: AccessTokenItem[] }>('GET', '/api/me/tokens'),
-  createToken: (name: string, scopes: string[], expiresInDays: number) =>
-    request<{ id: string; name: string; prefix: string; scopes: string[]; expiresAt: string; token: string }>('POST', '/api/me/tokens', { name, scopes, expiresInDays }),
-  revokeToken: (id: string) => request('DELETE', `/api/me/tokens/${id}`),
   // account (the sign-in, sign-up and GitHub-link screens use account/accountApi.ts)
   me: () => request<Me>('GET', '/api/auth/me'),
   recheckCopilot: () => request<CopilotStatus>('POST', '/api/github/recheck'),

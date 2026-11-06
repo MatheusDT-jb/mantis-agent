@@ -40,7 +40,7 @@ public class LocalFilesTests : IDisposable
 
     private static async Task<(HttpClient Mcp, string RunId)> RunAsync(ApiHost host)
     {
-        var (token, _) = await host.CreateTokenAsync("documents:read documents:write golden:read golden:write runs:read runs:write");
+        var (token, _) = await host.McpTokenAsync("documents:read documents:write golden:read golden:write runs:read runs:write");
         var mcp = host.Client(token);
         var run = await McpTests.Call(mcp, "create-run", new JsonObject { ["name"] = "paths" });
         return (mcp, run["run_id"]!.ToString());

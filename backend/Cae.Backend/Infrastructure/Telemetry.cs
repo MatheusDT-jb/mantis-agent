@@ -10,8 +10,9 @@ public class TelemetryOptions
 }
 
 // ---------------------------------------------------------------- inputs (plain rows, so the maths is unit-testable)
+/// <summary>A document of an execution; <paramref name="Source"/> is the execution's (ui | mcp | mcp-local | cli).</summary>
 public sealed record TDoc(Guid ExecutionId, string RunShortId, DateTime RunCreatedAt, DateTime? RunStartedAt, string DocumentName,
-    string Status, DateTime? StartedAt, DateTime? FinishedAt);
+    string Status, DateTime? StartedAt, DateTime? FinishedAt, string? Source = null);
 
 public sealed record TRecord(Guid ExecutionId, string DocumentName, string RecordId, string? EventType, string Decision,
     string ReviewState, int FieldsTotal, int FieldsConfident, int FieldsUncertain);
@@ -36,16 +37,28 @@ public sealed record UsageTotals(string Key, string? Provider, int Calls, long I
 
 public sealed record DailyPoint(string Date, int Documents, double AiCredits, double EstUsd, long Tokens);
 
+/// <summary>
+/// <paramref name="Usage"/> says where the AI numbers come from: <c>measured</c> (Mantis's own model calls, Copilot or local
+/// models), <c>client-reported</c> (executed locally by an MCP client that sent its token counts: no cost) or
+/// <c>client-not-sent</c> (executed locally by an MCP client that sent nothing: the client's AI ran, Mantis can't see it).
+/// </summary>
 public sealed record DocumentRow(Guid RunId, string RunShortId, DateTime RunCreatedAt, string DocumentName, string Status,
     string? EventType, string? Decision, string? ReviewState, bool Done, int FieldsTotal, int FieldsConfident,
     int FieldsUncertain, int FieldsCorrected, int LlmCalls, long InputTokens, long OutputTokens, double PremiumRequests,
-    double AiCredits, double EstUsd, bool Investigated, double? ProcessingMs, double? TimeToDoneMs);
+    double AiCredits, double EstUsd, bool Investigated, double? ProcessingMs, double? TimeToDoneMs,
+    string? Source = null, string Usage = TelemetryCalculator.UsageMeasured);
 
 public static class TelemetryCalculator
 {
     public static readonly string[] Stages = ["parse", "classify", "extract", "validate", "investigate", "route"];
     private static readonly HashSet<string> FinalDecisions = ["AUTO_APPROVED", "APPROVED_WITH_NOTES", "REJECTED"];
     private static readonly HashSet<string> HumanFinal = ["approved_by_human", "rejected_by_human"];
+
+    /// <summary>Executions run by the MCP client's own model (submit-local-results): their AI cost never reaches Mantis.</summary>
+    public const string ClientSource = "mcp-local";
+    public const string UsageMeasured = "measured";
+    public const string UsageClientReported = "client-reported";
+    public const string UsageClientNotSent = "client-not-sent";
 
     /// <summary>AI credits when the call reports them (current Copilot billing), else legacy premium requests.</summary>
     public static double Usd(TUsage u, TelemetryOptions rates) =>
@@ -83,7 +96,8 @@ public static class TelemetryCalculator
                 rv.Sum(t => t.CorrectedFields), us.Count, us.Sum(u => u.InputTokens), us.Sum(u => u.OutputTokens),
                 Math.Round(us.Sum(u => u.PremiumRequests), 4), Math.Round(us.Sum(u => u.NanoAiu) / 1e9, 6),
                 Math.Round(us.Sum(u => Usd(u, rates)), 6),
-                us.Any(u => u.Purpose == "investigate" && u.Provider == "copilot"), processing, toDone));
+                us.Any(u => u.Purpose == "investigate" && u.Provider == "copilot"), processing, toDone,
+                d.Source, d.Source != ClientSource ? UsageMeasured : us.Count > 0 ? UsageClientReported : UsageClientNotSent));
         }
         return rows;
     }
@@ -104,12 +118,15 @@ public static class TelemetryCalculator
             .Where(r => r.Status == "resolved" && r.Resolution == "approved" && r.CorrectedFields == 0)
             .Sum(r => recordsById.TryGetValue((r.ExecutionId, r.RecordId), out var rec) ? rec.FieldsUncertain : 0);
 
-        // cost
+        // cost: documents executed locally by an MCP client have none Mantis can know (the client's provider doesn't send
+        // it), so the averages are over the documents whose AI calls Mantis made itself.
         var pipeline = input.Usage.Where(u => u.Purpose != "chat").ToList();
         var chat = input.Usage.Where(u => u.Purpose == "chat").ToList();
         var pipelineUsd = pipeline.Sum(u => Usd(u, rates));
         var pipelineCredits = pipeline.Sum(u => u.NanoAiu) / 1e9;
         var investigated = docs.Count(d => d.Investigated);
+        var clientDocs = docs.Where(d => d.Usage != UsageMeasured).ToList();
+        var measured = processed.Count(d => d.Usage == UsageMeasured);
 
         return new
         {
@@ -158,11 +175,23 @@ public static class TelemetryCalculator
             },
             costPerDocument = new
             {
-                allDocuments = processed.Count == 0 ? (double?)null : Math.Round(pipelineUsd / processed.Count, 6),
+                allDocuments = measured == 0 ? (double?)null : Math.Round(pipelineUsd / measured, 6),
                 investigatedOnly = investigated == 0 ? (double?)null : Math.Round(pipelineUsd / investigated, 6),
-                aiCreditsPerDocument = processed.Count == 0 ? (double?)null : Math.Round(pipelineCredits / processed.Count, 4),
+                aiCreditsPerDocument = measured == 0 ? (double?)null : Math.Round(pipelineCredits / measured, 4),
                 processedDocuments = processed.Count,
+                measuredDocuments = measured,
                 investigatedDocuments = investigated,
+            },
+            // Executed locally by an MCP client (MCP · local): its AI ran on the client's own provider, which doesn't send
+            // token or cost data to Mantis. Not missing data: there is nothing Mantis could measure.
+            clientSide = new
+            {
+                executions = clientDocs.Select(d => d.RunId).Distinct().Count(),
+                documents = clientDocs.Count,
+                tokensReported = clientDocs.Count(d => d.Usage == UsageClientReported),
+                notSent = clientDocs.Count(d => d.Usage == UsageClientNotSent),
+                inputTokens = clientDocs.Sum(d => d.InputTokens),
+                outputTokens = clientDocs.Sum(d => d.OutputTokens),
             },
             daily = Daily(docs, input.Usage, rates),
             rates = new { rates.UsdPerAiCredit, rates.UsdPerPremiumRequest },

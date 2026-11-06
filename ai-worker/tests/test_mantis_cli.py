@@ -681,6 +681,21 @@ def test_telemetry_of_my_run(monkeypatch, capsys):
         commands.cmd_telemetry("1", None, 7)
 
 
+def test_telemetry_explains_documents_executed_by_an_mcp_client(monkeypatch, capsys):
+    monkeypatch.setattr(commands, "console", commands.Console(highlight=False, width=400))
+    summary = {"documents": {"total": 2}, "usage": {"total": {}}, "costPerDocument": {"allDocuments": None},
+               "clientSide": {"executions": 1, "documents": 2, "tokensReported": 1, "notSent": 1, "inputTokens": 300, "outputTokens": 40}}
+    docs = [{"documentName": "a.pdf", "usage": "client-not-sent", "aiCredits": 0, "fieldsTotal": 1},
+            {"documentName": "b.pdf", "usage": "client-reported", "aiCredits": 0, "fieldsTotal": 1}]
+    commands._print_telemetry({"name": "Q4"}, {"number": 1, "source": "mcp-local"}, summary, docs)
+    text = capsys.readouterr().out
+    for needle in ("MCP · local:", "2 document(s) were executed locally by an MCP client", "it's never sent",
+                   "token counts for 1 of them (340 tokens), without a cost", "not sent (MCP · local)"):
+        assert needle in text
+    rows = [line for line in text.splitlines() if "a.pdf" in line or "b.pdf" in line]
+    assert len(rows) == 2 and all("0.0000" not in r for r in rows)  # no zero cost shown as if it were measured
+
+
 def test_runs_lists_the_accounts_runs(monkeypatch, capsys):
     fake = FakeApp()
     _use_fake(monkeypatch, fake)

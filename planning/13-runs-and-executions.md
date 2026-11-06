@@ -236,7 +236,7 @@ sequenceDiagram
 
 **Verification** (new worker endpoint `POST /v1/records/verify`, deterministic, reusing today's `revalidate` and grounding code): the document text is re-parsed from the stored file; every value must come with a quote that is **found in the document** (otherwise the field becomes `UNRESOLVED`); normalization, the golden-record match and every rule run as in a normal execution; confidence is capped like client answers in [11](./11-mcp-interface.md) (0.90 unless corroborated); the **decision is recomputed** by the server's router. A client can't approve its own output by claiming it: what it sends is a proposal, the stored decision is the server's. Results that don't match the schema are rejected per document with the reason; missing documents are reported *not executed*.
 
-The verified execution looks like any other in the UI (badge *MCP · local*), with the client's model in the audit trail and its AI usage reported by the client (optional, `usage` per document).
+The verified execution looks like any other in the UI (badge *MCP · local*), with the client's model in the audit trail and its AI usage reported by the client (optional, `usage` per document). Telemetry shows these documents as *executed locally by the MCP client*: the cost is never sent to Mantis, so it's reported apart (`clientSide`) and left out of the cost per document ([11 §9](./11-mcp-interface.md)).
 
 ---
 

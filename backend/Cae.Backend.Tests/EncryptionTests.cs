@@ -188,17 +188,4 @@ public class EncryptionTests
         foreach (var n in new[] { 0, 1, 2, 3, 4, 100, 1001 })
             Assert.Equal(n, DocumentService.DecodedLength(Convert.ToBase64String(new byte[n])));
     }
-
-    [Fact]
-    public void Access_token_format_has_prefix_and_checksum()
-    {
-        var token = AccessTokenFormat.Generate();
-        Assert.StartsWith("cae_pat_", token);
-        Assert.True(AccessTokenFormat.IsWellFormed(token));
-        var broken = token[..^1] + (token[^1] == 'a' ? 'b' : 'a');
-        Assert.False(AccessTokenFormat.IsWellFormed(broken));
-        Assert.False(AccessTokenFormat.IsWellFormed("ghp_" + token[8..]));
-        Assert.NotEqual(token, AccessTokenFormat.Generate());
-        Assert.Equal(64, AccessTokenFormat.Hash(token).Length);
-    }
 }

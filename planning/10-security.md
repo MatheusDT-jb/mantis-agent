@@ -1,6 +1,6 @@
 # 10 — Security hardening plan
 
-**Status: implemented (phases S0–S3; S4, the MCP server, is built with [11](./11-mcp-interface.md)).** See §7 for what was built and where it differs from this plan. Three workstreams were requested:
+**Status: implemented (phases S0–S3; S4, the MCP server, is built with [11](./11-mcp-interface.md)).** See §7 for what was built and where it differs from this plan. The per-user access tokens of S3 (§2.2–2.5) were later **removed** in favour of OAuth ([12](./12-accounts-oauth.md) phase U6). Three workstreams were requested:
 
 - **A. Encryption at rest** for the crucial data: the **documents**, the **golden records** and the **output JSONs**.
 - **B. Per-user application tokens**: each user gets their own token to use the application through **MCP**, which means the whole pipeline and the telemetry. The MCP workflow itself is planned in [11](./11-mcp-interface.md); this plan provides the tokens, the authentication and the MCP hosting and controls it builds on.
@@ -131,6 +131,8 @@ Encrypt the Data Protection key ring at rest: `ProtectKeysWithDpapi()` on Window
 
 ## 2. Per-user access tokens and the MCP server (B)
 
+> **Personal access tokens: removed.** They were built in S3 as designed in §2.2–2.5 (kept below as history) and removed in [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md) phase U6 (12 §5) in favour of OAuth: the `mantis` CLI signs in with the device flow, VS Code with authorization code + PKCE, and MCP clients without a browser with the `mantis-mcp` device flow (12 §6.2). `/api/me/tokens` now answers `404`, a `cae_pat_…` token gets `401 invalid_token`, and the `AccessTokens` table is dropped (migration `RemovePersonalTokens`). The scopes (§2.2), the scope policies and the cookie-or-bearer policy scheme stay, in [Authentication.cs](../backend/Cae.Backend/Infrastructure/Security/Authentication.cs).
+
 The MCP **workflow** is planned in [11 — MCP interface](./11-mcp-interface.md): `execute-workflow`, AI steps handed to the client's own provider as delegated tasks, outputs, and the telemetry tool. This section provides what it builds on: the tokens, the authentication, and the MCP hosting and controls (see [11 §16](./11-mcp-interface.md) for the split).
 
 ### 2.1 Prerequisite: authentication on every `/api` endpoint (F1)
@@ -179,8 +181,8 @@ sequenceDiagram
   participant B as Backend /mcp
   participant S as App services
   participant W as AI worker
-  C->>B: tools/call execute-workflow {documents, golden}  (Authorization: Bearer cae_pat_…)
-  B->>B: CaePat handler → user + scopes · rate limit · Origin check
+  C->>B: tools/call execute-workflow {documents, golden}  (Authorization: Bearer <OAuth token>)
+  B->>B: OAuth token validation → user + scopes · rate limit · Origin check
   B->>S: RunService.StartAsync(user, …)  [scope runs:write]
   S->>W: POST /v1/runs (internal key)
   B-->>C: run id, status, pending delegated tasks (see 11)
@@ -207,9 +209,9 @@ MCP-specific controls (shared with [11 §10](./11-mcp-interface.md#10-security))
 - **Rate limits per token** (ASP.NET `RateLimiter`): for example 60 requests/min and 5 `execute-workflow` calls/hour (configurable). Over the limit returns `429` with `Retry-After`.
 - **Audit:** every tool call writes an `AuditEvent` with actor = login and data = token id, tool and arguments (without document content).
 - **Prompt injection:** document text and extracted values returned by tools come from untrusted documents. They're wrapped in clear delimiters, and the tool descriptions say not to follow instructions found inside them. No tool runs arbitrary actions, and no tool exposes tokens or GitHub credentials. 11 applies the same framing to its delegated-task packets.
-- **OAuth later:** the MCP spec's OAuth 2.1 flow (protected resource metadata) can replace personal access tokens. On AWS, Cognito-issued tokens take this role ([05](./05-aws-architecture.md)).
+- **OAuth (built, [12](./12-accounts-oauth.md)):** the MCP spec's OAuth 2.1 flow (protected resource metadata) replaced the personal access tokens (12 U4, U6). On AWS, Cognito-issued tokens take this role ([05](./05-aws-architecture.md)).
 
-Client configuration (VS Code `mcp.json`). The token is prompted for and stored by the client, never written to a file in the repo; `scripts/mcp-config.ps1` (11, phase M5) should generate this input-prompt form:
+Client configuration (VS Code `mcp.json`, as planned for the personal tokens; since 12 U6 the entry holds only the URL and VS Code signs in with OAuth, [12 §6.1](./12-accounts-oauth.md)). The token is prompted for and stored by the client, never written to a file in the repo; `scripts/mcp-config.ps1` (11, phase M5) should generate this input-prompt form:
 
 ```json
 {
@@ -223,6 +225,8 @@ Client configuration (VS Code `mcp.json`). The token is prompted for and stored 
 
 ### 2.5 UI
 
+> **Removed in [12](./12-accounts-oauth.md) U6:** the key icon in the header, the *Access tokens* window and `/api/me/tokens` are gone. Signed-in clients are managed in *Account → Connected devices* (12 §4.6).
+
 A new **Access tokens** tab in the Settings modal:
 
 - **Create:** name, scopes (checkboxes, plus presets: "MCP workflow" with the scopes of 11 §8, "Read-only", "Full"), expiry.
@@ -235,7 +239,7 @@ Backed by `GET/POST/DELETE /api/me/tokens`, which accept the **cookie only**: a 
 
 The workspace is shared: every signed-in user sees the same documents, runs and telemetry, and a token acts as its user in that shared workspace. Roles (admin/analyst/viewer) and data ownership are a separate design (decision D9).
 
-> **Superseded by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md):** every user gets a Mantis account and sees only their own data (12 §3). Mantis OAuth (device code for the CLI, authorization code + PKCE for MCP clients) is the way to sign in; the personal tokens above are only a temporary bridge until OAuth ships, and are then removed (12 §5).
+> **Superseded by [12 — Accounts, per-user data and OAuth](./12-accounts-oauth.md):** every user gets a Mantis account and sees only their own data (12 §3). Mantis OAuth (device code for the CLI and for MCP clients without a browser, authorization code + PKCE for MCP clients with a browser) is the way to sign in; the personal tokens above were only a temporary bridge until OAuth shipped, and were removed in U6 (12 §5).
 
 ---
 ## 3. Document size limit (C)
@@ -278,7 +282,7 @@ The workspace is shared: every signed-in user sees the same documents, runs and 
 | **S0** Prerequisites | Authentication on `/api` (F1), worker temp cleanup (F6), Data Protection key protection (F5), mandatory internal key (F7) | none | Anonymous calls return 401; no `cae_in_*` folders after a run; e2e green |
 | **S1** Size limit | §3 items 1–11 | none (parallel to S0) | Oversized files rejected in UI, REST, worker and ZIP; one setting |
 | **S2** Encryption | Key provider, `EncryptingBlobStore`, column converters, HMAC dedupe, migration job, crypto-shredding in `destroy.*`, docs | S1 (streaming upload) | §1.8 tests green; a grep for a sample notice's text in `data/` finds nothing |
-| **S3** Access tokens | Entity and migration, `CaePat` handler, scopes and policies, `401`/`403` responses, CSRF exemption, `/api/me/tokens`, Settings tab | S0 | A token can call REST within its scopes and fails outside them; revoke works on the next request |
+| **S3** Access tokens | Entity and migration, `CaePat` handler, scopes and policies, `401`/`403` responses, CSRF exemption, `/api/me/tokens`, Settings tab. **Removed later** in [12](./12-accounts-oauth.md) U6 (OAuth only); the scopes, policies and responses stay | S0 | A token can call REST within its scopes and fails outside them; revoke works on the next request |
 | **S4** MCP server | Services refactor, `/mcp` hosting with the controls of §2.4 and the document, golden-set and review tools; the workflow tools follow phases M0–M6 of [11](./11-mcp-interface.md). README, [03](./03-local-architecture.md) and [09](./09-code-guide.md) updated | S3 (S2 so MCP data is stored encrypted) | An MCP client runs the whole workflow and reads the outputs and the telemetry with only a token |
 
 S0 and S1 are small and independent; S2 and S3 can run in parallel after them.
@@ -316,8 +320,8 @@ Decisions D1–D11 were taken as recommended (20 MB, master key in the AppHost u
 | Migration job | [Security/EncryptionMigration.cs](../backend/Cae.Backend/Infrastructure/Security/EncryptionMigration.cs) | Runs **at startup, before serving** (simpler than a background job, no race with requests; the data is small). Key check table `EncryptionKeyChecks`: a wrong or missing master key stops the startup with a clear message. Idempotent (tested) |
 | Data Protection keys (F5) | [Security/DataProtectionEncryption.cs](../backend/Cae.Backend/Infrastructure/Security/DataProtectionEncryption.cs) | An `IXmlEncryptor` keyed by the master key on every OS (no DPAPI). Plaintext key files are replaced once: the stored GitHub tokens are re-protected, existing sessions end (users sign in again once) |
 | Size limit | [DocumentService.cs](../backend/Cae.Backend/Infrastructure/DocumentService.cs), [DocumentEndpoints.cs](../backend/Cae.Backend/Endpoints/DocumentEndpoints.cs), [registry.py](../ai-worker/core/parsing/registry.py) | AppHost `max-document-mb` (default 20) → `Cae__MaxDocumentBytes` + `CAE_MAX_DOCUMENT_BYTES`. The upload is a streaming multipart reader: count, hash and encrypt on the way to the blob store; 413 from `Content-Length` before reading. Default Kestrel body limit is now 30 MB; only the upload endpoint gets `limit × files + 1 MB` |
-| Authentication (F1) | [Security/AccessTokens.cs](../backend/Cae.Backend/Infrastructure/Security/AccessTokens.cs) | Fallback policy "authenticated user"; anonymous: `/api/status`, `/api/auth/*` sign-in endpoints, health checks, `/internal` (own key), `/scalar` and `/openapi` (Development only). A policy scheme sends `Bearer` to the `CaePat` handler, everything else to the cookie |
-| Tokens | [TokenEndpoints.cs](../backend/Cae.Backend/Endpoints/TokenEndpoints.cs), [AccessTokensModal.tsx](../frontend/src/components/AccessTokensModal.tsx) | The UI is an **Access tokens** modal opened from the key icon in the header (signed-in users), not a tab of Run settings: the token is an account setting, not a run setting. Scopes add `copilot` (D11): a token reaches the owner's Copilot credential only with it |
+| Authentication (F1) | [Security/Authentication.cs](../backend/Cae.Backend/Infrastructure/Security/Authentication.cs) | Fallback policy "authenticated user"; anonymous: `/api/status`, `/api/auth/*` sign-in endpoints, health checks, `/internal` (own key), `/scalar` and `/openapi` (Development only). The `Mantis` policy scheme sends a `Bearer` header to OpenIddict validation (OAuth tokens, [12](./12-accounts-oauth.md)), everything else to the cookie; `ApiAuthorizationResultHandler` answers `401 invalid_token` when a bearer token authenticates nobody. Until 12 U6 the bearer went to the `CaePat` handler (`AccessTokens.cs`, removed) |
+| Tokens | *Removed in 12 U6* (were `TokenEndpoints.cs` and `AccessTokensModal.tsx`) | The UI was an **Access tokens** modal opened from the key icon in the header (signed-in users), not a tab of Run settings. Scopes add `copilot` (D11): a token (now an OAuth token) reaches the owner's Copilot credential only with it |
 | UI | [App.tsx](../frontend/src/App.tsx), [DocumentsPanel.tsx](../frontend/src/components/DocumentsPanel.tsx), [GoldenPanel.tsx](../frontend/src/components/GoldenPanel.tsx) | Signed out, the Documents and Golden-records columns ask for sign-in; the welcome tour starts after sign-in (its demo run needs a user). Oversized files are refused before upload, in EN and PT |
 | Worker (F6, F7) | [main.py](../ai-worker/app/main.py) | Run, preview and report temp folders are always removed; the worker never falls back to `dev-internal-key` (constant-time comparison); `/v1/preview` checks the size before decoding. Production-style mounts the worker's `/tmp` as tmpfs |
 | Smaller items (§4) | [Program.cs](../backend/Cae.Backend/Program.cs) | Security headers (`nosniff`, `X-Frame-Options: DENY`, `CSP default-src 'none'; frame-ancestors 'none'; sandbox`, `Referrer-Policy`), HSTS outside Development, `/scalar` only in Development. `Cae:SecureCookies` marks the cookie `Secure` behind TLS (AWS); the local environments are plain HTTP, so it stays off there |

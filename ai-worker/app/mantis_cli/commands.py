@@ -692,6 +692,14 @@ def _print_telemetry(run: dict, execution: dict, s: dict, docs: list[dict]) -> N
         console.print(f"  {m.get('key')} ({m.get('provider')}): {m.get('calls')} call(s) · est. ${m.get('estUsd', 0):.4f}")
     console.print(f"[bold]Cost per document[/bold]   {_usd(c.get('allDocuments'))} all documents · {_usd(c.get('investigatedOnly'))} "
                   f"investigated only · {c.get('aiCreditsPerDocument') or 0} AI credits")
+    client = s.get("clientSide") or {}
+    if client.get("documents"):
+        reported = (f" It reported token counts for {client.get('tokensReported')} of them "
+                    f"({client.get('inputTokens', 0) + client.get('outputTokens', 0):,} tokens), without a cost."
+                    if client.get("tokensReported") else "")
+        console.print(f"[cyan]MCP · local:[/cyan] {client['documents']} document(s) were executed locally by an MCP client, on its own "
+                      "model and provider. The client doesn't send token or cost data to Mantis, so that spending isn't in the "
+                      f"figures above: it isn't missing, it's never sent.{reported}")
     if docs:
         t = Table(box=box.SIMPLE_HEAD)
         t.add_column("Document", overflow="fold", ratio=3)
@@ -699,7 +707,9 @@ def _print_telemetry(run: dict, execution: dict, s: dict, docs: list[dict]) -> N
             t.add_column(col, overflow="fold")
         for r in docs:
             t.add_row(r.get("documentName", ""), r.get("eventType") or "—", r.get("decision") or "—", r.get("reviewState") or "",
-                      f"{r.get('fieldsConfident', 0)}/{r.get('fieldsTotal', 0)}", f"{r.get('aiCredits', 0):.4f}", _ms(r.get("processingMs")))
+                      f"{r.get('fieldsConfident', 0)}/{r.get('fieldsTotal', 0)}",
+                      "not sent (MCP · local)" if str(r.get("usage", "")).startswith("client-") else f"{r.get('aiCredits', 0):.4f}",
+                      _ms(r.get("processingMs")))
         console.print(t)
 
 

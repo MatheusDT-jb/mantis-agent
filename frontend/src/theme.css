@@ -232,6 +232,8 @@ table.grid tr:hover td { background: var(--panel-alt); }
 .telemetry-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .telemetry-cols.two { grid-template-columns: minmax(0, 1fr); }
 .telemetry-note { background: var(--warning-soft); border-color: var(--warning); color: var(--text); flex-direction: row; align-items: center; gap: 8px; }
+.telemetry-note.client-side { background: var(--primary-soft); border-color: var(--primary); display: block; line-height: 1.5; }
+.tele-docs td.client-usage { font-style: italic; white-space: normal; }
 .tabs-inline { display: inline-flex; gap: 4px; }
 .stack-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--panel-alt); border: 1px solid var(--border); }
 .stack-part.ok, .legend-dot.ok { background: var(--success); }
@@ -389,22 +391,6 @@ table.grid.tele-docs td.doc-name { max-width: 240px; overflow: hidden; text-over
 .tour-card.welcome p { font-size: 14px; }
 .tour-logo { width: 48px; height: 48px; }
 .lang-btn { width: auto !important; padding: 0 6px; gap: 4px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; }
-
-/* Access tokens (planning/10 §2.5) */
-.token-created { border: 1px solid var(--border); border-left: 3px solid #d79b00; border-radius: 6px; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; background: var(--panel-alt); }
-.token-value { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); word-break: break-all; user-select: all; }
-.token-snippet { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); font-size: 11px; max-height: 180px; overflow: auto; }
-.token-form { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
-.token-form .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.token-form .field input, .token-form .field select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: inherit; }
-.scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px; margin: 6px 0; }
-.scope-item { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; font-size: 12px; cursor: pointer; }
-.token-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.token-item { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
-.token-item.revoked, .token-item.expired { opacity: 0.6; }
-.token-item .pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--panel-alt); border: 1px solid var(--border); }
-.token-item .pill.active { color: #2d7600; border-color: #82b366; }
-.token-item .pill.revoked, .token-item .pill.expired { color: #b20000; border-color: #b85450; }
 
 /* MCP (planning/11): runs started over MCP and steps handed to the client's AI */
 .status-icon.awaiting_client { color: var(--primary); }

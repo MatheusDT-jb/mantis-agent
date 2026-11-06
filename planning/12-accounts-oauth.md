@@ -1,10 +1,10 @@
 # 12 — User accounts, per-user data and OAuth (plan)
 
-**Status: U1 (accounts) and U3 (OAuth device flow + CLI) implemented; U2 (per-user data) moves into [13 — Runs and executions](./13-runs-and-executions.md) §4, which reshapes the same tables; U4 (MCP authorization), U5 (e2e) and U6 (remove personal tokens) are next. Decisions answered on 2026-11-05 (§9); what the implementation settled is in §10.** Three steps, each one built on the previous:
+**Status: U1 (accounts), U3 (OAuth device flow + CLI), U4 (MCP authorization) and U6 (personal tokens removed: OAuth only) implemented; U2 (per-user data) moves into [13 — Runs and executions](./13-runs-and-executions.md) §4, which reshapes the same tables; U5 (docs and e2e) follows each phase. Decisions answered on 2026-11-05 (§9); what the implementation settled is in §10.** Three steps, each one built on the previous:
 
 1. **Accounts.** Every user has a Mantis account (name, email and password), created in a few seconds by anyone. A Mantis account and a GitHub account are separate things: GitHub is only *linked* to an account to give it Copilot (and the profile photo).
 2. **Per-user data.** Every user sees only their own documents, golden records, runs, reviews, outputs, telemetry and settings. There is no sharing between users.
-3. **OAuth.** Mantis becomes its own OAuth authorization server. The `mantis` CLI (normal mode) and MCP clients sign in with it: a GitHub-style **device code** (URL + code) for the CLI, and the browser flow MCP clients already implement. The personal access tokens of [10 §2.2](./10-security.md) are only a **temporary bridge** until OAuth ships, and are then removed (phase U6). `mantis -simple` stays standalone: no Mantis sign-in at all, only GitHub for the models (§7).
+3. **OAuth.** Mantis becomes its own OAuth authorization server. The `mantis` CLI (normal mode) and MCP clients sign in with it: a GitHub-style **device code** (URL + code) for the CLI and for MCP clients without a browser, and the browser flow MCP clients already implement. The personal access tokens of [10 §2.2](./10-security.md) were only a **temporary bridge** until OAuth shipped, and were removed in phase U6 (§5). `mantis -simple` stays standalone: no Mantis sign-in at all, only GitHub for the models (§7).
 
 It builds on [10 — Security hardening](./10-security.md) (authentication on every `/api` endpoint, scopes, encryption) and changes how [11 — MCP interface](./11-mcp-interface.md) authenticates (§6).
 
@@ -31,8 +31,8 @@ flowchart LR
     web[Web UI<br/>cookie session]
     cli[mantis CLI<br/>device code]
     mcp[MCP clients<br/>auth code + PKCE]
+    mcpd[MCP clients without a browser<br/>device code: mantis-mcp]
     bridge[mantis mcp<br/>stdio bridge]
-    ci[Scripts / CI<br/>personal token: temporary]
   end
   subgraph backend[Mantis backend]
     acct[Accounts<br/>ASP.NET Core Identity]
@@ -49,7 +49,8 @@ flowchart LR
   as --> acct
   cli -- Bearer --> api
   mcp -- Bearer (aud=/mcp) --> mcpe
-  ci -- Bearer cae_pat_ --> api
+  mcpd -- "/oauth/device → code → /oauth/token" --> as
+  mcpd -- Bearer (aud=/mcp) --> mcpe
   api --> own
   mcpe --> own
   acct -. linked account .-> gh
@@ -76,7 +77,7 @@ Alternative considered: an external identity server container (e.g. Keycloak) wi
 | **Sign up** | Name, email, password (minimum 12 characters, checked against a common-password list). One step, **open to anyone** (D3), no confirmation email (D2); the user is signed in right after. Rate limited per IP |
 | **Sign in** | Email + password. Lockout after 5 failed attempts for 5 minutes |
 | **Forgot password** | Email (sent through Gmail, §2.2) with a one-time reset link |
-| **Account** | Profile; **GitHub / Copilot** (link, re-check, unlink: replaces today's *Sign in to Copilot* panel); **Connected devices** (§4.6); **Use in VS Code** (§6.1); **Access tokens** (temporary, §5); change password; delete account |
+| **Account** | Profile; **GitHub / Copilot** (link, re-check, unlink: replaces today's *Sign in to Copilot* panel); **Connected devices** (§4.6); **Use in VS Code** (§6.1) and the code sign-in for MCP clients without a browser (§6.2); change password; delete account. The temporary **Access tokens** were removed in U6 (§5) |
 
 - **GitHub is linked, not used to sign in** (D1). Linking uses the GitHub Device Flow that already works (`/api/auth/device/*`), now from the Account page of a signed-in account. It stores the GitHub token for Copilot and the GitHub profile (login, avatar).
 - **Header, top right:** the linked GitHub **avatar** next to the account name; without a linked GitHub account, the account's initials.
@@ -116,7 +117,7 @@ Strictly per user: there is no sharing between users, and no team or shared gold
 | Golden sets (+ records) | global, one active set | `GoldenSet.OwnerId`; **active set per owner** |
 | Runs (+ steps, documents, records, reviews, corrections, chat, artifacts) | global | `Run.OwnerId` (children follow their run) |
 | AI usage (telemetry) | per run | `AiUsage.OwnerId` (also covers usage without a run) |
-| Run settings, linked GitHub, access tokens, OAuth grants | per GitHub user | `UserId` (already, or new tables) |
+| Run settings, linked GitHub, OAuth grants | per GitHub user | `UserId` (already, or new tables) |
 | Audit events | free-text actor | `ActorUserId` added; the text actor stays for history |
 
 ### 3.2 Enforcement
@@ -197,10 +198,11 @@ Following the MCP authorization spec (revision 2026-07-28):
 |---|---|---|
 | `mantis-cli` | public, pre-registered | device code, refresh token |
 | `mantis-mcp-bridge` | public, pre-registered | device code, refresh token (the `mantis mcp` stdio bridge, §6) |
+| `mantis-mcp` | public, pre-registered, shown as *MCP client (code sign-in)* (U6, §6.2) | device code, refresh token; tokens bound to the MCP resource, so they work on `/mcp` only |
 | `mantis-vscode` | public, pre-registered (set by the *Use in VS Code* button, §6.1) | authorization code + PKCE with loopback redirects, refresh token |
 | Other MCP clients (Copilot CLI, Claude, …) | public, Client ID Metadata Document | authorization code + PKCE, refresh token |
 
-The **scopes are the ones from [10 §2.2](./10-security.md)** (`documents:read|write`, `golden:read|write`, `runs:read|write`, `reviews:write`, `chat`, `telemetry:read`) plus `offline_access` for refresh tokens. A cookie, an OAuth token or (while it exists, §5) a personal token gives the **same claims** (user id plus scopes), so the authorization policies don't care how the user signed in.
+The **scopes are the ones from [10 §2.2](./10-security.md)** (`documents:read|write`, `golden:read|write`, `runs:read|write`, `reviews:write`, `chat`, `telemetry:read`) plus `offline_access` for refresh tokens. A cookie or an OAuth token gives the **same claims** (user id plus scopes), so the authorization policies don't care how the user signed in.
 
 ### 4.5 Tokens
 
@@ -215,17 +217,22 @@ Changing or resetting the password, or deleting the account, revokes every grant
 
 ### 4.6 Connected devices
 
-The Account page lists every grant: client, when it was approved, last use, approximate location (IP) and scopes. **Revoke** ends it on the next request. This is what replaces the personal tokens (§5).
+The Account page lists every grant: client, when it was approved, last use, approximate location (IP) and scopes. **Revoke** ends it on the next request. This replaced the personal tokens (§5).
 
 ---
 
-## 5. Personal access tokens: temporary, then removed
+## 5. Personal access tokens: removed (U6)
 
-The direction is **OAuth on the platform, not tokens** (D7, D11). [10 §2.2–2.5](./10-security.md) personal tokens (`cae_pat_…`) are only a bridge for the time before OAuth ships:
+The direction is **OAuth on the platform, not tokens** (D7, D11). The personal tokens of [10 §2.2–2.5](./10-security.md) (`cae_pat_…`, built in 10 S3) were only a bridge for the time before OAuth shipped: same scopes, expiry required, accepted by REST and, behind `Cae:Mcp:AllowPersonalTokens`, by `/mcp`.
 
-- **Build them only if needed:** if MCP phase M0 of [11](./11-mcp-interface.md) starts before U3/U4, personal tokens give it authentication in the meantime. If OAuth is ready first, skip them.
-- **While they exist:** same scopes, expiry required, created from the Account page and labelled *Temporary: use `mantis -auth` / Use in VS Code instead*. They're accepted by REST and, behind `Mcp:AllowPersonalTokens` (on only until U4 ships), by `/mcp`.
-- **Removal (phase U6):** once the CLI (U3) and MCP (U4) use OAuth, the Account page warns token owners; after the last use is older than an agreed period, the `AccessToken` table, its handler, the setting and the UI are deleted. Automation then uses OAuth too (the device flow once, then the refresh token).
+**Removed in U6** (OAuth only), once the CLI (U3) and MCP (U4) used OAuth:
+
+- **UI:** the key icon in the header and its *Access tokens* window, and the *Use an access token instead* fallback of the *VS Code (MCP)* card.
+- **API:** `GET`/`POST /api/me/tokens` and `DELETE /api/me/tokens/{id}` (now `404`); `cae_pat_` bearer authentication on `/api` and `/mcp` (a `cae_pat_…` token now gets `401 invalid_token`); the `Cae:Mcp:AllowPersonalTokens` setting.
+- **Data:** the `AccessTokens` table, dropped by the migration `RemovePersonalTokens` (SQLite and PostgreSQL). Existing personal tokens stop working.
+- **Code:** `AccessTokens.cs` and `TokenEndpoints.cs` are gone; what stays (scopes, the scope policies, the `Mantis` policy scheme that sends a Bearer header to OpenIddict validation and everything else to the cookie, the `401`/MCP challenge) lives in [Authentication.cs](../backend/Cae.Backend/Infrastructure/Security/Authentication.cs).
+
+Automation uses OAuth too: the CLI's device flow for `/api`, and for MCP clients without a browser the `mantis-mcp` code sign-in (§6.2).
 
 ---
 
@@ -238,7 +245,8 @@ The direction is **OAuth on the platform, not tokens** (D7, D11). [10 §2.2–2.
 | Audience | Tokens issued for `resource=…/mcp` are accepted **only** by `/mcp`, and `/api` tokens only by `/api`. A token for one is rejected by the other (RFC 8707 audience binding) |
 | Insufficient scope | `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`, so the client can ask for more |
 | stdio clients | The spec says stdio servers take credentials from the environment. `mantis mcp` (the stdio bridge in [11 M5](./11-mcp-interface.md)) uses the **CLI's device-flow tokens** (its own `mantis-mcp-bridge` grant), so stdio clients also get the URL + code sign-in |
-| Personal tokens | Only while `Mcp:AllowPersonalTokens=true`, until U4 (§5) |
+| Clients without a browser | The `mantis-mcp` client: device flow (URL + code), tokens bound to the MCP resource (§6.2) |
+| Personal tokens | None: removed in U6 (§5); a `cae_pat_…` token gets `401 invalid_token` |
 | Owner | Every MCP tool runs as the token's user, so per-user isolation (§3) applies unchanged |
 
 ### 6.1 *Use in VS Code* (D9)
@@ -253,7 +261,24 @@ The user registers in the normal interface, then installs Mantis in VS Code from
 
 The configuration holds **no secret**: on the first connection VS Code sees the `401`, reads the protected resource metadata, opens the browser on the Mantis approval page, and keeps the tokens in its own secret storage. The URL must be stable, so this relies on the fixed MCP port and nginx route of [11 M0](./11-mcp-interface.md) (the Development backend port changes at every start).
 
-**As built (U4):** *Account → Connected devices → VS Code (MCP)* has the three options above ([AccountModal.tsx](../frontend/src/account/AccountModal.tsx) `VsCodeMcp`, [mcpConfig.ts](../frontend/src/mcpConfig.ts)). The entry is only `{"name": "mantis", "type": "http", "url": "<mcp url>"}`: VS Code identifies itself with its own Client ID Metadata Document (`https://vscode.dev/oauth/client-metadata.json`), so no `oauth.clientId` and no `mantis-vscode` client are needed (§10.1). A collapsed *Use an access token instead* section keeps the personal-token variant (a *Create a token* button and the same options with `Authorization: Bearer ${input:mantis-token}` and a password input) for clients without OAuth.
+**As built (U4):** *Account → Connected devices → VS Code (MCP)* has the three options above ([AccountModal.tsx](../frontend/src/account/AccountModal.tsx) `VsCodeMcp`, [mcpConfig.ts](../frontend/src/mcpConfig.ts)). The entry is only `{"name": "mantis", "type": "http", "url": "<mcp url>"}`: VS Code identifies itself with its own Client ID Metadata Document (`https://vscode.dev/oauth/client-metadata.json`), so no `oauth.clientId` and no `mantis-vscode` client are needed (§10.1). Since U6 the card is **OAuth only**: the install links, `mcp.json` and `code --add-mcp` hold just the URL, and a collapsible *Clients without a browser* section explains the code sign-in of §6.2.
+
+### 6.2 MCP clients without a browser (U6)
+
+Terminal agents, remote machines and other MCP clients that can't open a browser sign in with a code, like the CLI, through the pre-registered public client **`mantis-mcp`** ([OAuthServer.cs](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs) `MantisOAuth.McpDeviceClientId`):
+
+1. `POST /oauth/device` with `client_id=mantis-mcp` returns a link and a code.
+2. The user opens `<app>/device`, signs in if needed and approves the code; the page says *This sign-in only works on the Mantis MCP server*.
+3. The client polls `POST /oauth/token` with `grant_type=urn:ietf:params:oauth:grant-type:device_code`, then keeps the session alive with the refresh token.
+
+| Topic | As built |
+|---|---|
+| Audience | Approving binds the tokens to the MCP resource (RFC 8707): they work on `/mcp` only and `/api` refuses them |
+| Scopes | The requested resource scopes, or the MCP workflow set when none, plus `offline_access` |
+| Lifetimes | Access token 1 day; refresh token 30 days, rotating (§4.5) |
+| Grant | Listed as *MCP client (code sign-in)* in *Account → Connected devices*, where it can be revoked |
+| Other clients | VS Code keeps authorization code + PKCE (§6.1); the CLI (`mantis-cli`, device flow, `/api` only) is unchanged |
+| Harness | `e2e/mcp-client.mjs` without `--token` signs in this way (it prints a link and a code); e2e `6-mcp.mjs` approves the code through `POST /api/oauth/verify` with the account's session |
 
 ---
 
@@ -283,7 +308,7 @@ The configuration holds **no secret**: on the first connection VS Code sees the 
 | **U3 — OAuth server + CLI** | §4 (device flow, `/device` page, 1-day access tokens, refresh rotation, revocation, connected devices, metadata) and §7 (`mantis -auth`, `-simple -auth`, standalone `-simple`, `-logout`) | U1 (U2 for meaningful scopes) | `mantis -auth` → approve in the browser → `mantis -r` and `-tel` work with OAuth tokens; revoking the device stops the CLI on its next call; `mantis -simple -r` runs with the app stopped |
 | **U4 — MCP authorization** | §6: protected resource metadata, audience binding, authorization code + PKCE, `mantis-vscode` and Client ID Metadata Documents, scope challenges, *Use in VS Code* (§6.1), `mantis mcp` bridge tokens; replaces the personal-token prerequisite of [11 M0](./11-mcp-interface.md) | U3, 11 M0 | *Install in VS Code* → VS Code connects, opens the browser, the user approves, and tools run as that user; a `/api` token is rejected by `/mcp` |
 | **U5 — Docs and e2e** | README, planning 03/09/10/11, diagrams; e2e: sign-up, password reset (log sender), device approval driven by Playwright, the isolation matrix, MCP discovery | U3, U4 | The e2e report covers accounts, isolation, the device flow and MCP sign-in |
-| **U6 — Remove personal tokens** | §5: warn owners, then delete the table, handler, `Mcp:AllowPersonalTokens` and the UI | U3, U4 | No code path accepts `cae_pat_…` anymore |
+| **U6 — Remove personal tokens** | §5: delete the table, handler, `Mcp:AllowPersonalTokens` and the UI; the `mantis-mcp` code sign-in for MCP clients without a browser (§6.2) | U3, U4 | **Done:** no code path accepts `cae_pat_…` anymore |
 
 U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in either order once U1 is done.
 
@@ -299,11 +324,11 @@ U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in
 | D4 | Existing rows without a matching account (`seed`, `demo`, `anonymous`) | **The first account created after the upgrade**, once, audited |
 | D5 | Sample data in the Initial profile | **Per account on creation** |
 | D6 | Sharing data between users | **Not available**, and not planned |
-| D7 | Access token format | **Reference tokens.** Personal tokens are only temporary: the goal is OAuth on the platform (§5) |
+| D7 | Access token format | **Reference tokens.** Personal tokens were only temporary (removed in U6): the goal is OAuth on the platform (§5) |
 | D8 | Lifetimes | **Access token 1 day**; refresh token 30 days sliding and rotating; device code 10 minutes |
 | D9 | MCP clients | **Users register in the normal interface**, then connect MCP clients to their account; an **Install in VS Code** button (plus `mcp.json` download and `code --add-mcp`) sets everything up (§6.1). Pre-registered `mantis-vscode` and Client ID Metadata Documents; no Dynamic Client Registration |
 | D10 | `-simple` | **Standalone**: no Mantis sign-in, only GitHub for the models (`mantis -simple -auth`); runs without the application (§7) |
-| D11 | Personal tokens on `/mcp` | **Behind `Mcp:AllowPersonalTokens` only until OAuth ships (U4)**, then removed (U6) |
+| D11 | Personal tokens on `/mcp` | **Behind `Mcp:AllowPersonalTokens` only until OAuth ships (U4)**, then removed (U6, done: §5) |
 | D12 | Where accounts and OAuth live | **In the backend** (Identity + OpenIddict). The AWS mapping (Cognito federated to the corporate IdP, [05](./05-aws-architecture.md)) is revisited in U5 |
 
 ---
@@ -316,7 +341,7 @@ U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in
 | Passwords | At least 12 characters; refused when common (a short list), too repetitive or sequential, or containing the email's local part |
 | Rate limits | Sign-up, sign-in and the password endpoints: 20 per minute per client IP (`Cae:AuthRequestsPerMinute`); code look-ups on /device: 10 per minute per user. Behind a proxy every client shares the proxy's IP until forwarded headers are configured (AWS) |
 | Email | Sent in the background (`EmailOutbox`), so *forgot password* takes the same time whether or not the email has an account; at most 3 reset emails per account per hour. Gmail through AppHost parameters; without them the link goes to the backend log in Development and, a deviation from §2.2, in **local Production-style** too (`Email:AllowLogFallback`, set by the AppHost) so the environment starts before Gmail is set up. Cloud environments must configure a sender |
-| Pre-account users (§2.4) | Linking a GitHub account that belongs to a user row from before accounts takes the row over: Run settings and personal tokens move to the account and the old row is removed. D4 (seed/demo rows to the first account) comes with U2, when rows get owners |
+| Pre-account users (§2.4) | Linking a GitHub account that belongs to a user row from before accounts takes the row over: its Run settings move to the account and the old row is removed. D4 (seed/demo rows to the first account) comes with U2, when rows get owners |
 | OAuth server | OpenIddict 7, EF Core stores in the same database; device flow and refresh tokens; **reference** access tokens (1 day) and refresh tokens (30 days, sliding, rotating, with OpenIddict's 30-second reuse leeway); authorization entry validation, so revoking a device stops its access token on the next request |
 | Issuer | Development: the fixed `https://mantis.localhost/` (`Cae:OAuthIssuer` overrides it), so CLI sign-ins survive the random ports of every start; elsewhere the public URL. The endpoint URLs in the metadata come from the request host. U4 needs the stable MCP URL anyway |
 | Keys | An RSA signing key and an AES encryption key, generated once and stored in `data/oauth/keys.bin`, protected by Data Protection (whose key ring is encrypted with the master key). If they can't be read anymore (new master key), new keys are created and devices sign in again |
@@ -333,12 +358,12 @@ U1 and U2 are what turn "accounts" into "your own data". U3 and U4 can follow in
 |---|---|
 | Flow | OpenIddict authorization endpoint at `/oauth/authorize` (+ `/api/oauth/authorize` for the consent page), authorization code + **PKCE S256 only** (`plain` removed), refresh tokens. `GET /oauth/authorize` is validated by OpenIddict (client, redirect URI, PKCE, resource) and redirects to the web UI's `/authorize` page with the same parameters; that page shows the sign-in first when needed, then the consent ([AuthorizeConsent.tsx](../frontend/src/account/AuthorizeConsent.tsx)) |
 | Consent | `GET /api/oauth/authorize?…` describes the request (client name, metadata-document host, return address, scopes); `POST` approves or denies (session cookie + `X-CAE-Client`, like every UI call). Because `fetch` can't follow a redirect to the client's loopback address, OpenIddict's authorization response on that path is returned as JSON `{redirect}` ([`AuthorizeApiResponseAsJson`](../backend/Cae.Backend/Infrastructure/Security/OAuthServer.cs)) and the page navigates. Deny → `error=access_denied` to the client. Server-side Copilot (`copilot` scope) is an opt-in checkbox |
-| Grants | Approving creates (or updates) **one permanent authorization per account and client**, so *Connected devices* lists it and Revoke ends its tokens. Granted: the requested resource scopes (the `mcp-workflow` preset when none), `offline_access`, and the MCP resource |
+| Grants | Approving creates (or updates) **one permanent authorization per account and client**, so *Connected devices* lists it and Revoke ends its tokens. Granted: the requested resource scopes (the MCP workflow scopes when none), `offline_access`, and the MCP resource |
 | Issuer | `Cae:OAuthIssuer`, else the origin of `Cae:Mcp:Url` (Dev `http://localhost:8765/`, Production-style `http://localhost:8088/`), so the authorization server metadata is served next to `/mcp` at a stable address. CLI sign-ins made with the old Development issuer (`https://mantis.localhost/`) must sign in again once |
-| Discovery | `/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="<mcp-workflow>"` (also for a CLI token, the browser session, a revoked or wrong-audience token: always 401 there, never 403). The metadata's `resource` is `Cae:Mcp:Url` exactly: VS Code requires it to match the URL it connects to, so clients must use that URL (the one the card shows), not a proxied one. RFC 8414 metadata adds `client_id_metadata_document_supported: true`; no `registration_endpoint` |
+| Discovery | `/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="<MCP workflow scopes>"` (also for a CLI token, the browser session, a revoked or wrong-audience token: always 401 there, never 403). The metadata's `resource` is `Cae:Mcp:Url` exactly: VS Code requires it to match the URL it connects to, so clients must use that URL (the one the card shows), not a proxied one. RFC 8414 metadata adds `client_id_metadata_document_supported: true`; no `registration_endpoint` |
 | Clients | VS Code and VS Code Insiders are pre-registered from copies of their metadata documents (client id = the document URL, redirects `http://127.0.0.1:33418/` and `https://[insiders.]vscode.dev/redirect`), so they sign in without the server fetching anything. Any other `https` client id is registered from its document on first use and refreshed after a day ([ClientMetadataDocuments.cs](../backend/Cae.Backend/Infrastructure/Security/ClientMetadataDocuments.cs)): the document must name the same `client_id`, be a public client with the code grant, and list 1–10 `https` or loopback redirect URIs. The fetch is guarded (https only, public addresses checked on the connected socket, no redirects, no proxy, 5 s, 64 KB). `Cae:Mcp:AllowClientMetadataDocuments=false` turns it off. `mantis-vscode` (§4.4) was not needed |
-| Audience | MCP tokens carry the MCP resource (RFC 8707, `RegisterResources`). `/mcp` accepts only those (or a personal token, below); a middleware drops an MCP token's identity everywhere else, so `/api` answers 401 |
+| Audience | MCP tokens carry the MCP resource (RFC 8707, `RegisterResources`). `/mcp` accepts only those; a middleware drops an MCP token's identity everywhere else, so `/api` answers 401 |
 | Scopes | Checked per tool: a missing scope is a tool error `insufficient_scope` naming the scopes, not an HTTP 403 step-up challenge (the MCP transport is stateless, one endpoint for every tool) |
-| Personal tokens | The fallback: accepted by `/mcp` while `Cae:Mcp:AllowPersonalTokens` (default true). Removal stays U6 |
-| Rate limit | Per personal token, else per account + client of the OAuth grant, else per address |
-| Tests | [McpOAuthTests.cs](../backend/Cae.Backend.Tests/McpOAuthTests.cs) (discovery, the full VS Code flow, PKCE, deny, audience both ways, revocation, metadata documents, the address filter); e2e `6-mcp.mjs` *Sign-in with OAuth* signs in through the real consent page with VS Code's client id and a listener on 127.0.0.1:33418, then runs the whole MCP suite on that token |
+| Personal tokens | Removed in U6 (§5): `/mcp` is OAuth only ([McpAuthorization.cs](../backend/Cae.Backend/Mcp/McpAuthorization.cs)). A Bearer token that authenticates nobody gets `401 invalid_token` on `/api` and the MCP challenge (with `resource_metadata`) on `/mcp` ([Authentication.cs](../backend/Cae.Backend/Infrastructure/Security/Authentication.cs) `ApiAuthorizationResultHandler`). Clients without a browser use `mantis-mcp` (§6.2) |
+| Rate limit | Per account + client of the OAuth grant, else per address |
+| Tests | [McpOAuthTests.cs](../backend/Cae.Backend.Tests/McpOAuthTests.cs) (discovery, the full VS Code flow, PKCE, deny, audience both ways, revocation, metadata documents, the address filter, the `mantis-mcp` code sign-in, former personal tokens refused); e2e `6-mcp.mjs` *Sign-in with OAuth* signs in through the real consent page with VS Code's client id and a listener on 127.0.0.1:33418, then runs the whole MCP suite on that token; its other MCP clients sign in with the `mantis-mcp` device flow |

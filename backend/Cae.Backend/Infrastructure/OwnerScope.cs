@@ -3,8 +3,8 @@ using Cae.Data;
 namespace Cae.Backend.Infrastructure;
 
 /// <summary>
-/// The owner the database filters on (planning/13 §4). Inside a request: the signed-in account (cookie, OAuth or
-/// personal token); anonymous requests see nothing. Worker callbacks (<c>/internal</c>, guarded by the internal key)
+/// The owner the database filters on (planning/13 §4). Inside a request: the signed-in account (cookie or OAuth
+/// token); anonymous requests see nothing. Worker callbacks (<c>/internal</c>, guarded by the internal key)
 /// and code outside a request (startup jobs, background services) see every account's rows.
 /// </summary>
 public sealed class HttpOwnerScope(IHttpContextAccessor accessor) : IOwnerScope

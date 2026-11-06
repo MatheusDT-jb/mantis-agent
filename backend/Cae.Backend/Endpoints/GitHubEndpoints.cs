@@ -26,7 +26,7 @@ public static class GitHubEndpoints
     {
         var g = app.MapGroup("/api/github").WithTags("GitHub link");
         // Linking stores a GitHub credential on the account: the browser session only, never a CLI or MCP token.
-        var link = g.MapGroup("").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        var link = g.MapGroup("").RequireAuthorization(AuthSetup.CookieOnlyPolicy);
 
         link.MapGet("/config", (GitHubClient gh) => Results.Ok(new { deviceFlowEnabled = gh.DeviceFlowEnabled, patEnabled = true }));
 
@@ -92,7 +92,7 @@ public static class GitHubEndpoints
 
     /// <summary>
     /// Links a GitHub account to <paramref name="userId"/>. A GitHub account linked to another Mantis account is refused
-    /// (409). A user row from before accounts (GitHub only, no password) is taken over: its settings and personal tokens
+    /// (409). A user row from before accounts (GitHub only, no password) is taken over: its settings
     /// move to this account and the old row is removed (planning/12 §2.4).
     /// </summary>
     private static async Task<IResult> LinkAsync(Guid userId, string token, string kind, IServiceProvider sp, CancellationToken ct)
@@ -114,7 +114,6 @@ public static class GitHubEndpoints
             if (other.PasswordHash is not null)
                 return AuthEndpoints.Error(409, "This GitHub account is linked to another Mantis account. Unlink it there first.", "github_taken");
             user.SettingsJson ??= other.SettingsJson;
-            await db.AccessTokens.Where(t => t.UserId == other.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.UserId, userId), ct);
             db.Users.Remove(other);
             audit.Add(UserClaims.Actor(user), "account.github_claimed", "User", userId.ToString(), new { legacyUserId = other.Id, login = ghUser.Login });
             await db.SaveChangesAsync(ct);

@@ -26,7 +26,7 @@ public static class AccountRules
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
 }
 
-/// <summary>The user behind a request: the cookie and personal tokens carry NameIdentifier, OAuth tokens carry "sub".</summary>
+/// <summary>The user behind a request: the cookie carries NameIdentifier, OAuth tokens carry "sub".</summary>
 public static class UserClaims
 {
     public const string Stamp = "cae:stamp";
@@ -128,16 +128,14 @@ public static class AccountSession
 public static class AccountGrants
 {
     /// <summary>
-    /// Ends every device and token of an account: OAuth grants and their tokens, and personal tokens
-    /// (password change or reset, account deletion; planning/12 §2.2, §4.5).
+    /// Ends every device of an account: OAuth grants and their tokens (password change or reset, account deletion;
+    /// planning/12 §2.2, §4.5).
     /// </summary>
     public static async Task RevokeAllAsync(IServiceProvider sp, CaeDbContext db, Guid userId, CancellationToken ct)
     {
         var subject = userId.ToString();
         await sp.GetRequiredService<IOpenIddictAuthorizationManager>().RevokeBySubjectAsync(subject, ct);
         await sp.GetRequiredService<IOpenIddictTokenManager>().RevokeBySubjectAsync(subject, ct);
-        await db.AccessTokens.Where(t => t.UserId == userId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, DateTime.UtcNow), ct);
     }
 }
 
