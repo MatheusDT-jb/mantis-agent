@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Cae.Backend.Infrastructure;
 using Cae.Backend.Infrastructure.Email;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
@@ -17,7 +18,7 @@ namespace Cae.Backend.Tests;
 [Collection("api")]
 public class AccountTests
 {
-    private const string Password = "correct horse battery staple";
+    private const string Password = "a quiet harbor waits at seven";
 
     private sealed class CapturedEmails : IEmailSender
     {
@@ -103,6 +104,71 @@ public class AccountTests
         // Without the UI's header, a cookie-style POST is refused (CSRF guard).
         using var noHeader = host.Factory.CreateClient();
         Assert.Equal(HttpStatusCode.BadRequest, (await noHeader.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = Password })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Breached_guessable_and_personal_passwords_are_refused()
+    {
+        using var host = Host();
+        using var c = Browser(host);
+        foreach (var (password, code) in new[]
+                 {
+                     ("wtfwtfwtf123", "password_too_common"),                  // in the breached-password list
+                     ("correct horse battery staple", "password_too_common"),  // a famous passphrase (listed without spaces)
+                     ("P@ssw0rd2026!", "password_too_common"),                 // leetspeak common word + digits/symbols
+                     ("Dragon123456", "password_too_common"),
+                     ("Mantis2026!!!", "password_too_common"),                 // the service's name
+                     ("abcabcabcabc", "password_too_common"),                  // repeated block
+                     ("2026-2026-2026", "password_too_common"),
+                     ("Bruno2026!!!!", "password_has_name"),                   // the account's own name
+                 })
+        {
+            var r = await c.PostAsJsonAsync("/api/auth/signup", new { name = "Bruno Lima", email = "b.lima@example.com", password });
+            Assert.True(r.StatusCode == HttpStatusCode.BadRequest, $"{password}: {r.StatusCode}");
+            Assert.Equal(code, Code(await Json(r)));
+        }
+        foreach (var good in new[] { "a quiet harbor waits at seven", "Lima beans grow by the old fence", "x7#Qm2!vRt9&Lp" })
+        {
+            using var fresh = Browser(host);
+            var r = await fresh.PostAsJsonAsync("/api/auth/signup", new { name = "Bruno Lima", email = $"{Guid.NewGuid():N}@example.com", password = good });
+            Assert.True(r.StatusCode == HttpStatusCode.OK, $"{good}: {await r.Content.ReadAsStringAsync()}");
+        }
+    }
+
+    [Fact]
+    public async Task Password_hashes_are_encrypted_at_rest_and_older_hashes_are_upgraded_at_sign_in()
+    {
+        using var host = Host();
+        (await SignedUpAsync(host)).Dispose();
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+            Assert.All(await EncryptionMigrationTests.RawPasswordHashesAsync(db), h => Assert.StartsWith(FieldEncryption.Prefix, h));
+            var user = await db.Users.SingleAsync();
+            Assert.Equal(AccountRules.HashIterations, Iterations(user.PasswordHash!));
+
+            // An account whose hash was made with fewer iterations (the old default) signs in and gets the stronger hash.
+            user.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<User>().HashPassword(user, Password);
+            Assert.Equal(100_000, Iterations(user.PasswordHash));
+            await db.SaveChangesAsync();
+        }
+        using var c = Browser(host);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = Password })).StatusCode);
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CaeDbContext>();
+            Assert.Equal(AccountRules.HashIterations, Iterations((await db.Users.AsNoTracking().SingleAsync()).PasswordHash!));
+        }
+        Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+    }
+
+    /// <summary>Identity's V3 hash: 0x01, PRF (uint32 BE), iteration count (uint32 BE), salt size, salt, subkey.</summary>
+    private static int Iterations(string hash)
+    {
+        var b = Convert.FromBase64String(hash);
+        Assert.Equal(0x01, b[0]);
+        Assert.Equal(2, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(1))); // HMAC-SHA512
+        return System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(5));
     }
 
     [Fact]

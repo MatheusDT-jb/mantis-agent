@@ -19,6 +19,8 @@ public static class AccountRules
     public const int MaxName = 100;
     public const int MaxEmail = 256;
     public const int MaxFailedSignIns = 5;
+    /// <summary>PBKDF2-HMAC-SHA512 iterations (Identity's V3 format), the OWASP 2023 recommendation.</summary>
+    public const int HashIterations = 210_000;
     public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan ResetLinkLifetime = TimeSpan.FromHours(1);
     /// <summary>Reset emails per address per hour (on top of the per-IP limit).</summary>
@@ -42,23 +44,44 @@ public static class UserClaims
     public static string Actor(User u) => u.Email ?? u.GitHubLogin ?? u.Id.ToString();
 }
 
-/// <summary>Password checks beyond the length (planning/12 §2.1): common, guessable or containing the email.</summary>
+/// <summary>
+/// Password checks beyond the length (planning/12 §2.1, NIST SP 800-63B §5.1.1.2): known breached or common passwords,
+/// a common word with digits or symbols around it (also in leetspeak, like <c>P@ssw0rd2026!</c>), repeated or sequential
+/// characters, and the account's own email or name, or the service's name.
+/// </summary>
 public sealed class PasswordRules : IPasswordValidator<User>
 {
-    private static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "password1234", "password12345", "password123456", "passwordpassword", "password1234567", "p@ssword1234", "p@ssw0rd1234",
-        "123456789012", "1234567890123", "12345678901234", "123456123456", "123123123123", "111111111111", "000000000000",
-        "qwertyuiopas", "qwerty123456", "qwertyuiop123", "qwertyqwerty", "1q2w3e4r5t6y", "1qaz2wsx3edc", "asdfghjklqwe",
-        "iloveyou1234", "abc123456789", "abcdefghijkl", "aaaaaaaaaaaa", "letmein12345", "welcome12345", "welcome123456",
-        "administrator", "admin1234567", "adminadmin12", "changeme1234", "default12345", "football1234", "baseball1234",
-        "sunshine1234", "princess1234", "dragon123456", "monkey123456", "master123456", "superman1234", "trustno11234",
-        "mantis123456", "mantismantis", "mantis@12345", "btgpactual123", "btgpactual1234", "btg123456789",
-        "senha1234567", "senha12345678", "senhasenha12", "minhasenha123", "mudar1234567", "brasil123456",
-    };
+    /// <summary>
+    /// The 72,540 entries of 12 to 64 characters (lowercased) of SecLists' <c>Pwdb_top-1000000</c> and
+    /// <c>xato-net-10-million-passwords-1000000</c> (MIT, github.com/danielmiessler/SecLists), plus the common words
+    /// below. Loaded once, on the first password that is set.
+    /// </summary>
+    private static readonly Lazy<HashSet<string>> Known = new(Load);
+
+    /// <summary>Short common words and service names: a password that is only one of them plus digits/symbols is refused.</summary>
+    private static readonly string[] CommonWords =
+    [
+        "password", "passw", "pass", "senha", "minhasenha", "mudar", "admin", "administrator", "root", "user", "login",
+        "welcome", "letmein", "changeme", "default", "secret", "master", "qwerty", "qwertyuiop", "asdfgh", "zxcvbn",
+        "iloveyou", "princess", "sunshine", "football", "baseball", "dragon", "monkey", "superman", "batman", "trustno",
+        "brasil", "brazil", "flamengo", "corinthians", "palmeiras", "saopaulo", "abc", "abcd", "abcdef",
+        "mantis", "btg", "pactual", "btgpactual", "case", "teste", "test",
+    ];
 
     private static readonly string[] Sequences =
-        ["01234567890123456789", "98765432109876543210", "abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjklzxcvbnm"];
+        ["01234567890123456789", "98765432109876543210", "abcdefghijklmnopqrstuvwxyz", "zyxwvutsrqponmlkjihgfedcba",
+         "qwertyuiopasdfghjklzxcvbnm", "1qaz2wsx3edc4rfv5tgb6yhn", "1q2w3e4r5t6y7u8i9o0p"];
+
+    private static HashSet<string> Load()
+    {
+        var set = new HashSet<string>(CommonWords, StringComparer.Ordinal);
+        using var stream = typeof(PasswordRules).Assembly.GetManifestResourceStream("Cae.CommonPasswords.txt.gz")
+            ?? throw new InvalidOperationException("The common-password list is missing from the build");
+        using var reader = new StreamReader(new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Decompress));
+        while (reader.ReadLine() is { } line)
+            if (line.Length > 0) set.Add(line);
+        return set;
+    }
 
     public Task<IdentityResult> ValidateAsync(UserManager<User> manager, User user, string? password)
     {
@@ -66,18 +89,59 @@ public sealed class PasswordRules : IPasswordValidator<User>
         var p = password ?? "";
         if (p.Length > AccountRules.MaxPassword)
             errors.Add(new IdentityError { Code = "PasswordTooLong", Description = $"Use at most {AccountRules.MaxPassword} characters." });
-        var lower = p.Trim().ToLowerInvariant();
-        if (Common.Contains(lower) || lower.Distinct().Count() < 4 || Sequences.Any(s => s.Contains(lower)))
+        var lower = p.Normalize(System.Text.NormalizationForm.FormKC).Trim().ToLowerInvariant();
+        var compact = new string(lower.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        var core = Core(compact);
+        if (IsCommon(lower, compact, core))
             errors.Add(new IdentityError
             {
                 Code = "PasswordTooCommon",
                 Description = "This password is too common or too easy to guess. A sentence you remember works well.",
             });
-        var local = user.Email?.Split('@')[0];
-        if (local is { Length: >= 4 } && lower.Contains(local.ToLowerInvariant()))
+        var local = user.Email?.Split('@')[0].ToLowerInvariant();
+        if (local is { Length: >= 4 } && (lower.Contains(local) || Unleet(compact).Contains(local)))
             errors.Add(new IdentityError { Code = "PasswordHasEmail", Description = "Don't use your email address in the password." });
+        else if (NameParts(user.Name).Any(n => core == n || core == string.Concat(NameParts(user.Name))))
+            errors.Add(new IdentityError { Code = "PasswordHasName", Description = "Don't build the password from your name." });
         return Task.FromResult(errors.Count == 0 ? IdentityResult.Success : IdentityResult.Failed([.. errors]));
     }
+
+    private static bool IsCommon(string lower, string compact, string core)
+    {
+        var known = Known.Value;
+        return known.Contains(lower) || known.Contains(compact) || known.Contains(Unleet(compact))
+            || compact.Distinct().Count() < 4
+            || Sequences.Any(s => s.Contains(compact))
+            || IsRepeat(new string(compact.Where(char.IsLetterOrDigit).ToArray()))
+            || (core.Length > 0 && (known.Contains(core) || IsRepeat(core)));
+    }
+
+    /// <summary>The letters left after leetspeak is undone and the digits/symbols around them are dropped: "P@ssw0rd2026!" → "password".</summary>
+    private static string Core(string compact)
+    {
+        int a = 0, b = compact.Length;
+        while (a < b && !char.IsLetter(compact[a]) && compact[a] != '@' && compact[a] != '$') a++;
+        while (b > a && !char.IsLetter(compact[b - 1])) b--;
+        return new(Unleet(compact[a..b]).Where(char.IsLetter).ToArray());
+    }
+
+    private static string Unleet(string s) => string.Create(s.Length, s, (span, src) =>
+    {
+        for (var i = 0; i < src.Length; i++)
+            span[i] = src[i] switch { '0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's', '7' => 't', '@' => 'a', '$' => 's', '!' => 'i', _ => src[i] };
+    });
+
+    /// <summary>A short block repeated: "abcabcabcabc", "lolololol".</summary>
+    private static bool IsRepeat(string s)
+    {
+        for (var n = 1; n <= s.Length / 2; n++)
+            if (s.Length % n == 0 && string.Concat(Enumerable.Repeat(s[..n], s.Length / n)) == s) return true;
+        return false;
+    }
+
+    private static IEnumerable<string> NameParts(string? name) =>
+        (name ?? "").Normalize(System.Text.NormalizationForm.FormKC).ToLowerInvariant()
+            .Split([' ', '-', '.', '_'], StringSplitOptions.RemoveEmptyEntries).Where(n => n.Length >= 3);
 }
 
 /// <summary>The browser session: an HTTP-only cookie bound to the account's security stamp.</summary>

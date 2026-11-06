@@ -13,7 +13,7 @@ namespace Cae.Backend.Tests;
 [Collection("api")]
 public class RunsTests
 {
-    private const string Password = "correct horse battery staple";
+    private const string Password = "a quiet harbor waits at seven";
     private const string Csv = "emissor,cnpj,isin,ticker,classe,status\nBANCO MERIDIONAL,12.345.678/0001-90,BRBMRDACNPR7,BMRD4,PN,ATIVO\n";
     private const string McpScopes = "documents:read documents:write golden:read golden:write runs:read runs:write reviews:write telemetry:read";
 

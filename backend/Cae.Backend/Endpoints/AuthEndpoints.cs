@@ -29,8 +29,10 @@ public static class AuthEndpoints
     public record ProfileRequest(string? Name);
     public record DeleteRequest(string? Password);
 
-    /// <summary>A hash to verify against when the email is unknown, so both cases take the same time.</summary>
-    private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<User>().HashPassword(new User(), Guid.NewGuid().ToString()));
+    /// <summary>A hash to verify against when the email is unknown, so both cases take the same time (same iterations).</summary>
+    private static readonly PasswordHasher<User> Hasher =
+        new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = AccountRules.HashIterations }));
+    private static readonly Lazy<string> DummyHash = new(() => Hasher.HashPassword(new User(), Guid.NewGuid().ToString()));
 
     public static void MapAuth(this IEndpointRouteBuilder app)
     {
@@ -70,7 +72,7 @@ public static class AuthEndpoints
             var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
             if (user is null || user.PasswordHash is null)
             {
-                new PasswordHasher<User>().VerifyHashedPassword(new User(), DummyHash.Value, password);
+                Hasher.VerifyHashedPassword(new User(), DummyHash.Value, password);
                 return Error(401, "Email or password is incorrect.", "invalid_credentials");
             }
             if (await users.IsLockedOutAsync(user)) return LockedOut();
@@ -212,6 +214,7 @@ public static class AuthEndpoints
             "PasswordTooShort" => "password_too_short",
             "PasswordTooCommon" or "PasswordRequiresUniqueChars" => "password_too_common",
             "PasswordHasEmail" => "password_has_email",
+            "PasswordHasName" => "password_has_name",
             "PasswordTooLong" => "password_too_long",
             _ => "invalid",
         };

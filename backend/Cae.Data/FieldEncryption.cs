@@ -43,6 +43,7 @@ public static class DataClass
     public const string Derived = "derived";
     public const string Audit = "audit";
     public const string Mcp = "mcp";
+    public const string Accounts = "accounts";
 }
 
 public sealed class EncryptedConverter(string purpose)

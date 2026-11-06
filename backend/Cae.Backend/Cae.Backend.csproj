@@ -32,4 +32,9 @@
     <Content Include="Demo\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Breached/common passwords refused by PasswordRules (SecLists, MIT). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Infrastructure\Security\CommonPasswords.txt.gz" LogicalName="Cae.CommonPasswords.txt.gz" />
+  </ItemGroup>
+
 </Project>

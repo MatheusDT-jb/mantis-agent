@@ -40,7 +40,7 @@
         <mxCell id="be" value="BACKEND&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:11px&quot;&gt;ASP.NET Core (.NET 10) · único dono do estado&lt;/span&gt;" style="swimlane;startSize=50;rounded=1;arcSize=4;fillColor=#0b2a5c;swimlaneFillColor=#f1f4f9;strokeColor=#0b2a5c;fontColor=#ffffff;fontSize=14;fontStyle=1;fontFamily=Segoe UI;html=1;whiteSpace=wrap;collapsible=0;" vertex="1" parent="1">
           <mxGeometry x="510" y="190" width="360" height="430" as="geometry" />
         </mxCell>
-        <mxCell id="be1" value="&lt;b&gt;Minimal APIs&lt;/b&gt; /api&lt;br&gt;cookie · token de dispositivo · PAT com escopos" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
+        <mxCell id="be1" value="&lt;b&gt;Minimal APIs&lt;/b&gt; /api&lt;br&gt;cookie · token OAuth de dispositivo (CLI)" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
           <mxGeometry x="15" y="64" width="330" height="62" as="geometry" />
         </mxCell>
         <mxCell id="be2" value="&lt;b&gt;Servidor MCP&lt;/b&gt; /mcp&lt;br&gt;execute-workflow · tarefas delegadas ao cliente" style="rounded=1;arcSize=12;fillColor=#ffffff;strokeColor=#8e9bb3;fontColor=#1d2939;fontSize=12;fontFamily=Segoe UI;html=1;whiteSpace=wrap;" vertex="1" parent="be">
@@ -103,7 +103,7 @@
         <mxCell id="e2" value="/api · token de dispositivo" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.222;entryY=0;" edge="1" parent="1" source="a2" target="be">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" value="/mcp · token de acesso" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.778;entryY=0;" edge="1" parent="1" source="a3" target="be">
+        <mxCell id="e3" value="/mcp · OAuth (PKCE ou código)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.778;entryY=0;" edge="1" parent="1" source="a3" target="be">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e4" value="REST /api&lt;br&gt;SignalR · SSE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#0b2a5c;strokeWidth=2;startArrow=block;startFill=1;endArrow=block;endFill=1;html=1;fontSize=11;fontFamily=Segoe UI;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="fe" target="be">
