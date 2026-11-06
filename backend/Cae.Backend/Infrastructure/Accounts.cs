@@ -23,10 +23,33 @@ public static class AccountRules
     public const int HashIterations = 210_000;
     public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan ResetLinkLifetime = TimeSpan.FromHours(1);
+    /// <summary>Email confirmation of a new account (its own token provider, so the link outlives a reset link).</summary>
+    public static readonly TimeSpan ConfirmLinkLifetime = TimeSpan.FromHours(24);
+    public const string ConfirmTokenProvider = "ConfirmEmail";
     /// <summary>Reset emails per address per hour (on top of the per-IP limit).</summary>
     public const int ResetEmailsPerHour = 3;
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
 }
+
+/// <summary>
+/// Whether new accounts confirm their email before signing in (Cae:RequireEmailConfirmation; by default on in
+/// Development and wherever real email is configured). Without it, sign-up would tell anyone which emails have accounts.
+/// </summary>
+public sealed record EmailConfirmation(bool Required);
+
+public sealed class ConfirmEmailTokenProviderOptions : DataProtectionTokenProviderOptions
+{
+    public ConfirmEmailTokenProviderOptions()
+    {
+        Name = AccountRules.ConfirmTokenProvider;
+        TokenLifespan = AccountRules.ConfirmLinkLifetime;
+    }
+}
+
+/// <summary>Email confirmation tokens: Data Protection, like reset tokens, but valid for 24 hours.</summary>
+public sealed class ConfirmEmailTokenProvider(Microsoft.AspNetCore.DataProtection.IDataProtectionProvider dataProtection,
+    Microsoft.Extensions.Options.IOptions<ConfirmEmailTokenProviderOptions> options, ILogger<DataProtectorTokenProvider<User>> log)
+    : DataProtectorTokenProvider<User>(dataProtection, options, log);
 
 /// <summary>The user behind a request: the cookie carries NameIdentifier, OAuth tokens carry "sub".</summary>
 public static class UserClaims

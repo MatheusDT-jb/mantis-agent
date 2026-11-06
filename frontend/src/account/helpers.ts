@@ -10,8 +10,16 @@ export function readResetParams(search = window.location.search): { email: strin
 
 export function clearResetParams() {
   const url = new URL(window.location.href)
-  for (const k of ['reset', 'email', 'token']) url.searchParams.delete(k)
+  for (const k of ['reset', 'confirm', 'email', 'token']) url.searchParams.delete(k)
   window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}
+
+/** Confirmation links of a new account look like `<app>/?confirm=1&email=…&token=…` (backend AccountEmails.ConfirmEmail). */
+export function readConfirmParams(search = window.location.search): { email: string; token: string } | null {
+  const q = new URLSearchParams(search)
+  const email = q.get('email')
+  const token = q.get('token')
+  return q.get('confirm') === '1' && email && token ? { email, token } : null
 }
 
 /** `<app>/device?user_code=…`: the verification page of the device flow (planning/12 §4.2). */

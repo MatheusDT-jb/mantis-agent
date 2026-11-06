@@ -22,7 +22,8 @@ public static class AuthEndpoints
     public const string RateLimitPolicy = "auth";
 
     public record SignUpRequest(string? Name, string? Email, string? Password, string? Lang);
-    public record SignInRequest(string? Email, string? Password);
+    public record SignInRequest(string? Email, string? Password, string? Lang = null);
+    public record ConfirmRequest(string? Email, string? Token);
     public record ForgotRequest(string? Email, string? Lang);
     public record ResetRequest(string? Email, string? Token, string? Password, string? Lang);
     public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword, string? Lang);
@@ -44,28 +45,72 @@ public static class AuthEndpoints
                 : Results.Ok(new { authenticated = false })).AllowAnonymous();
 
         g.MapPost("/signup", async (SignUpRequest req, UserManager<User> users, CaeDbContext db, HttpContext http, Audit audit,
-            IMemoryCache cache) =>
+            IMemoryCache cache, EmailOutbox outbox, IOptions<CaeOptions> o, EmailConfirmation confirmation) =>
         {
             var name = (req.Name ?? "").Trim();
             var email = (req.Email ?? "").Trim();
+            var password = req.Password ?? "";
             if (name.Length is 0 or > AccountRules.MaxName) return Error(400, $"Enter a name of 1 to {AccountRules.MaxName} characters.", "invalid_name");
             if (!IsEmail(email)) return Error(400, "Enter a valid email address.", "invalid_email");
-            var user = new User { UserName = email, Email = email, Name = name, LockoutEnabled = true };
-            var created = await users.CreateAsync(user, req.Password ?? "");
-            if (!created.Succeeded) return IdentityProblem(created);
-            audit.Add(email, "account.create", "User", user.Id.ToString());
+            var user = new User { UserName = email, Email = email, Name = name, LockoutEnabled = true, EmailConfirmed = false };
+            if (!confirmation.Required)
+            {
+                var created = await users.CreateAsync(user, password);
+                if (!created.Succeeded) return IdentityProblem(created);
+                audit.Add(email, "account.create", "User", user.Id.ToString());
+                await db.SaveChangesAsync();
+                await FirstSignInSetupAsync(http, user, email);
+                await AccountSession.SignInAsync(http, user);
+                return Results.Ok(Me(user, cache));
+            }
+
+            // With confirmation, the answer (and its timing) is the same whether or not the email has an account: the
+            // password rules first, then "check your email". The owner of an existing account is told by email.
+            foreach (var validator in users.PasswordValidators)
+                if (await validator.ValidateAsync(users, user, password) is { Succeeded: false } invalid) return IdentityProblem(invalid);
+            var lang = req.Lang ?? "en";
+            var existing = await users.FindByEmailAsync(email);
+            if (existing is null)
+            {
+                var created = await users.CreateAsync(user, password);
+                if (created.Succeeded)
+                {
+                    audit.Add(email, "account.create", "User", user.Id.ToString());
+                    await db.SaveChangesAsync();
+                    await SendConfirmationAsync(users, user, outbox, o.Value, lang);
+                    return Pending(email);
+                }
+                if (!created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName")) return IdentityProblem(created);
+                existing = await users.FindByEmailAsync(email); // signed up twice at the same moment
+            }
+            else Hasher.HashPassword(user, password); // the same cost as creating an account
+            if (existing is { Email: { } to } && WithinMailLimit(cache, "signup", existing.Id))
+            {
+                if (existing.PasswordHash is not null && !existing.EmailConfirmed) await SendConfirmationAsync(users, existing, outbox, o.Value, lang);
+                else outbox.Enqueue(AccountEmails.SignUpExisting(to, existing.Name, o.Value.PublicBase, lang));
+            }
+            return Pending(email);
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+
+        // Confirms a new account's email (the link of AccountEmails.ConfirmEmail). The token is always checked, so the
+        // answer doesn't tell whether an email has an account or is already confirmed. The person then signs in.
+        g.MapPost("/email/confirm", async (ConfirmRequest req, UserManager<User> users, CaeDbContext db, HttpContext http, Audit audit) =>
+        {
+            var email = (req.Email ?? "").Trim();
+            var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
+            if (user?.PasswordHash is null || string.IsNullOrEmpty(req.Token)) return InvalidConfirmLink();
+            if (user.EmailConfirmed)
+                return await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider,
+                    UserManager<User>.ConfirmEmailTokenPurpose, req.Token) ? Results.Ok(new { ok = true }) : InvalidConfirmLink();
+            if (!(await users.ConfirmEmailAsync(user, req.Token)).Succeeded) return InvalidConfirmLink();
+            audit.Add(UserClaims.Actor(user), "account.email_confirmed", "User", user.Id.ToString());
             await db.SaveChangesAsync();
-            // The first account takes over the data from before accounts (planning/13 §3); every account starts with
-            // the samples of the Initial profile (§4.7).
-            using (http.RequestServices.GetRequiredService<HttpOwnerScope>().AsSystem())
-                await http.RequestServices.GetRequiredService<RunsMigration>().RunAsync();
-            await AccountSamples.EnsureAsync(http.RequestServices, user.Id, email);
-            await AccountSession.SignInAsync(http, user);
-            return Results.Ok(Me(user, cache));
+            await FirstSignInSetupAsync(http, user, UserClaims.Actor(user));
+            return Results.Ok(new { ok = true });
         }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
 
         g.MapPost("/login", async (SignInRequest req, UserManager<User> users, CaeDbContext db, HttpContext http, Audit audit,
-            IMemoryCache cache) =>
+            IMemoryCache cache, EmailOutbox outbox, IOptions<CaeOptions> o, EmailConfirmation confirmation) =>
         {
             var email = (req.Email ?? "").Trim();
             var password = req.Password ?? "";
@@ -88,6 +133,11 @@ public static class AuthEndpoints
                 return Error(401, "Email or password is incorrect.", "invalid_credentials");
             }
             await users.ResetAccessFailedCountAsync(user);
+            if (confirmation.Required && !user.EmailConfirmed)
+            {
+                if (WithinMailLimit(cache, "confirm", user.Id)) await SendConfirmationAsync(users, user, outbox, o.Value, req.Lang ?? "en");
+                return Error(403, "Confirm your email first: we sent a new confirmation link to your address.", "email_not_confirmed");
+            }
             user.LastLoginAt = DateTime.UtcNow;
             audit.Add(UserClaims.Actor(user), "auth.login", "User", user.Id.ToString());
             await db.SaveChangesAsync();
@@ -112,7 +162,7 @@ public static class AuthEndpoints
         {
             var email = (req.Email ?? "").Trim();
             var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
-            if (user is { PasswordHash: not null, Email: { } to } && WithinResetLimit(cache, user.Id))
+            if (user is { PasswordHash: not null, Email: { } to } && WithinMailLimit(cache, "reset", user.Id))
             {
                 var token = await users.GeneratePasswordResetTokenAsync(user);
                 var link = $"{o.Value.PublicBase}/?reset=1&email={Uri.EscapeDataString(to)}&token={Uri.EscapeDataString(token)}";
@@ -124,7 +174,7 @@ public static class AuthEndpoints
         }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
 
         g.MapPost("/password/reset", async (ResetRequest req, UserManager<User> users, CaeDbContext db, EmailOutbox outbox,
-            IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
+            IMemoryCache cache, Audit audit, IServiceProvider sp, HttpContext http, CancellationToken ct) =>
         {
             var email = (req.Email ?? "").Trim();
             var user = IsEmail(email) ? await users.FindByEmailAsync(email) : null;
@@ -134,6 +184,13 @@ public static class AuthEndpoints
                 return reset.Errors.Any(e => e.Code == "InvalidToken") ? InvalidResetLink() : IdentityProblem(reset);
             await users.ResetAccessFailedCountAsync(user);
             await users.SetLockoutEndDateAsync(user, null);
+            if (!user.EmailConfirmed)
+            {
+                // The reset link reached the mailbox: that confirms the email too.
+                user.EmailConfirmed = true;
+                await users.UpdateAsync(user);
+                await FirstSignInSetupAsync(http, user, UserClaims.Actor(user));
+            }
             await AfterPasswordChangeAsync(user, sp, db, cache, outbox, req.Lang, "account.password_reset", audit, ct);
             return Results.Ok(new { ok = true });
         }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
@@ -224,11 +281,35 @@ public static class AuthEndpoints
     private static bool IsEmail(string email) =>
         email.Length is > 3 and <= AccountRules.MaxEmail && MailAddress.TryCreate(email, out var a) && a.Address == email;
 
-    private static bool WithinResetLimit(IMemoryCache cache, Guid userId)
+    private static bool WithinMailLimit(IMemoryCache cache, string kind, Guid userId)
     {
-        var key = $"reset-mails:{userId}";
+        var key = $"{kind}-mails:{userId}";
         var sent = cache.GetOrCreate(key, e => { e.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1); return new int[1]; })!;
         return Interlocked.Increment(ref sent[0]) <= AccountRules.ResetEmailsPerHour;
+    }
+
+    private static IResult Pending(string email) => Results.Ok(new { pending = true, email });
+
+    private static IResult InvalidConfirmLink() =>
+        Error(400, "This confirmation link is invalid or has expired. Sign in to get a new one.", "invalid_confirm_link");
+
+    private static async Task SendConfirmationAsync(UserManager<User> users, User user, EmailOutbox outbox, CaeOptions o, string lang)
+    {
+        if (user.Email is not { } to) return;
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        var link = $"{o.PublicBase}/?confirm=1&email={Uri.EscapeDataString(to)}&token={Uri.EscapeDataString(token)}";
+        outbox.Enqueue(AccountEmails.ConfirmEmail(to, user.Name, link, lang, AccountRules.ConfirmLinkLifetime));
+    }
+
+    /// <summary>
+    /// When an account becomes usable (sign-up without confirmation, or its email confirmed): the first account takes
+    /// over the data from before accounts (planning/13 §3) and every account starts with the Initial profile's samples (§4.7).
+    /// </summary>
+    private static async Task FirstSignInSetupAsync(HttpContext http, User user, string actor)
+    {
+        using (http.RequestServices.GetRequiredService<HttpOwnerScope>().AsSystem())
+            await http.RequestServices.GetRequiredService<RunsMigration>().RunAsync();
+        await AccountSamples.EnsureAsync(http.RequestServices, user.Id, actor);
     }
 
     private static async Task<User?> CurrentAsync(CurrentUser cu, CaeDbContext db, CancellationToken ct) =>

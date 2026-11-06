@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MantisMark } from '../components/MantisMark'
 import { t } from '../i18n'
 import { useUi } from '../store'
 import { MIN_PASSWORD, accountApi, errorText, type AccountMe } from './accountApi'
 import { PasswordInput } from './Avatar'
-import { clearResetParams, readResetParams } from './helpers'
+import { clearResetParams, readConfirmParams, readResetParams } from './helpers'
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset'
 
@@ -23,6 +23,19 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (me: AccountMe)
   const [notice, setNotice] = useState<string>()
 
   const go = (m: Mode) => { setMode(m); setError(undefined); setNotice(undefined); setPassword(''); setConfirm('') }
+
+  // A confirmation link (<app>/?confirm=1&email=…&token=…): confirm once, then the person signs in with the password.
+  const confirmLink = useRef(readConfirmParams())
+  useEffect(() => {
+    const c = confirmLink.current
+    if (!c) return
+    confirmLink.current = null
+    clearResetParams()
+    setEmail(c.email)
+    accountApi.confirmEmail(c.email, c.token)
+      .then(() => setNotice(t('acct.confirmDone')))
+      .catch((e) => setError(errorText(e)))
+  }, [])
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -44,10 +57,16 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (me: AccountMe)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (mode === 'signin') void run(async () => onSignedIn(await accountApi.signIn(email.trim(), password)))
+    if (mode === 'signin') void run(async () => onSignedIn(await accountApi.signIn(email.trim(), password, lang)))
     else if (mode === 'signup') {
       if (!checkNewPassword()) return
-      void run(async () => onSignedIn(await accountApi.signUp(name.trim(), email.trim(), password, lang)))
+      void run(async () => {
+        const r = await accountApi.signUp(name.trim(), email.trim(), password, lang)
+        if ('pending' in r) {
+          go('signin')
+          setNotice(t('acct.confirmSent', { email: r.email }))
+        } else onSignedIn(r)
+      })
     } else if (mode === 'forgot') void run(async () => {
       await accountApi.forgotPassword(email.trim(), lang)
       setNotice(t('acct.forgotSent', { email: email.trim() }))

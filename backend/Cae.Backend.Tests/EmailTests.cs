@@ -4,6 +4,7 @@ using System.Text;
 using Cae.Backend.Infrastructure.Email;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -49,6 +50,56 @@ public class EmailTests
     {
         var e = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddMantisEmail(Config(), development: false));
         Assert.Contains("gmail-address", e.Message);
+    }
+
+    /// <summary>Collects every log message (the Production-style fallback must not log links).</summary>
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        public List<string> Messages { get; } = [];
+        public ILogger CreateLogger(string category) => new Logger(this);
+        public void Dispose() { }
+
+        private sealed class Logger(CapturedLogs owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel level) => true;
+            public void Log<TState>(LogLevel level, EventId id, TState state, Exception? e, Func<TState, Exception?, string> format)
+            {
+                lock (owner.Messages) owner.Messages.Add(format(state, e));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_production_style_fallback_never_logs_the_email_or_its_link()
+    {
+        var logs = new CapturedLogs();
+        var sp = new ServiceCollection().AddLogging(b => b.AddProvider(logs))
+            .AddMantisEmail(Config(("Email:AllowLogFallback", "true")), development: false).BuildServiceProvider();
+        await sp.GetRequiredService<IEmailSender>().SendAsync(
+            AccountEmails.PasswordReset("ana@example.com", "Ana", "http://app/?reset=1&token=SECRET-TOKEN", "en", TimeSpan.FromHours(1)));
+        var all = string.Join("\n", logs.Messages);
+        Assert.Contains("a***@example.com", all);
+        Assert.DoesNotContain("SECRET-TOKEN", all);
+        Assert.DoesNotContain("ana@example.com", all);
+    }
+
+    [Fact]
+    public async Task Development_also_writes_each_email_to_the_dev_mailbox()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mantis-test-mail-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var sp = new ServiceCollection().AddLogging().AddMantisEmail(Config(), development: true, dataDirectory: dir).BuildServiceProvider();
+            await sp.GetRequiredService<IEmailSender>().SendAsync(
+                AccountEmails.ConfirmEmail("ana@example.com", "Ana", "http://app/?confirm=1&token=T", "pt", TimeSpan.FromHours(24)));
+            var file = Assert.Single(Directory.GetFiles(Path.Combine(dir, EmailSetup.DevMailFolder)));
+            var text = await File.ReadAllTextAsync(file);
+            Assert.Contains("To: ana@example.com", text);
+            Assert.Contains("Subject: Mantis: confirme o seu email", text);
+            Assert.Contains("http://app/?confirm=1&token=T", text);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
     [Fact]

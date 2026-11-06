@@ -162,6 +162,64 @@ public class AccountTests
         Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
     }
 
+    [Fact]
+    public async Task With_email_confirmation_sign_up_never_reveals_an_account_and_the_link_activates_it()
+    {
+        var emails = new CapturedEmails();
+        using var host = new ApiHost(new() { ["Cae__RequireEmailConfirmation"] = "true" },
+            services: s => s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emails)));
+        const string email = "ana@example.com";
+        using var c = Browser(host);
+
+        var first = await c.PostAsJsonAsync("/api/auth/signup", new { name = "Ana Souza", email, password = Password, lang = "en" });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstBody = await Json(first);
+        Assert.True(firstBody["pending"]!.GetValue<bool>());
+        Assert.False((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+        await emails.WaitForAsync(m => m.To == email && m.Subject == "Mantis: confirm your email");
+
+        // Before confirming: the right password is refused, and a new link is sent.
+        var early = await c.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
+        Assert.Equal(HttpStatusCode.Forbidden, early.StatusCode);
+        Assert.Equal("email_not_confirmed", Code(await Json(early)));
+        await WaitForCountAsync(() => emails.Sent.Count(m => m.Subject == "Mantis: confirm your email"), 2);
+        var link = emails.Sent.Last(m => m.Subject == "Mantis: confirm your email").TextBody.Split('\n').Select(l => l.Trim())
+            .First(l => l.Contains("confirm=1"));
+        var q = QueryHelpers.ParseQuery(new Uri(link).Query);
+        Assert.Equal(email, q["email"].ToString());
+
+        // A wrong token and an unknown email get the same answer.
+        foreach (var (e, token) in new[] { (email, "not-a-token"), ("nobody@example.com", q["token"].ToString()) })
+        {
+            var bad = await c.PostAsJsonAsync("/api/auth/email/confirm", new { email = e, token });
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+            Assert.Equal("invalid_confirm_link", Code(await Json(bad)));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/email/confirm", new { email, token = q["token"].ToString() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/login", new { email, password = Password })).StatusCode);
+        Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+
+        // Signing up again with that email: the same answer as a new account, the owner is told by email, no second account.
+        using var other = Browser(host);
+        var again = await other.PostAsJsonAsync("/api/auth/signup", new { name = "Someone Else", email, password = "another quiet harbor at night", lang = "en" });
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(firstBody.ToJsonString(), (await Json(again)).ToJsonString());
+        await emails.WaitForAsync(m => m.To == email && m.Subject == "Mantis: you already have an account");
+        Assert.False((await other.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+        using (var scope = host.Factory.Services.CreateScope())
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<CaeDbContext>().Users.CountAsync());
+
+        // Password rules are still reported, whatever the email.
+        var weak = await other.PostAsJsonAsync("/api/auth/signup", new { name = "Someone Else", email, password = "password1234" });
+        Assert.Equal("password_too_common", Code(await Json(weak)));
+    }
+
+    private static async Task WaitForCountAsync(Func<int> count, int atLeast)
+    {
+        for (var i = 0; i < 100 && count() < atLeast; i++) await Task.Delay(50);
+        Assert.True(count() >= atLeast, $"expected at least {atLeast}, got {count()}");
+    }
+
     /// <summary>Identity's V3 hash: 0x01, PRF (uint32 BE), iteration count (uint32 BE), salt size, salt, subkey.</summary>
     private static int Iterations(string hash)
     {
