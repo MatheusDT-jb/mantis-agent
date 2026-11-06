@@ -22,12 +22,12 @@ Planning documents for the **BTG Pactual Asset Servicing — AI Dev case**: a co
 
 Diagrams (open with [draw.io](https://app.diagrams.net) or the VS Code *Draw.io Integration* extension):
 
-- [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio): page 1 Development (models and data profiles), page 2 Production-style (containers)
-- [diagrams/workflow-environment-bpmn.drawio](./diagrams/workflow-environment-bpmn.drawio): start script with every option → AppHost (page 1) and teardown (page 2)
-- [diagrams/workflow-run-bpmn.drawio](./diagrams/workflow-run-bpmn.drawio): run-level orchestration (operator → frontend → backend → worker → human), with Run settings, cancel and the review assistant
-- [diagrams/workflow-document-bpmn.drawio](./diagrams/workflow-document-bpmn.drawio): per-document subprocess (parse → classify → extract → validate → Copilot double-check → route), Hybrid vs Copilot-only branches
-- [diagrams/document-journey.drawio](./diagrams/document-journey.drawio): **document journey**, the path of one notice from upload to decision across frontend, backend, worker, models and storage, with the technology used at each step
-- [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio): page 1 runtime, page 2 delivery and local options → AWS
+- [diagrams/local-architecture.drawio](../docs/diagrams/local-architecture.drawio): page 1 Development (models and data profiles), page 2 Production-style (containers)
+- [diagrams/workflow-environment-bpmn.drawio](../docs/diagrams/workflow-environment-bpmn.drawio): start script with every option → AppHost (page 1) and teardown (page 2)
+- [diagrams/workflow-run-bpmn.drawio](../docs/diagrams/workflow-run-bpmn.drawio): run-level orchestration (operator → frontend → backend → worker → human), with Run settings, cancel and the review assistant
+- [diagrams/workflow-document-bpmn.drawio](../docs/diagrams/workflow-document-bpmn.drawio): per-document subprocess (parse → classify → extract → validate → Copilot double-check → route), Hybrid vs Copilot-only branches
+- [diagrams/document-journey.drawio](../docs/diagrams/document-journey.drawio): **document journey**, the path of one notice from upload to decision across frontend, backend, worker, models and storage, with the technology used at each step
+- [diagrams/aws-architecture.drawio](../docs/diagrams/aws-architecture.drawio): page 1 runtime, page 2 delivery and local options → AWS
 
 ## Stack at a glance
 

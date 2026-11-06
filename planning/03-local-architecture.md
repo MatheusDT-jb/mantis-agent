@@ -1,6 +1,6 @@
 # 03 — Local Architecture
 
-> Diagrams: [diagrams/local-architecture.drawio](./diagrams/local-architecture.drawio) (page 1 *Development*, page 2 *Production-style*) and [diagrams/workflow-environment-bpmn.drawio](./diagrams/workflow-environment-bpmn.drawio) (start / tear down, every option). The Mermaid versions below render on GitHub.
+> Diagrams: [diagrams/local-architecture.drawio](../docs/diagrams/local-architecture.drawio) (page 1 *Development*, page 2 *Production-style*) and [diagrams/workflow-environment-bpmn.drawio](../docs/diagrams/workflow-environment-bpmn.drawio) (start / tear down, every option). The Mermaid versions below render on GitHub.
 
 ## 1. Overview
 

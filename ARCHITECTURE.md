@@ -15,11 +15,11 @@ It reads corporate-action notices (PDF, scans, Office files, e-mails, …) and, 
 7. **Routes**: `AUTO_APPROVED`, `APPROVED_WITH_NOTES`, `HUMAN_REVIEW` (with justification), or `REJECTED`.
 8. **Emits** one JSON per document + `exceptions_report.md/.csv` + `run_manifest.json`.
 
-Diagrams: the path of one document with the technology at each step in [document-journey.drawio](./planning/diagrams/document-journey.drawio); BPMN workflows for the [environment](./planning/diagrams/workflow-environment-bpmn.drawio), the [run](./planning/diagrams/workflow-run-bpmn.drawio) and [each document](./planning/diagrams/workflow-document-bpmn.drawio) ([planning/04](./planning/04-workflow-bpmn.md)).
+Diagrams: the path of one document with the technology at each step in [document-journey.drawio](./docs/diagrams/document-journey.drawio); BPMN workflows for the [environment](./docs/diagrams/workflow-environment-bpmn.drawio), the [run](./docs/diagrams/workflow-run-bpmn.drawio) and [each document](./docs/diagrams/workflow-document-bpmn.drawio) ([planning/04](./planning/04-workflow-bpmn.md)).
 
 ## Local version
 
-Diagram: [local-architecture.drawio](./planning/diagrams/local-architecture.drawio) (page 1 Development, page 2 Production-style). Details: [planning/03](./planning/03-local-architecture.md).
+Diagram: [local-architecture.drawio](./docs/diagrams/local-architecture.drawio) (page 1 Development, page 2 Production-style). Details: [planning/03](./planning/03-local-architecture.md).
 
 ```
 scripts/start ─► Aspire AppHost (--mode Dev|Prod  --data Clean|Initial  --models Local|Copilot)
@@ -79,7 +79,7 @@ An environment started with **`-Models Copilot`** has no local models at all: th
 
 ## AWS version
 
-Diagram: [aws-architecture.drawio](./planning/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps). Details: [planning/05](./planning/05-aws-architecture.md).
+Diagram: [aws-architecture.drawio](./docs/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps). Details: [planning/05](./planning/05-aws-architecture.md).
 
 ```
 Users ─► CloudFront + WAF ─► S3 (SPA)                 Cognito (corporate IdP)

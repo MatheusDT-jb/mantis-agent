@@ -1,6 +1,6 @@
 # 05 — AWS Architecture (Bedrock as the only AI provider)
 
-> Diagram: [diagrams/aws-architecture.drawio](./diagrams/aws-architecture.drawio). Page 1 *Runtime*; page 2 *Delivery & options* (pipeline, environments, and how each local option maps to AWS). The README overview with redundancy and the cache evolutions (§7) is [assets/diagrams/aws-architecture.drawio](../assets/diagrams/aws-architecture.drawio).
+> Diagram: [diagrams/aws-architecture.drawio](../docs/diagrams/aws-architecture.drawio). Page 1 *Runtime*; page 2 *Delivery & options* (pipeline, environments, and how each local option maps to AWS). The README overview with redundancy and the cache evolutions (§7) is [assets/diagrams/aws-architecture.drawio](../assets/diagrams/aws-architecture.drawio).
 
 ## 1. Constraints
 
