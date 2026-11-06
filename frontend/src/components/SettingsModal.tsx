@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import { useUi, type PipelineMode } from '../store'
+import { effectivePipelineMode, useUi, type PipelineMode } from '../store'
 import type { Me } from '../types'
 import { Modal } from './common'
 import { t } from '../i18n'
@@ -81,11 +81,12 @@ function Stage({ name, kind, engine, tip, note, dim }: StageProps) {
 }
 
 export default function SettingsModal() {
-  const { settingsOpen, setSettingsOpen, useCopilot, setUseCopilot, policyProfile, setPolicyProfile, pipelineMode, setPipelineMode,
+  const { settingsOpen, setSettingsOpen, useCopilot, setUseCopilot, policyProfile, setPolicyProfile, pipelineMode: savedMode, setPipelineMode,
     models, setModel } = useUi()
   const me = useQuery<Me>({ queryKey: ['me'], queryFn: api.me, enabled: settingsOpen })
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, enabled: settingsOpen })
   if (!settingsOpen) return null
+  const pipelineMode = effectivePipelineMode(savedMode, status.data?.models)
   const canCopilot = !!me.data?.authenticated && !!me.data?.copilot?.ok
   const copilotModels = me.data?.copilot?.models ?? []
   const worker = status.data?.worker

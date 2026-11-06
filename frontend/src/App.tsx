@@ -132,12 +132,6 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
   const w = status.data?.worker
   const copilotOnlyEnv = status.data?.models === 'Copilot'
-  const pipelineMode = useUi((s) => s.pipelineMode)
-  const setPipelineMode = useUi((s) => s.setPipelineMode)
-  // Without local models the hybrid pipeline cannot run: switch the remembered choice to Copilot-only.
-  useEffect(() => {
-    if (copilotOnlyEnv && pipelineMode !== 'copilot') setPipelineMode('copilot')
-  }, [copilotOnlyEnv, pipelineMode, setPipelineMode])
 
   return (
     <div className="app">
