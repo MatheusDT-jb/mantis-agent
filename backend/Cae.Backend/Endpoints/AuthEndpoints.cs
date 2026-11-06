@@ -136,7 +136,7 @@ public static class AuthEndpoints
             return Results.Ok(new { ok = true });
         }).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
 
-        var session = g.MapGroup("").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        var session = g.MapGroup("").RequireAuthorization(AuthSetup.CookieOnlyPolicy);
 
         session.MapPost("/password/change", async (ChangePasswordRequest req, CurrentUser cu, UserManager<User> users, CaeDbContext db,
             HttpContext http, EmailOutbox outbox, IMemoryCache cache, Audit audit, IServiceProvider sp, CancellationToken ct) =>
@@ -164,7 +164,7 @@ public static class AuthEndpoints
         });
 
         // Deletes the account and everything it owns: runs, executions, documents, golden sets and their blobs, its GitHub
-        // link, settings, personal tokens and OAuth grants (planning/12 §3.3, 13 §4.9).
+        // link, settings and OAuth grants (planning/12 §3.3, 13 §4.9).
         session.MapDelete("/account", async ([FromBody] DeleteRequest req, CurrentUser cu, UserManager<User> users, CaeDbContext db, HttpContext http,
             IMemoryCache cache, Audit audit, IServiceProvider sp, IBlobStore blobs, CancellationToken ct) =>
         {

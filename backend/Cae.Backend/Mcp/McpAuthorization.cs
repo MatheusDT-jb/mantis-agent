@@ -10,11 +10,11 @@ using OpenIddict.Validation.AspNetCore;
 namespace Cae.Backend.Mcp;
 
 /// <summary>
-/// MCP authorization (planning/12 §6): OAuth first. /mcp answers an anonymous call with 401 and a pointer to its
+/// MCP authorization (planning/12 §6): OAuth only. /mcp answers an anonymous call with 401 and a pointer to its
 /// Protected Resource Metadata (RFC 9728), which names this server as the authorization server, so a client such as
-/// VS Code signs the user in step by step (authorization code + PKCE, consent in the web UI). Tokens are bound to the
-/// MCP resource (RFC 8707): an MCP token is refused by /api and a CLI token by /mcp. Personal access tokens stay as a
-/// fallback while <see cref="McpOptions.AllowPersonalTokens"/>.
+/// VS Code signs the user in step by step (authorization code + PKCE, consent in the web UI); a client without a
+/// browser uses the device flow (a link and a code) with the pre-registered <see cref="MantisOAuth.McpDeviceClientId"/>.
+/// Tokens are bound to the MCP resource (RFC 8707): an MCP token is refused by /api and a CLI token by /mcp.
 /// </summary>
 public static class McpAuthorization
 {
@@ -22,7 +22,7 @@ public static class McpAuthorization
     public const string MetadataPrefix = "/.well-known/oauth-protected-resource";
 
     /// <summary>What a client asks for by default: the MCP workflow (Copilot on the server is opt-in on the consent page).</summary>
-    public static string[] DefaultScopes => Scopes.Presets["mcp-workflow"];
+    public static string[] DefaultScopes => Scopes.McpWorkflow;
 
     /// <summary>RFC 9728 §3.1: the well-known prefix inserted between the resource's origin and path.</summary>
     public static string MetadataUrl(CaeOptions o)
@@ -32,11 +32,11 @@ public static class McpAuthorization
     }
 
     public static bool IsMcpToken(ClaimsPrincipal user, CaeOptions o) =>
-        user.Identity?.AuthenticationType is { } t && t != CookieAuthenticationDefaults.AuthenticationScheme && t != AccessTokenDefaults.Scheme
+        user.Identity?.AuthenticationType is { } t && t != CookieAuthenticationDefaults.AuthenticationScheme
         && (user.GetAudiences().Contains(MantisOAuth.McpResource(o)) || user.GetResources().Contains(MantisOAuth.McpResource(o)));
 
     public static void AddPolicy(AuthorizationOptions o) =>
-        o.AddPolicy(Policy, p => p.AddAuthenticationSchemes(AccessTokenDefaults.Smart).RequireAuthenticatedUser().AddRequirements(new McpAccessRequirement()));
+        o.AddPolicy(Policy, p => p.AddAuthenticationSchemes(AuthSetup.Scheme).RequireAuthenticatedUser().AddRequirements(new McpAccessRequirement()));
 
     public static void MapProtectedResourceMetadata(this WebApplication app, CaeOptions cae)
     {
@@ -65,21 +65,14 @@ public static class McpAuthorization
     });
 }
 
-/// <summary>/mcp accepts an OAuth token issued for the MCP resource, or a personal token while allowed; never the browser session.</summary>
+/// <summary>/mcp accepts an OAuth token issued for the MCP resource; never the browser session.</summary>
 public sealed class McpAccessRequirement : IAuthorizationRequirement;
 
 public sealed class McpAccessHandler(IOptions<CaeOptions> options) : AuthorizationHandler<McpAccessRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, McpAccessRequirement requirement)
     {
-        var user = context.User;
-        var ok = user.Identity?.AuthenticationType switch
-        {
-            null or CookieAuthenticationDefaults.AuthenticationScheme => false,
-            AccessTokenDefaults.Scheme => options.Value.Mcp.AllowPersonalTokens,
-            _ => McpAuthorization.IsMcpToken(user, options.Value),
-        };
-        if (ok) context.Succeed(requirement);
+        if (McpAuthorization.IsMcpToken(context.User, options.Value)) context.Succeed(requirement);
         else context.Fail(new AuthorizationFailureReason(this, "This token can't be used on /mcp"));
         return Task.CompletedTask;
     }

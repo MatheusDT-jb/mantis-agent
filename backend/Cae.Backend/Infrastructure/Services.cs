@@ -36,7 +36,7 @@ public sealed class Audit(CaeDbContext db)
         });
 }
 
-/// <summary>The signed-in account (cookie, OAuth or personal token) and its linked GitHub token (null when not linked).</summary>
+/// <summary>The signed-in account (cookie or OAuth token) and its linked GitHub token (null when not linked).</summary>
 public sealed class CurrentUser(IHttpContextAccessor accessor, CaeDbContext db, TokenProtector protector)
 {
     public Guid? UserId => UserClaims.UserId(accessor.HttpContext?.User);

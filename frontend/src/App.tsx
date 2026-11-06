@@ -14,7 +14,6 @@ import SettingsModal from './components/SettingsModal'
 import RecordModal from './components/RecordModal'
 import TelemetryModal from './components/TelemetryModal'
 import Tour from './components/Tour'
-import AccessTokensModal from './components/AccessTokensModal'
 import RunBar from './components/RunBar'
 import { MantisMark } from './components/MantisMark'
 import AuthScreen from './account/AuthScreen'
@@ -83,7 +82,6 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const viewedId = executionId ?? container.data?.executions[0]?.id
   const run = useQuery({ queryKey: ['run', viewedId], queryFn: () => api.run(viewedId!), enabled: !!viewedId })
   useEffect(() => { setViewedExecutionId(viewedId) }, [viewedId, setViewedExecutionId])
-  const [tokensOpen, setTokensOpen] = useState(false)
   const refreshMe = useCallback(() => { void qc.invalidateQueries({ queryKey: ['me'] }) }, [qc])
 
   // A call that comes back 401 means the session ended (expired, password changed elsewhere): back to sign-in.
@@ -158,9 +156,6 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         <a className="icon-btn" href="/scalar" target="_blank" rel="noreferrer" title={t('header.api')}>
           <i className="codicon codicon-plug" />
         </a>
-        <button className="icon-btn" title={t('tokens.title')} aria-label={t('tokens.title')} data-action="access-tokens" onClick={() => setTokensOpen(true)}>
-          <i className="codicon codicon-key" />
-        </button>
         <AccountMenu me={me} onOpenAccount={() => setAccountTab('profile')} onSignedOut={onSignedOut} />
       </header>
 
@@ -200,7 +195,6 @@ function Workspace({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       <RecordModal />
       <TelemetryModal />
       <Tour />
-      {tokensOpen && <AccessTokensModal onClose={() => setTokensOpen(false)} />}
       {accountTab && (
         <AccountModal me={me} initialTab={accountTab} onClose={() => setAccountTab(null)} onChanged={refreshMe}
           onSignedOut={() => { setAccountTab(null); onSignedOut() }} />

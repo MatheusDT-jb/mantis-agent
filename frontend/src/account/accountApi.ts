@@ -42,6 +42,8 @@ export interface DeviceRequest {
   scopes: string[]
   requestedAt?: string | null
   requestedFromIp?: string | null
+  /** The MCP client without a browser (mantis-mcp): its tokens work on MCP only. */
+  mcpOnly?: boolean
 }
 
 export interface GithubFlow { flowId: string; userCode: string; verificationUri: string; expiresIn: number; interval: number }

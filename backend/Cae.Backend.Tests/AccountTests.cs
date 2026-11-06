@@ -348,7 +348,6 @@ public class AccountTests
             await db.SaveChangesAsync();
             legacyId = legacy.Id;
         }
-        var (pat, _) = await host.CreateTokenAsync("runs:read"); // CreateTokenAsync uses the first user: the legacy one
 
         using var ana = await SignedUpAsync(host);
         var linked = await Json(await ana.PostAsJsonAsync("/api/github/pat", new { token = "github_pat_example" }));
@@ -364,10 +363,7 @@ public class AccountTests
             Assert.Null(await db.Users.FindAsync(legacyId));
             var account = await db.Users.SingleAsync(u => u.Email == "ana@example.com");
             Assert.Contains("copilot", account.SettingsJson);
-            Assert.Equal(account.Id, (await db.AccessTokens.SingleAsync()).UserId);
         }
-        using (var api = host.Client(pat))
-            Assert.Equal("ana@example.com", (await api.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["account"]!["email"]!.GetValue<string>());
 
         using var bruno = await SignedUpAsync(host, "bruno@example.com", "Bruno");
         var taken = await bruno.PostAsJsonAsync("/api/github/pat", new { token = "github_pat_example" });

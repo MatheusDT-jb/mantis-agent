@@ -15,6 +15,11 @@ namespace Cae.Backend.Infrastructure.Security;
 public static class MantisOAuth
 {
     public const string CliClientId = "mantis-cli";
+    /// <summary>
+    /// MCP clients without a browser (scripts, CI, harnesses): the device flow, like the CLI, but the tokens are bound to
+    /// the MCP resource, so they work on /mcp only (planning/12 §6, U6).
+    /// </summary>
+    public const string McpDeviceClientId = "mantis-mcp";
     /// <summary>The SPA's approve/deny calls (OpenIddict end-user verification endpoint, JSON + form).</summary>
     public const string VerifyPath = "api/oauth/verify";
     public const string VerifyDonePath = "/api/oauth/verify/done";
@@ -134,6 +139,23 @@ public static class MantisOAuth
         else await apps.CreateAsync(cli, ct);
 
         var resource = McpResource(scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeOptions>>().Value);
+        var mcpDevice = new OpenIddictApplicationDescriptor
+        {
+            ClientId = McpDeviceClientId,
+            ClientType = ClientTypes.Public,
+            ConsentType = ConsentTypes.Explicit,
+            DisplayName = "MCP client (code sign-in)",
+        };
+        mcpDevice.Permissions.UnionWith(
+        [
+            Permissions.Endpoints.DeviceAuthorization, Permissions.Endpoints.Token, Permissions.Endpoints.Revocation,
+            Permissions.GrantTypes.DeviceCode, Permissions.GrantTypes.RefreshToken,
+            Permissions.Prefixes.Resource + resource,
+            .. Scopes.All.Select(s => Permissions.Prefixes.Scope + s),
+        ]);
+        if (await apps.FindByClientIdAsync(McpDeviceClientId, ct) is { } dev) await apps.UpdateAsync(dev, mcpDevice, ct);
+        else await apps.CreateAsync(mcpDevice, ct);
+
         foreach (var (clientId, name, redirectUris) in KnownMcpClients)
         {
             var descriptor = McpClientDescriptor(clientId, name, redirectUris, resource, "seeded");

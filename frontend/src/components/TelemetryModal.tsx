@@ -77,9 +77,20 @@ export default function TelemetryModal() {
 
 function Overview({ s }: { s: TelemetrySummary }) {
   const d = s.documents, q = s.quality, c = s.costPerDocument, u = s.usage
+  const client = s.clientSide
+  const onlyClient = !!client && client.documents > 0 && client.documents === d.total
   return (
     <>
-      {!u.since ? (
+      {client && client.documents > 0 && (
+        <div className="card small telemetry-note client-side" data-testid="telemetry-client-side">
+          <i className="codicon codicon-plug" />{' '}
+          {t('tele.clientSide', { n: num(client.documents), runs: num(client.executions) })}{' '}
+          {client.tokensReported > 0
+            ? t('tele.clientSideReported', { n: num(client.tokensReported), tokens: num(client.inputTokens + client.outputTokens) })
+            : t('tele.clientSideNone')}
+        </div>
+      )}
+      {onlyClient ? null : !u.since ? (
         <div className="card small telemetry-note">
           <i className="codicon codicon-info" /> {t('tele.noUsage')}
         </div>
@@ -94,10 +105,12 @@ function Overview({ s }: { s: TelemetrySummary }) {
           sub={t('tele.kpiProcessedSub', { done: num(d.done), review: num(d.inReview) })} />
         <Kpi icon="pass" label={t('tele.kpiConfident')} value={pct(q.confidentPct)}
           sub={t('tele.kpiConfidentSub', { uncertain: pct(q.uncertainPct), fields: num(q.fieldsTotal) })} tone="success" />
-        <Kpi icon="sparkle" label={t('tele.kpiCredits')} value={credits(u.pipeline.aiCredits)}
-          sub={t('tele.kpiCreditsSub', { usd: usd(u.pipeline.estUsd), calls: num(u.pipeline.calls) })} />
+        <Kpi icon="sparkle" label={t('tele.kpiCredits')} value={onlyClient ? '—' : credits(u.pipeline.aiCredits)}
+          sub={onlyClient ? t('tele.notSentByClient') : t('tele.kpiCreditsSub', { usd: usd(u.pipeline.estUsd), calls: num(u.pipeline.calls) })} />
         <Kpi icon="credit-card" label={t('tele.kpiAvgCost')} value={usd(c.allDocuments)}
-          sub={t('tele.kpiAvgCostSub', { usd: usd(c.investigatedOnly), n: num(c.investigatedDocuments) })} />
+          sub={onlyClient ? t('tele.notSentByClient')
+            : t('tele.kpiAvgCostSub', { usd: usd(c.investigatedOnly), n: num(c.investigatedDocuments) })
+              + (client && client.documents > 0 ? ` · ${t('tele.kpiAvgCostClient', { n: num(client.documents) })}` : '')} />
         <Kpi icon="watch" label={t('tele.kpiAvgProcessing')} value={ms(s.timing.processing.avgMs)}
           sub={`p50 ${ms(s.timing.processing.p50Ms)} · p90 ${ms(s.timing.processing.p90Ms)}`} />
         <Kpi icon="history" label={t('tele.kpiTimeToDone')} value={ms(s.timing.timeToDone.avgMs)}
@@ -178,10 +191,24 @@ function DocumentsTable({ rows, loading }: { rows: import('../types').TelemetryD
                 {r.reviewState && r.reviewState !== 'none' && <span className={`badge ${r.reviewState}`} style={{ marginLeft: 4 }}>{enumLabel('reviewState', r.reviewState)}</span>}
               </td>
               <td className="mono">{r.fieldsConfident}/{r.fieldsUncertain}/{r.fieldsCorrected} <span className="muted">{t('tele.ofTotal', { n: r.fieldsTotal })}</span></td>
-              <td className="mono">{r.llmCalls}</td>
-              <td className="mono">{num(r.inputTokens)} / {num(r.outputTokens)}</td>
-              <td className="mono">{credits(r.aiCredits)}</td>
-              <td className="mono">{usd(r.estUsd)}</td>
+              {r.usage === 'client-not-sent' ? (
+                <td className="muted small client-usage" colSpan={4} title={t('tele.clientRowTitle')}>
+                  <i className="codicon codicon-plug" /> {t('tele.clientRowNotSent')}
+                </td>
+              ) : (
+                <>
+                  <td className="mono">{r.llmCalls}</td>
+                  <td className="mono">{num(r.inputTokens)} / {num(r.outputTokens)}</td>
+                  {r.usage === 'client-reported' ? (
+                    <td className="muted small client-usage" colSpan={2} title={t('tele.clientRowTitle')}>{t('tele.clientRowTokensOnly')}</td>
+                  ) : (
+                    <>
+                      <td className="mono">{credits(r.aiCredits)}</td>
+                      <td className="mono">{usd(r.estUsd)}</td>
+                    </>
+                  )}
+                </>
+              )}
               <td className="mono">{ms(r.processingMs)}</td>
               <td className="mono">{r.done ? ms(r.timeToDoneMs) : <span className="muted">{t('tele.open')}</span>}</td>
             </tr>

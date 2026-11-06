@@ -8,8 +8,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { chromium } from 'playwright'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ROOT, REPO, RESULTS, SHOTS, Suite, sleep, waitFor, click, englishNoTour } from './lib.mjs'
 
 const BASE = process.env.BASE_URL
@@ -402,8 +400,8 @@ await suite.step(pageA, 'The new password works', async (t) => {
 })
 
 // ------------------------------------------------------------------ 3. account window
-suite.startSection('Account window and access tokens',
-  'Account menu → Your account: profile name, password change (signs out the other sessions, this one stays), GitHub & Copilot not linked (not linked here), no connected devices. The key icon opens the access tokens: a token is shown once, listed, works as a Bearer token and stops working once revoked.')
+suite.startSection('Account window (OAuth only, no access tokens)',
+  'Account menu → Your account: profile name, password change (signs out the other sessions, this one stays), GitHub & Copilot not linked (not linked here), no connected devices. Personal access tokens are gone: no key icon in the header and no token endpoint; the VS Code card signs in with OAuth and explains the code sign-in for clients without a browser.')
 await suite.step(pageA, 'Profile: change the name (the account menu follows)', async (t) => {
   await openAccount(pageA, 'profile')
   const section = pageA.locator('.modal .account-section')
@@ -492,57 +490,23 @@ await suite.step(pageA, 'Connected devices: none yet', async (t) => {
   steps: ['Open Your account → Connected devices', 'GET /api/me/devices'],
   expected: 'The tab says "No connected devices yet." with no device rows; /api/me/devices returns an empty list.',
 })
-let tokenName
-await suite.step(pageA, 'Access tokens: create one (shown once) and call the API with it', async (t) => {
+await suite.step(pageA, 'No access tokens: no key icon in the header, the token endpoint is gone', async (t) => {
   await closeModal(pageA)
-  await click(pageA.locator('[data-action="access-tokens"]'))
-  const modal = pageA.locator('.modal').last()
-  await modal.getByText('No tokens yet').waitFor({ timeout: 10_000 })
-  tokenName = `e2e token ${stamp}`
-  await modal.locator('input[placeholder="e.g. VS Code MCP"]').fill(tokenName)
-  await click(modal.locator('button', { hasText: 'Create token' }))
-  const value = modal.locator('[data-testid="token-created"] .token-value')
-  await value.waitFor({ timeout: 10_000 })
-  const token = (await value.innerText()).trim()
-  // never in the screenshot
-  await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
-  t.actual(`Token shown once with the cae_pat_ prefix: ${token.startsWith('cae_pat_') ? 'yes' : 'no'} (value blurred, not reported)`)
-  t.check(token.startsWith('cae_pat_'), 'the created token does not look like a personal access token')
-  t.check((await modal.innerText()).includes('Copy your token now: it will not be shown again.'), 'no "shown once" warning')
-  t.actual('Warning shown: "Copy your token now: it will not be shown again."')
-  const item = modal.locator('li.token-item', { hasText: tokenName })
-  await item.waitFor()
-  t.actual(`Token "${tokenName}" listed with class "${await item.getAttribute('class')}"`)
-  t.check((await item.getAttribute('class')).includes('active'), 'the token is not listed as active')
-  const r = await fetch(new URL('/api/runs', API), { headers: { Authorization: `Bearer ${token}` } })
-  t.actual(`GET /api/runs with the token → ${r.status}`)
-  t.check(r.status === 200, `GET /api/runs with the token → ${r.status}`)
-  const list = (await getJson(ctxA, '/api/me/tokens')).tokens
-  t.actual(`GET /api/me/tokens: "${tokenName}" status ${list.find((x) => x.name === tokenName)?.status}, secret returned: ${list.some((x) => 'token' in x) ? 'yes' : 'no'}`)
-  t.check(list.some((x) => x.name === tokenName && x.status === 'active' && !('token' in x)), 'the token list is wrong or returns the secret')
-  ids.token = token
-  t.note(`token "${tokenName}" created (${list.find((x) => x.name === tokenName)?.prefix}…); GET /api/runs with it → ${r.status}`)
+  const header = pageA.locator('header.titlebar')
+  const icons = await header.locator('.icon-btn').evaluateAll((els) => els.map((e) => e.getAttribute('title') || e.getAttribute('aria-label') || ''))
+  t.actual(`header buttons: ${icons.filter(Boolean).join(' · ')}; key icon (Access tokens): ${await pageA.locator('[data-action="access-tokens"], header .codicon-key').count() ? 'present' : 'absent'}`)
+  t.check(await pageA.locator('[data-action="access-tokens"], header .codicon-key').count() === 0, 'the Access tokens button is still in the header')
+  const list = await call(ctxA, 'GET', '/api/me/tokens')
+  const create = await call(ctxA, 'POST', '/api/me/tokens', { data: { name: 'should not exist', scopes: ['runs:read'], expiresInDays: 1 } })
+  t.actual(`GET /api/me/tokens → ${list.status}; POST /api/me/tokens → ${create.status}`)
+  t.check(list.status === 404 && (create.status === 404 || create.status === 405), `token endpoints: GET ${list.status}, POST ${create.status}`)
+  const pat = await fetch(new URL('/api/runs', API), { headers: { Authorization: 'Bearer cae_pat_' + 'A'.repeat(43) } })
+  t.actual(`GET /api/runs with a former personal token (cae_pat_…) → ${pat.status}`)
+  t.check(pat.status === 401, `GET /api/runs with a cae_pat_ token → ${pat.status}`)
 }, {
-  steps: ['Close the account window', 'Click the key icon (Access tokens)', 'Type a token name and click "Create token"', 'GET /api/runs with the token as Bearer', 'GET /api/me/tokens'],
-  expected: 'The new cae_pat_ token is shown once with "Copy your token now: it will not be shown again." and listed as active; GET /api/runs with it answers 200; /api/me/tokens lists it as active without returning the secret.',
-})
-await suite.step(pageA, 'Access tokens: revoke it (stops working)', async (t) => {
-  const modal = pageA.locator('.modal').last()
-  const item = modal.locator('li.token-item', { hasText: tokenName })
-  await click(item.locator('button', { hasText: 'Revoke' }))
-  await waitFor(async () => (await item.getAttribute('class')).includes('revoked'), { timeout: 10_000, what: 'the token to show as revoked' })
-  t.actual(`Token row: "${(await item.innerText()).replace(/\s+/g, ' ').trim()}"`)
-  t.check((await item.innerText()).includes('revoked'), 'no "revoked" pill')
-  const value = modal.locator('[data-testid="token-created"] .token-value')
-  if (await value.count()) await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
-  const r = await fetch(new URL('/api/runs', API), { headers: { Authorization: `Bearer ${ids.token}` } })
-  t.actual(`GET /api/runs with the revoked token → ${r.status}`)
-  t.check(r.status === 401, `GET /api/runs with the revoked token → ${r.status}`)
-  delete ids.token
-  t.note(`after revoking: GET /api/runs with the token → ${r.status}`)
-}, {
-  steps: ['Click "Revoke" on the token row', 'GET /api/runs with the revoked token as Bearer'],
-  expected: 'The token row shows the "revoked" pill and GET /api/runs with the revoked token answers 401.',
+  shot: pageA.locator('header.titlebar'),
+  steps: ['Close the account window', 'Read the header buttons', 'GET and POST /api/me/tokens with the session', 'GET /api/runs with a token shaped like a former personal access token'],
+  expected: 'No key icon (Access tokens) in the header; /api/me/tokens answers 404 (POST 404 or 405); a cae_pat_ token gets 401.',
 })
 await suite.step(pageA, 'Connected devices → VS Code (MCP): no token step; the install links, mcp.json and code --add-mcp hold only the URL (OAuth); VS Code adds the server; /mcp points it to the sign-in', async (t) => {
   await closeModal(pageA)
@@ -550,9 +514,9 @@ await suite.step(pageA, 'Connected devices → VS Code (MCP): no token step; the
   const card = pageA.locator('.modal [data-testid="mcp-vscode"]')
   await card.waitFor({ timeout: 10_000 })
   const mcpUrl = (await getJson(ctxA, '/api/status')).mcp.url
-  t.actual(`MCP server URL (/api/status): ${mcpUrl}; shown on the card: ${(await card.innerText()).includes(mcpUrl) ? 'yes' : 'no'}; token step visible: ${(await card.locator('[data-testid="mcp-create-token"]').isVisible()) ? 'yes' : 'no'}`)
+  t.actual(`MCP server URL (/api/status): ${mcpUrl}; shown on the card: ${(await card.innerText()).includes(mcpUrl) ? 'yes' : 'no'}; token option: ${(await card.locator('[data-testid="mcp-token-fallback"], [data-testid="mcp-create-token"]').count()) ? 'present' : 'absent'}`)
   t.check((await card.innerText()).includes(mcpUrl), `the card does not show the server ${mcpUrl}`)
-  t.check(!(await card.locator('[data-testid="mcp-create-token"]').isVisible()), 'a token step is shown on the main path')
+  t.check(await card.locator('[data-testid="mcp-token-fallback"], [data-testid="mcp-create-token"]').count() === 0, 'the card still offers an access token')
   t.check((await card.innerText()).includes('VS Code signs in to your Mantis account in the browser'), 'the card does not explain the browser sign-in')
 
   const decode = (href) => JSON.parse(decodeURIComponent(href.slice(href.indexOf('?') + 1)))
@@ -613,70 +577,24 @@ await suite.step(pageA, 'Connected devices → VS Code (MCP): no token step; the
   t.check(first.status === 401 && /resource_metadata="[^"]+"/.test(challenge), `first call: ${first.status} ${challenge}`)
   ids.mcpUrl = install.url
 }, {
-  steps: ['Close the access tokens window; open Your account → Connected devices', 'Read the VS Code (MCP) card and GET /api/status', 'Decode the VS Code and VS Code Insiders install links', 'Download mcp.json', 'Click "Copy command" (clipboard recorded)', 'Run code --add-mcp with that payload in a throwaway VS Code profile (when VS Code is installed)', 'POST tools/list to the MCP URL without credentials'],
-  expected: 'The card shows the MCP server URL, explains the browser sign-in and shows no token step; both install links, mcp.json ({ servers: { mantis: { type: "http", url } } }) and the copied code --add-mcp command hold only name, type and URL; VS Code writes the same server to its mcp.json (exit 0); the unauthenticated MCP call answers 401 with a WWW-Authenticate resource_metadata pointer.',
+  steps: ['Open Your account → Connected devices', 'Read the VS Code (MCP) card and GET /api/status', 'Decode the VS Code and VS Code Insiders install links', 'Download mcp.json', 'Click "Copy command" (clipboard recorded)', 'Run code --add-mcp with that payload in a throwaway VS Code profile (when VS Code is installed)', 'POST tools/list to the MCP URL without credentials'],
+  expected: 'The card shows the MCP server URL, explains the browser sign-in and offers no access token; both install links, mcp.json ({ servers: { mantis: { type: "http", url } } }) and the copied code --add-mcp command hold only name, type and URL; VS Code writes the same server to its mcp.json (exit 0); the unauthenticated MCP call answers 401 with a WWW-Authenticate resource_metadata pointer.',
 })
-await suite.step(pageA, 'Connected devices → "Use an access token instead": create a token; its links and mcp.json prompt for it (never contain it); MCP accepts the token', async (t) => {
+await suite.step(pageA, 'Connected devices → "Clients without a browser": the code sign-in (client mantis-mcp, the /device page), no token', async (t) => {
   const card = pageA.locator('.modal [data-testid="mcp-vscode"]')
-  await click(card.locator('[data-testid="mcp-token-fallback"] > summary'))
-  await click(card.locator('[data-testid="mcp-create-token"]'))
-  const value = card.locator('[data-testid="mcp-token"] .token-value')
-  await value.waitFor({ timeout: 10_000 })
-  const token = (await value.innerText()).trim()
-  await value.evaluate((n) => { n.style.filter = 'blur(6px)' })
-  t.actual(`Access token shown with the cae_pat_ prefix: ${token.startsWith('cae_pat_') ? 'yes' : 'no'} (value blurred, not reported)`)
-  t.check(token.startsWith('cae_pat_'), 'no access token shown')
-  const listed = (await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.name === 'VS Code MCP' && x.status === 'active')
-  t.actual(`GET /api/me/tokens: "VS Code MCP" ${listed ? `active, scopes ${listed.scopes}` : 'not listed'}`)
-  t.check(!!listed, 'the "VS Code MCP" token is not listed')
-  t.check(['runs:write', 'documents:write', 'golden:write'].every((s) => listed?.scopes.includes(s)), `scopes: ${listed?.scopes}`)
-
-  const href = await card.locator('[data-testid="mcp-token-install-vscode"]').getAttribute('href')
-  const install = JSON.parse(decodeURIComponent(href.slice(href.indexOf('?') + 1)))
-  t.capture('json', 'Install link with the token prompt (decoded)', JSON.stringify(install, null, 2))
-  t.actual(`Install link: Authorization header "${install.headers?.Authorization}", input "${install.inputs?.[0]?.id}" (password=${install.inputs?.[0]?.password}); link contains a token: ${href.includes('cae_pat_') ? 'yes' : 'no'}`)
-  t.check(install.headers?.Authorization === 'Bearer ${input:mantis-token}', `Authorization: ${install.headers?.Authorization}`)
-  t.check(install.inputs?.[0]?.id === 'mantis-token' && install.inputs[0].password === true, 'no password input for the token')
-  t.check(!href.includes(token) && !href.includes('cae_pat_'), 'the install link contains a token')
-  const [download] = await Promise.all([pageA.waitForEvent('download'), click(card.locator('[data-testid="mcp-token-download"]'))])
-  const file = path.join(SHOTS, '..', 'mcp-token.json')
-  await download.saveAs(file)
-  const json = JSON.parse(fs.readFileSync(file, 'utf8'))
-  fs.rmSync(file)
-  t.actual(`Downloaded mcp.json: same Authorization header as the link: ${json.servers?.mantis?.headers?.Authorization === install.headers.Authorization ? 'yes' : 'no'}, input "${json.inputs?.[0]?.id}", contains a token: ${JSON.stringify(json).includes('cae_pat_') ? 'yes' : 'no'}`)
-  t.check(json.servers?.mantis?.headers?.Authorization === install.headers.Authorization && json.inputs?.[0]?.id === 'mantis-token', 'mcp.json differs from the link')
-  t.check(!JSON.stringify(json).includes('cae_pat_'), 'mcp.json contains a token')
-
-  // What VS Code does with that config once the token is pasted: connect and list the tools.
-  const headers = { Authorization: install.headers.Authorization.replace('${input:mantis-token}', token) }
-  const client = new Client({ name: 'vscode-install-check', version: '1.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(install.url), { requestInit: { headers } }))
-  const tools = (await client.listTools()).tools.map((x) => x.name)
-  await client.close()
-  t.actual(`MCP listTools with the token: ${tools.length} tools (execute-run: ${tools.includes('execute-run') ? 'yes' : 'no'}, add-documents: ${tools.includes('add-documents') ? 'yes' : 'no'})`)
-  t.check(tools.includes('execute-run') && tools.includes('add-documents'), `tools: ${tools.join(', ')}`)
-  t.note(`MCP ${install.url} with the "VS Code MCP" token: ${tools.length} tools (${tools.slice(0, 5).join(', ')}…)`)
-  ids.vscodeToken = listed?.id
-  ids.vscodeMcp = { url: install.url, headers }
+  const box = card.locator('[data-testid="mcp-no-browser"]')
+  await click(box.locator('summary'))
+  const text = (await box.innerText()).replace(/\s+/g, ' ').trim()
+  t.capture('text', 'Clients without a browser', text)
+  t.actual(`"${text}"`)
+  t.check(text.includes('mantis-mcp'), 'the client id mantis-mcp is not named')
+  t.check(text.includes(`${new URL(BASE).origin}/device`), 'the /device page is not shown')
+  t.check(/works on MCP only/.test(text) && /lasts a day/.test(text), 'the note does not say the sign-in is MCP only and lasts a day')
+  t.check(!/access token|cae_pat_/i.test(text), 'the note mentions access tokens')
 }, {
-  steps: ['Open "Use an access token instead" on the VS Code (MCP) card', 'Click "Create token"', 'GET /api/me/tokens', 'Decode the token install link and download its mcp.json', 'Connect an MCP client with the pasted token and list the tools'],
-  expected: 'A cae_pat_ token is shown and listed as "VS Code MCP" (active, with runs:write, documents:write and golden:write); the install link and mcp.json carry an Authorization header that prompts for the "mantis-token" password input and never contain the token; MCP with the token lists the tools, including execute-run and add-documents.',
-})
-await suite.step(null, 'Revoke the VS Code token: MCP refuses it', async (t) => {
-  const r = await call(ctxA, 'DELETE', `/api/me/tokens/${ids.vscodeToken}`)
-  t.actual(`DELETE /api/me/tokens/{VS Code MCP} → ${r.status}`)
-  t.check(r.status === 200 || r.status === 204, `DELETE /api/me/tokens → ${r.status}`)
-  t.check((await getJson(ctxA, '/api/me/tokens')).tokens.find((x) => x.id === ids.vscodeToken)?.status === 'revoked', 'not revoked')
-  t.actual('GET /api/me/tokens: "VS Code MCP" status revoked')
-  const res = await fetch(ids.vscodeMcp.url, { method: 'POST', headers: { ...ids.vscodeMcp.headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
-  t.actual(`MCP tools/list with the revoked token → ${res.status}`)
-  t.check(res.status === 401, `MCP with the revoked token → ${res.status}`)
-  t.note(`MCP tools/list with the revoked token → ${res.status}`)
-  delete ids.vscodeMcp
-}, {
-  steps: ['DELETE /api/me/tokens/{VS Code MCP token}', 'GET /api/me/tokens', 'POST tools/list to MCP with the revoked token'],
-  expected: 'The delete answers 200 or 204, the token is listed as revoked and MCP refuses it with 401.',
+  shot: pageA.locator('.modal [data-testid="mcp-vscode"]'),
+  steps: ['Expand "Clients without a browser" on the VS Code (MCP) card', 'Read it'],
+  expected: 'It explains the code sign-in: client mantis-mcp, a link and a code approved on <app>/device, MCP only, lasts a day and renews; no access token is mentioned.',
 })
 await closeModal(pageA)
 

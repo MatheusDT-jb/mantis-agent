@@ -312,27 +312,6 @@ public class AiUsage
     public DateTime At { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>
-/// Personal access token for scripts and MCP clients (planning/10 §2.2). Only a SHA-256 of the secret is stored; the token
-/// itself (<c>cae_pat_…</c>) is shown once at creation.
-/// </summary>
-public class AccessToken
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid UserId { get; set; }
-    public User? User { get; set; }
-    public string Name { get; set; } = "";
-    /// <summary>First characters of the token, for display ("cae_pat_7Hq4").</summary>
-    public string Prefix { get; set; } = "";
-    public string SecretHash { get; set; } = "";
-    /// <summary>Space-separated scopes (documents:read runs:write …).</summary>
-    public string Scopes { get; set; } = "";
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime ExpiresAt { get; set; }
-    public DateTime? LastUsedAt { get; set; }
-    public DateTime? RevokedAt { get; set; }
-}
-
 /// <summary>Master key ids that have encrypted data in this database: a wrong master key fails at startup, not at read time.</summary>
 public class EncryptionKeyCheck
 {

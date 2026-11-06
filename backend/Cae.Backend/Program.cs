@@ -106,7 +106,7 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 {
     doc.Info.Title = "Mantis API";
     doc.Info.Description = "Mantis: auditable reading of corporate-action notices (documents, golden records, runs, reviews, chat, telemetry). "
-        + "Authenticate with the browser session or Authorization: Bearer <access token>.";
+        + "Authenticate with the browser session or a Mantis OAuth access token (device flow for scripts, authorization code + PKCE for MCP clients).";
     return Task.CompletedTask;
 }));
 builder.Services.AddProblemDetails();
@@ -228,7 +228,6 @@ app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, Ht
 app.MapAuth();
 app.MapGitHub();
 app.MapOAuth();
-app.MapTokens();
 app.MapMe();
 app.MapDocuments();
 app.MapGolden();

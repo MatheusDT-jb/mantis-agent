@@ -1,12 +1,14 @@
 // Mantis over MCP, end to end (planning/11 M6): a scripted MCP client with a deterministic "provider".
 //
-//   node mcp-client.mjs --token cae_pat_... [--url http://localhost:8765/mcp] [--docs ../documents]
+//   node mcp-client.mjs [--url http://localhost:8765/mcp] [--token <OAuth access token>] [--docs ../documents]
 //        [--golden "../golden_records/golden records.csv"] [--out ./mcp-output] [--expect] [--investigation client]
 //
 // It sends every document (base64 / text) and the golden CSV with execute-workflow, answers the tasks the server hands
 // over (investigation: confirms each flagged value only if search-document finds it verbatim, else UNRESOLVED;
 // classification: keyword vote; extraction: skipped), writes the outputs under --out and checks their SHA-256 against
 // run_manifest.json. --expect compares the decisions with the reference outcomes of the 8 sample notices.
+// Without --token (or MANTIS_TOKEN) it signs in like an MCP client without a browser: client mantis-mcp, the device flow
+// (it prints a link and a code; approve them in the app, signed in to your account).
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, resolve } from 'node:path'
@@ -20,11 +22,32 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc
 }, []))
 const url = args.url ?? process.env.MANTIS_MCP_URL ?? 'http://localhost:8765/mcp'
-const token = args.token ?? process.env.MANTIS_TOKEN
+let token = args.token ?? process.env.MANTIS_TOKEN
 const docsDir = resolve(here, args.docs ?? '../documents')
 const goldenPath = resolve(here, args.golden ?? '../golden_records/golden records.csv')
 const outDir = resolve(here, args.out ?? './mcp-output')
-if (!token) { console.error('Missing --token (or MANTIS_TOKEN): create one in the app (key icon > Access tokens, preset mcp-workflow)'); process.exit(2) }
+/** Signs in with a code (client mantis-mcp): /mcp's 401 → Protected Resource Metadata → the authorization server → device flow. */
+async function signInWithCode() {
+  const probe = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'tools/list' }) })
+  const prm = /resource_metadata="([^"]+)"/.exec(probe.headers.get('www-authenticate') ?? '')?.[1]
+  if (!prm) throw new Error(`${url} did not point to its sign-in (HTTP ${probe.status})`)
+  const issuer = (await (await fetch(prm)).json()).authorization_servers?.[0]
+  const as = await (await fetch(new URL('/.well-known/oauth-authorization-server', issuer))).json()
+  const start = await (await fetch(as.device_authorization_endpoint, { method: 'POST', body: new URLSearchParams({ client_id: 'mantis-mcp', scope: 'offline_access' }) })).json()
+  if (!start.user_code) throw new Error(`device flow: ${JSON.stringify(start)}`)
+  console.log(`Sign in to Mantis: open ${start.verification_uri_complete ?? start.verification_uri} and approve the code ${start.user_code} (expires in ${Math.round(start.expires_in / 60)} min)`)
+  let interval = (start.interval ?? 5) * 1000
+  for (const end = Date.now() + start.expires_in * 1000; Date.now() < end;) {
+    await new Promise((r) => setTimeout(r, interval))
+    const r = await (await fetch(as.token_endpoint, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: start.device_code, client_id: 'mantis-mcp' }) })).json()
+    if (r.access_token) { console.log('Signed in (MCP only, lasts a day).'); return r.access_token }
+    if (r.error === 'slow_down') interval += 5000
+    else if (r.error !== 'authorization_pending') throw new Error(`sign-in: ${r.error} ${r.error_description ?? ''}`)
+  }
+  throw new Error('the code expired before it was approved')
+}
+if (!token) token = await signInWithCode()
 
 const EXPECTED = {
   '01_energetica_vale_tiete_dividendo.pdf': ['AUTO_APPROVED'],

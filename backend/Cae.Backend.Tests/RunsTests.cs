@@ -343,7 +343,7 @@ public class RunsTests
     {
         var worker = new FakeWorker();
         using var host = Host(worker);
-        var (token, _) = await host.CreateTokenAsync(McpScopes);
+        var (token, _) = await host.McpTokenAsync(McpScopes);
         using var c = host.Client(token);
 
         var created = await McpTests.Call(c, "create-run", new JsonObject { ["name"] = "harness run" });

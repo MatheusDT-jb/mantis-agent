@@ -4,7 +4,8 @@
 //
 //   cd e2e; $env:BASE_URL='http://localhost:5399'; $env:API_URL='http://localhost:5391'; node 6-mcp.mjs
 //
-// Two fresh accounts (A: full scopes + a read-only token, B: isolation) are created per run. Screenshots of the web UI
+// Two fresh accounts (A: full scopes + a read-only sign-in, B: isolation) are created per run; their MCP clients sign in
+// with the code flow (client mantis-mcp, approved with the account's web session), A then with OAuth as VS Code does. Screenshots of the web UI
 // come from a headless Edge signed in as A (HEADLESS=0 to watch).
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
@@ -242,20 +243,41 @@ async function rpcStatus(headers) {
 }
 
 // ------------------------------------------------------------------ accounts
-async function createAccount(label, tokens) {
+const form = (o) => new URLSearchParams(o)
+const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+
+/** Starts the code sign-in of an MCP client without a browser (client mantis-mcp, planning/12 §6). */
+async function startDevice(scopes) {
+  const r = await fetch(new URL('/oauth/device', API), { method: 'POST', body: form({ client_id: 'mantis-mcp', scope: [...scopes, 'offline_access'].join(' ') }) })
+  const start = await r.json()
+  if (!start.user_code) throw new Error(`device flow: ${r.status} ${JSON.stringify(start)}`)
+  return start
+}
+/** The client's poll for its tokens once the code is approved. */
+async function pollDevice(start) {
+  const r = await fetch(new URL('/oauth/token', API), { method: 'POST', body: form({ grant_type: DEVICE_GRANT, device_code: start.device_code, client_id: 'mantis-mcp' }) })
+  return { status: r.status, body: await r.json() }
+}
+/** The whole code sign-in, the code approved with the account's web session (POST /api/oauth/verify, as the /device page does). */
+async function deviceSignIn(api, scopes) {
+  const start = await startDevice(scopes)
+  const approve = await api.post('/api/oauth/verify', { form: { user_code: start.user_code, approve: 'true' } })
+  if (!approve.ok()) throw new Error(`device approval: ${approve.status()} ${(await approve.text()).slice(0, 200)}`)
+  const { status, body } = await pollDevice(start)
+  if (!body.access_token) throw new Error(`device token: ${status} ${JSON.stringify(body)}`)
+  return { token: body.access_token, refresh: body.refresh_token, scopes: (body.scope ?? '').split(' ').filter(Boolean), expiresIn: body.expires_in }
+}
+
+async function createAccount(label, grants) {
   const api = await request.newContext({ baseURL: API, extraHTTPHeaders: { 'X-CAE-Client': 'web' } })
   const account = { name: `MCP suite ${label}`, email: `mcp-suite-${label.toLowerCase()}-${STAMP}@mantis.test`, password: `mcp suite ${label} password ${STAMP}` }
   const r = await api.post('/api/auth/signup', { data: { ...account, lang: 'en' } })
   if (!r.ok()) throw new Error(`sign-up ${label}: ${r.status()} ${(await r.text()).slice(0, 200)}`)
   const out = { account, api, tokens: {} }
-  for (const [key, scopes] of Object.entries(tokens)) {
-    const tr = await api.post('/api/me/tokens', { data: { name: `mcp-suite ${key} ${STAMP}`, scopes, expiresInDays: 1 } })
-    if (!tr.ok()) throw new Error(`token ${label}/${key}: ${tr.status()} ${(await tr.text()).slice(0, 200)}`)
-    const body = await tr.json()
-    out.tokens[key] = { token: body.token, prefix: body.prefix, scopes: body.scopes }
-  }
+  for (const [key, scopes] of Object.entries(grants)) out.tokens[key] = await deviceSignIn(api, scopes)
   return out
 }
+const grantView = (g) => ({ scopes: g.scopes, expires_in: g.expiresIn, access_token: '••••', refresh_token: g.refresh ? '••••' : undefined })
 const FULL = ['documents:read', 'documents:write', 'golden:read', 'golden:write', 'runs:read', 'runs:write', 'reviews:write', 'telemetry:read']
 const READ_ONLY = ['documents:read', 'golden:read', 'runs:read', 'telemetry:read']
 
@@ -296,20 +318,24 @@ const bodyText = () => page.locator('body').innerText()
 const state = {}
 let A, B, cliA, cliRO, cliB
 
-suite.startSection('Access', 'Personal access tokens, the fallback for MCP clients without OAuth (OAuth is the next section): no token or a bad token → 401 that points to the sign-in, a foreign Origin → 403 (DNS-rebinding guard). tools/list exposes every tool; a read-only token gets insufficient_scope on a write tool.')
-await suite.step(null, 'Create account A (full-scope token + read-only token) and account B through the REST API', async (t) => {
+suite.startSection('Access', 'OAuth only (personal access tokens are gone): each MCP client signs in with the code flow (client mantis-mcp, approved with the account\'s session) and gets tokens bound to /mcp. No token, a revoked token or a former personal token → 401 invalid_token pointing to the sign-in, a foreign Origin → 403 (DNS-rebinding guard). tools/list exposes every tool; a read-only sign-in gets insufficient_scope on a write tool.')
+await suite.step(null, 'Create account A (a full sign-in + a read-only sign-in) and account B; their MCP clients sign in with a code (mantis-mcp)', async (t) => {
   A = await createAccount('A', { full: FULL, readonly: READ_ONLY })
   B = await createAccount('B', { full: FULL })
-  t.capture('json', 'POST /api/auth/signup + POST /api/me/tokens', {
-    A: { email: A.account.email, tokens: Object.fromEntries(Object.entries(A.tokens).map(([k, v]) => [k, { prefix: v.prefix, scopes: v.scopes }])) },
-    B: { email: B.account.email, tokens: { full: { prefix: B.tokens.full.prefix, scopes: B.tokens.full.scopes } } },
+  t.capture('json', 'POST /api/auth/signup + POST /oauth/device + POST /api/oauth/verify + POST /oauth/token (device_code)', {
+    A: { email: A.account.email, full: grantView(A.tokens.full), readonly: grantView(A.tokens.readonly) },
+    B: { email: B.account.email, full: grantView(B.tokens.full) },
   })
-  t.actual(`account A ${A.account.email}: full token ${A.tokens.full.prefix} (${A.tokens.full.scopes?.length} scopes), read-only token ${A.tokens.readonly.prefix} (${A.tokens.readonly.scopes?.join(', ')})`)
-  t.actual(`account B ${B.account.email}: full token ${B.tokens.full.prefix} (${B.tokens.full.scopes?.length} scopes)`)
-  t.check(A.tokens.full.token?.startsWith('cae_pat_') && A.tokens.readonly.token && B.tokens.full.token, 'tokens not returned')
+  t.actual(`account A ${A.account.email}: full sign-in (${A.tokens.full.scopes.length} scopes, refresh token ${A.tokens.full.refresh ? 'issued' : 'missing'}, expires_in ${A.tokens.full.expiresIn} s), read-only sign-in (${A.tokens.readonly.scopes.join(', ')})`)
+  t.actual(`account B ${B.account.email}: full sign-in (${B.tokens.full.scopes.length} scopes)`)
+  t.check(A.tokens.full.token && A.tokens.readonly.token && B.tokens.full.token, 'tokens not returned')
+  t.check(!A.tokens.full.token.startsWith('cae_pat_'), 'a personal access token was returned')
+  t.check(A.tokens.full.refresh, 'no refresh token (offline_access)')
+  t.check(A.tokens.full.expiresIn <= 24 * 3600, `expires_in ${A.tokens.full.expiresIn} (more than a day)`)
+  t.check(!A.tokens.readonly.scopes.some((s) => s.endsWith(':write')), `the read-only sign-in got write scopes: ${A.tokens.readonly.scopes.join(' ')}`)
 }, {
-  steps: ['POST /api/auth/signup for account A', 'POST /api/me/tokens for A: a full-scope token and a read-only token', 'POST /api/auth/signup for account B', 'POST /api/me/tokens for B: a full-scope token'],
-  expected: 'Both accounts are created and every token is returned; A\'s full token starts with cae_pat_.',
+  steps: ['POST /api/auth/signup for account A and account B', 'For each sign-in: POST /oauth/device {client_id: mantis-mcp, scope}', 'POST /api/oauth/verify {user_code, approve: true} with the account\'s web session', 'POST /oauth/token {grant_type: device_code}'],
+  expected: 'Both accounts are created; every sign-in returns an access token (not a cae_pat_ personal token) lasting at most a day and a refresh token; the read-only sign-in has no write scope.',
 })
 await suite.step(null, 'No token → 401 (WWW-Authenticate: Bearer resource_metadata=… → the OAuth sign-in)', async (t) => {
   const none = await rpcStatus({})
@@ -323,32 +349,37 @@ await suite.step(null, 'No token → 401 (WWW-Authenticate: Bearer resource_meta
   steps: ['POST /mcp tools/list without an Authorization header'],
   expected: 'HTTP 401 with a WWW-Authenticate: Bearer header whose resource_metadata points to /.well-known/oauth-protected-resource/mcp.',
 })
-await suite.step(null, 'A well-formed but revoked token → 401 invalid_token', async (t) => {
-  const tr = await A.api.post('/api/me/tokens', { data: { name: `mcp-suite revoked ${STAMP}`, scopes: READ_ONLY, expiresInDays: 1 } })
-  t.check(tr.ok(), `token creation: ${tr.status()}`)
-  const { id, token } = await tr.json()
-  const del = await A.api.delete(`/api/me/tokens/${id}`)
-  t.capture('json', 'POST /api/me/tokens + DELETE /api/me/tokens/{id}', { created: tr.status(), revoked: del.status() })
-  t.check(del.ok(), `revocation: ${del.status()}`)
-  const revoked = await rpcStatus({ Authorization: `Bearer ${token}` })
-  t.capture('json', 'POST /mcp tools/list (Authorization: Bearer <revoked token>)', revoked)
-  t.actual(`token created → HTTP ${tr.status()}, revoked → HTTP ${del.status()}`)
-  t.actual(`POST /mcp with the revoked token → HTTP ${revoked.status}; WWW-Authenticate: ${revoked.wwwAuthenticate ?? '(none)'}`)
+await suite.step(null, 'A revoked sign-in → 401 invalid_token', async (t) => {
+  const g = await deviceSignIn(A.api, READ_ONLY)
+  const before = await rpcStatus({ Authorization: 'Bearer ' + g.token })
+  const rv = await fetch(new URL('/oauth/revoke', API), { method: 'POST', body: form({ token: g.refresh, token_type_hint: 'refresh_token', client_id: 'mantis-mcp' }) })
+  t.capture('json', 'POST /oauth/revoke (the refresh token)', { status: rv.status })
+  const revoked = await rpcStatus({ Authorization: 'Bearer ' + g.token })
+  t.capture('json', 'POST /mcp tools/list with the access token of the revoked sign-in', revoked)
+  t.actual(`before revoking: /mcp → HTTP ${before.status}; POST /oauth/revoke → HTTP ${rv.status}`)
+  t.actual(`after revoking: /mcp with the same access token → HTTP ${revoked.status}; WWW-Authenticate: ${revoked.wwwAuthenticate ?? '(none)'}`)
+  t.check(before.status === 200, `before revoking: HTTP ${before.status}`)
+  t.check(rv.ok, `revocation: HTTP ${rv.status}`)
   t.check(revoked.status === 401, `revoked token: HTTP ${revoked.status}`)
-  t.check(revoked.body.includes('invalid_token') && /error="invalid_token"/.test(revoked.wwwAuthenticate ?? ''), 'no invalid_token error')
+  t.check(/error="invalid_token"/.test(revoked.wwwAuthenticate ?? '') && /resource_metadata=/.test(revoked.wwwAuthenticate ?? ''), `WWW-Authenticate: ${revoked.wwwAuthenticate}`)
 }, {
-  steps: ['POST /api/me/tokens: create a read-only token for A', 'DELETE /api/me/tokens/{id}: revoke it', 'POST /mcp tools/list with the revoked token'],
-  expected: 'The token is created and revoked; /mcp answers HTTP 401 with invalid_token in the body and error="invalid_token" in WWW-Authenticate.',
+  steps: ['Sign A in again with a code (read-only)', 'POST /mcp tools/list with its access token', 'POST /oauth/revoke {token: its refresh token, client_id: mantis-mcp}', 'POST /mcp tools/list with the same access token'],
+  expected: 'HTTP 200 before; the revocation succeeds and revokes the whole grant, so the access token gets HTTP 401 with error="invalid_token" and resource_metadata.',
 })
-await suite.step(null, 'A malformed token (not cae_pat_…) → 401', async (t) => {
-  const bad = await rpcStatus({ Authorization: 'Bearer cae_pat_thisisnotarealtoken0000000000' })
-  t.capture('json', 'POST /mcp tools/list (Authorization: Bearer cae_pat_thisisnotarealtoken0000000000)', bad)
-  t.actual(`malformed token → HTTP ${bad.status}`)
-  t.check(bad.status === 401, `malformed token: HTTP ${bad.status} instead of 401 (AccessTokens.cs: the failure message "…(cae_pat_…)" ` +
-    'contains U+2026, which Kestrel refuses in the WWW-Authenticate header: InvalidOperationException → 500)')
+await suite.step(null, 'A former personal access token (cae_pat_…) and a random token → 401 invalid_token (not 403, not 500)', async (t) => {
+  const pat = await rpcStatus({ Authorization: 'Bearer cae_pat_' + 'A'.repeat(43) })
+  const junk = await rpcStatus({ Authorization: 'Bearer not-a-mantis-token' })
+  t.capture('json', 'POST /mcp tools/list (a cae_pat_… token)', pat)
+  t.capture('json', 'POST /mcp tools/list (a random token)', junk)
+  t.actual(`former personal token → HTTP ${pat.status}, ${/invalid_token/.test(pat.wwwAuthenticate ?? '') ? 'invalid_token' : 'no invalid_token'}; random token → HTTP ${junk.status}`)
+  const rest = await fetch(new URL('/api/me/tokens', API), { headers: { Authorization: 'Bearer cae_pat_' + 'A'.repeat(43) } })
+  t.actual(`GET /api/me/tokens (the token generator) → HTTP ${rest.status}`)
+  t.check(pat.status === 401 && junk.status === 401, `HTTP ${pat.status} / ${junk.status}`)
+  t.check(/error="invalid_token"/.test(pat.wwwAuthenticate ?? ''), `WWW-Authenticate: ${pat.wwwAuthenticate}`)
+  t.check(rest.status === 401 || rest.status === 404, `/api/me/tokens → ${rest.status}`)
 }, {
-  steps: ['POST /mcp tools/list with an Authorization header carrying a token that is not cae_pat_…'],
-  expected: 'HTTP 401 (not a 500).',
+  steps: ['POST /mcp tools/list with a token shaped like a former personal access token (cae_pat_…)', 'POST /mcp tools/list with a random token', 'GET /api/me/tokens with that token'],
+  expected: 'Both get HTTP 401 with error="invalid_token" (personal tokens are no longer accepted anywhere); the token endpoint no longer exists.',
 })
 await suite.step(null, 'A foreign Origin header → 403 (same origin allowed)', async (t) => {
   const foreign = await rpcStatus({ Authorization: `Bearer ${A.tokens.full.token}`, Origin: 'http://evil.example.com' })
@@ -380,10 +411,10 @@ await suite.step(null, 'tools/list lists every tool (run, workflow and investiga
   t.actual(`execute-run input properties: ${Object.keys(ex?.inputSchema?.properties ?? {}).join(', ') || 'none'}`)
   t.check(ex?.inputSchema?.properties?.run_id, 'execute-run has no run_id input')
 }, {
-  steps: ['Connect MCP clients with A\'s full token, A\'s read-only token and B\'s token', 'tools/list with A\'s full token'],
+  steps: ['Connect MCP clients with A\'s full sign-in, A\'s read-only sign-in and B\'s sign-in', 'tools/list with A\'s full sign-in'],
   expected: `Every run tool (${RUN_TOOLS.length}), workflow tool (${WORKFLOW_TOOLS.length}) and investigation tool (${INVESTIGATION_TOOLS.length}) is listed; execute-run has a run_id input.`,
 })
-await suite.step(null, 'Read-only token: reads work, a write tool → insufficient_scope', async (t) => {
+await suite.step(null, 'Read-only sign-in: reads work, a write tool → insufficient_scope', async (t) => {
   const list = await call(t, cliRO, 'list-runs', {})
   t.actual(`tools/call list-runs with the read-only token → ${list.ok ? `ok (${list.sc?.runs?.length ?? 0} runs)` : list.sc?.error}`)
   ok(t, list, 'list-runs (read-only)')
@@ -571,13 +602,48 @@ await suite.step(page, 'Your account → Connected devices lists Visual Studio C
   await row.waitFor({ timeout: 10_000 })
   t.actual('a "Visual Studio Code" row is listed in Connected devices')
   t.check((await row.innerText()).includes('Start and cancel executions') || (await row.innerText()).length > 20, 'no scopes on the row')
-  const tokens = await (await A.api.get('/api/me/tokens')).json()
-  t.actual(`A's personal access tokens: ${tokens.tokens.length}; one named "VS Code MCP": ${tokens.tokens.some((x) => x.name === 'VS Code MCP') ? 'yes' : 'no'}`)
-  t.check(!tokens.tokens.some((x) => x.name === 'VS Code MCP'), 'a token was created for VS Code')
+  const codeRows = await page.locator('[data-testid="device-row"]', { hasText: 'MCP client (code sign-in)' }).count()
+  t.actual(`"MCP client (code sign-in)" rows (this suite's code sign-ins): ${codeRows}`)
+  t.check(codeRows >= 2, `${codeRows} code sign-in rows`)
+  const gone = await A.api.get('/api/me/tokens')
+  t.actual(`GET /api/me/tokens (the former token generator) → HTTP ${gone.status()}; key icon in the header: ${await page.locator('[data-action="access-tokens"]').count() ? 'present' : 'absent'}`)
+  t.check(gone.status() === 404, `/api/me/tokens → ${gone.status()}`)
+  t.check(await page.locator('[data-action="access-tokens"]').count() === 0, 'the Access tokens button is still in the header')
   t.note(await row.innerText())
 }, {
-  steps: ['Open the web app as A', 'Account menu → Your account → Connected devices', 'GET /api/me/tokens'],
-  expected: 'A "Visual Studio Code" row with its scopes is listed; no personal access token named "VS Code MCP" exists.',
+  steps: ['Open the web app as A', 'Account menu → Your account → Connected devices', 'Count the code sign-in rows', 'GET /api/me/tokens with A\'s session'],
+  expected: 'A "Visual Studio Code" row with its scopes and the code sign-ins ("MCP client (code sign-in)") are listed; the token generator is gone (HTTP 404, no key icon).',
+})
+await suite.step(page, 'A client without a browser: the /device page shows "MCP client (code sign-in)", its scopes and that it works on MCP only', async (t) => {
+  t.check(page, 'no browser')
+  const start = await startDevice(READ_ONLY)
+  t.capture('json', 'POST /oauth/device {client_id: mantis-mcp}', { ...start, device_code: '••••' })
+  t.actual(`the client shows: open ${start.verification_uri} and enter ${start.user_code} (expires in ${start.expires_in} s)`)
+  const early = await pollDevice(start)
+  t.actual(`its poll before approval → ${early.body.error}`)
+  t.check(early.body.error === 'authorization_pending', `poll before approval: ${JSON.stringify(early.body)}`)
+  await page.goto(start.verification_uri_complete ?? `${BASE}/device?user_code=${start.user_code}`)
+  const box = page.locator('[data-testid="device-approval"]')
+  await box.waitFor()
+  await click(box.locator('button[type=submit]'))
+  await box.locator('h2').waitFor()
+  const text = await box.innerText()
+  t.capture('text', '/device page', text)
+  t.actual(`page: "${(await box.locator('h2').innerText()).trim()}"; MCP-only note ${await page.locator('[data-testid="device-mcp-only"]').count() ? 'shown' : 'missing'}; write scopes listed: ${/Upload|Start and cancel/.test(text) ? 'yes' : 'no'}`)
+  t.check(text.includes('MCP client (code sign-in) wants to access your Mantis account'), 'client name not shown')
+  t.check(await page.locator('[data-testid="device-mcp-only"]').count() === 1, 'no MCP-only note')
+  await click(box.getByRole('button', { name: 'Approve' }))
+  await box.locator('[role=status]').waitFor()
+  const done = await pollDevice(start)
+  t.capture('json', 'POST /oauth/token (device_code) after approval', { status: done.status, scope: done.body.scope, expires_in: done.body.expires_in, access_token: done.body.access_token ? '••••' : undefined })
+  const onMcp = await rpcStatus({ Authorization: 'Bearer ' + done.body.access_token })
+  const onApi = await fetch(new URL('/api/runs', API), { headers: { Authorization: 'Bearer ' + done.body.access_token } })
+  t.actual(`after Approve: token ${done.body.access_token ? 'issued' : 'missing'} (${done.body.scope}); /mcp → HTTP ${onMcp.status}; /api/runs → HTTP ${onApi.status}`)
+  t.check(done.body.access_token && onMcp.status === 200, `token / mcp: ${done.status} ${onMcp.status}`)
+  t.check(onApi.status === 401, `/api/runs with the MCP token → ${onApi.status}`)
+}, {
+  steps: ['POST /oauth/device {client_id: mantis-mcp, read-only scopes} (what the client does)', 'Poll POST /oauth/token before approving', 'Open verification_uri_complete in the browser signed in as A and click Continue', 'Read the page, then click Approve', 'Poll POST /oauth/token again', 'Call /mcp and /api/runs with the token'],
+  expected: 'The poll before approval gets authorization_pending; the page says "MCP client (code sign-in) wants to access your Mantis account", lists the read-only scopes and notes it works on MCP only; after Approve the token works on /mcp (HTTP 200) and the REST API refuses it (HTTP 401).',
 })
 
 // ================================================================== 2. build a run
@@ -1146,6 +1212,16 @@ await suite.step(null, 'get-telemetry: summary by run_id and by execution_id, vi
   const local = ok(t, await call(t, cliA, 'get-telemetry', { view: 'summary', run_id: state.runId, source: 'mcp-local' }), 'telemetry mcp-local')
   t.actual(`summary by run_id, source mcp-local → ${local.documents?.total} documents`)
   t.check(local.documents?.total === 5, `mcp-local documents: ${local.documents?.total}`)
+  const cs = byRun.clientSide ?? {}
+  t.actual(`clientSide of the run → ${cs.documents} document(s) in ${cs.executions} execution(s) executed by the MCP client; token counts sent for ${cs.tokensReported}, nothing sent for ${cs.notSent}; cost averages over ${byRun.costPerDocument?.measuredDocuments} measured document(s)`)
+  t.check(cs.executions === 2 && cs.documents === 5, `clientSide: ${JSON.stringify(cs)}`)
+  t.check(cs.tokensReported + cs.notSent === cs.documents, `clientSide counts: ${JSON.stringify(cs)}`)
+  t.check(byRun.costPerDocument?.measuredDocuments === 3, `measuredDocuments ${byRun.costPerDocument?.measuredDocuments} (expected the 3 remote ones)`)
+  const docs = ok(t, await call(t, cliA, 'get-telemetry', { view: 'documents', run_id: state.runId }), 'telemetry documents').documents ?? []
+  const usageOf = (local) => [...new Set(docs.filter((d) => (d.source === 'mcp-local') === local).map((d) => d.usage))]
+  t.actual(`documents view: usage of the mcp-local documents ${JSON.stringify(usageOf(true))}, of the others ${JSON.stringify(usageOf(false))}`)
+  t.check(docs.filter((d) => d.source === 'mcp-local').every((d) => d.usage === 'client-reported' || d.usage === 'client-not-sent'), 'an mcp-local document marked as measured')
+  t.check(docs.filter((d) => d.source !== 'mcp-local').every((d) => d.usage === 'measured'), 'a remote document not marked as measured')
   const localRuns = ok(t, await call(t, cliA, 'get-telemetry', { view: 'runs', source: 'mcp-local' }), 'telemetry runs mcp-local')
   t.check(localRuns.executions.length >= 2 && localRuns.executions.every((e) => e.source === 'mcp-local'), 'view runs source mcp-local')
   t.note(`run: ${JSON.stringify(byRun.documents)}; mcp-local: ${JSON.stringify(local.documents?.byDecision)}`)
@@ -1153,8 +1229,8 @@ await suite.step(null, 'get-telemetry: summary by run_id and by execution_id, vi
   t.actual(`view runs, source mcp-local → ${localRuns.executions.length} executions, all mcp-local; view "nope" → ${badView.ok ? 'success' : badView.sc?.error}`)
   err(t, badView, 'invalid_argument', 'an unknown view')
 }, {
-  steps: ['tools/call get-telemetry {view: "summary", run_id}', 'tools/call get-telemetry {view: "summary", execution_id of #1}', 'tools/call get-telemetry {view: "runs", run_id}', 'tools/call get-telemetry {view: "summary", run_id, source: "mcp-local"}', 'tools/call get-telemetry {view: "runs", source: "mcp-local"}', 'tools/call get-telemetry {view: "nope"}'],
-  expected: 'Summary by run: 8 documents (2+1+3+2); by execution #1: 2; view runs: the run\'s 4 executions, 2 of them mcp-local; summary mcp-local: 5 documents; view runs mcp-local: at least 2 executions, all mcp-local; an unknown view fails with invalid_argument.',
+  steps: ['tools/call get-telemetry {view: "summary", run_id}', 'tools/call get-telemetry {view: "summary", execution_id of #1}', 'tools/call get-telemetry {view: "runs", run_id}', 'tools/call get-telemetry {view: "summary", run_id, source: "mcp-local"}', 'Read clientSide and costPerDocument.measuredDocuments of the run\'s summary', 'tools/call get-telemetry {view: "documents", run_id}', 'tools/call get-telemetry {view: "runs", source: "mcp-local"}', 'tools/call get-telemetry {view: "nope"}'],
+  expected: 'Summary by run: 8 documents (2+1+3+2); by execution #1: 2; view runs: the run\'s 4 executions, 2 of them mcp-local; summary mcp-local: 5 documents; clientSide: 2 executions, 5 documents (each with token counts sent or nothing sent), cost averages over the 3 remote documents only; documents view: mcp-local documents are client-reported or client-not-sent, the others measured; view runs mcp-local: at least 2 executions, all mcp-local; an unknown view fails with invalid_argument.',
 })
 await suite.step(page, 'Web UI: the telemetry window filtered on the run', async (t) => {
   t.check(page, 'no browser')
@@ -1168,9 +1244,20 @@ await suite.step(page, 'Web UI: the telemetry window filtered on the run', async
   const txt = await page.locator('.modal').last().innerText()
   t.actual(`telemetry window ${/Telemetry/.test(txt) ? 'open' : 'not found'}, filtered on run ${state.runId}`)
   t.check(/Telemetry/.test(txt), 'telemetry window not open')
+  const note = page.locator('[data-testid="telemetry-client-side"]')
+  const noteText = (await note.count()) ? (await note.innerText()).trim() : ''
+  t.actual(`MCP · local note: ${noteText ? `"${noteText}"` : 'not shown'}`)
+  t.check(/5 document\(s\) in 2 execution\(s\) were executed locally by an MCP client/.test(noteText), 'the note does not count the 5 mcp-local documents in 2 executions')
+  t.check(/never sent/.test(noteText), 'the note does not say the data is never sent')
+  t.check(!/No AI usage recorded yet/.test(txt), 'the misleading "No AI usage recorded yet" note is shown')
+  await click(page.locator('.modal').last().locator('button', { hasText: 'Per document' }))
+  await sleep(1500)
+  const rows = await page.locator('.tele-docs td.client-usage').count()
+  t.actual(`Per document tab: ${rows} cell(s) saying the usage was not sent / only tokens were sent by the MCP client`)
+  t.check(rows === 5, `${rows} client-usage cells (expected one per mcp-local document)`)
 }, {
-  steps: ['Open the web app as A with the run selected', 'Click the Telemetry button', 'Select the run in the telemetry run filter'],
-  expected: 'The Telemetry window opens and its run filter offers and selects the run.',
+  steps: ['Open the web app as A with the run selected', 'Click the Telemetry button', 'Select the run in the telemetry run filter', 'Read the MCP · local note', 'Open the Per document tab'],
+  expected: 'The Telemetry window opens filtered on the run; a note says 5 document(s) in 2 execution(s) were executed locally by an MCP client whose token/cost data is never sent (not that it is unavailable), and no "No AI usage recorded yet" note; the Per document tab marks those 5 documents instead of showing a zero cost.',
 })
 
 // ================================================================== 7. execute-workflow

@@ -46,7 +46,7 @@ public static class TelemetryEndpoints
 
     /// <summary>Documents/records/reviews/steps are scoped by execution creation time; AI usage by call time.
     /// <paramref name="runId"/> keeps one run's executions (an old run id is also its execution's id);
-    /// <paramref name="source"/> (ui | mcp | cli) keeps only the executions started from that interface.
+    /// <paramref name="source"/> (ui | mcp | mcp-local | cli) keeps only the executions started from that interface.
     /// Archived runs are left out unless asked for by id (planning/13 §5).</summary>
     public static async Task<TelemetryInput> LoadAsync(CaeDbContext db, DateTime? from, DateTime? to, Guid? runId, CancellationToken ct,
         string? source = null, Guid? executionId = null)
@@ -61,7 +61,7 @@ public static class TelemetryEndpoints
         if (!string.IsNullOrEmpty(source)) runsQ = runsQ.Where(r => r.Source == source);
         if (fromUtc is { } a) runsQ = runsQ.Where(r => r.CreatedAt >= a);
         if (toUtc is { } b) runsQ = runsQ.Where(r => r.CreatedAt < b);
-        var runs = await runsQ.Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.StartedAt }).ToListAsync(ct);
+        var runs = await runsQ.Select(r => new { r.Id, r.ShortId, r.CreatedAt, r.StartedAt, r.Source }).ToListAsync(ct);
         var ids = runs.Select(r => r.Id).ToList();
         var runById = runs.ToDictionary(r => r.Id);
 
@@ -69,7 +69,7 @@ public static class TelemetryEndpoints
             .Select(d =>
             {
                 var r = runById[d.ExecutionId];
-                return new TDoc(d.ExecutionId, r.ShortId, r.CreatedAt, r.StartedAt, d.FileName, d.Status, d.StartedAt, d.FinishedAt);
+                return new TDoc(d.ExecutionId, r.ShortId, r.CreatedAt, r.StartedAt, d.FileName, d.Status, d.StartedAt, d.FinishedAt, r.Source);
             }).ToList();
         var records = await db.Records.AsNoTracking().Where(r => ids.Contains(r.ExecutionId))
             .Select(r => new TRecord(r.ExecutionId, r.DocumentName, r.RecordId, r.EventType, r.Decision, r.ReviewState,

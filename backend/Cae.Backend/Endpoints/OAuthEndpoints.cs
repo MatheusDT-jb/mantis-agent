@@ -36,16 +36,16 @@ public static class OAuthEndpoints
         // redirect URI, PKCE, resource) first; the browser then goes to the web UI's consent page, which signs the user
         // in if needed and calls the same endpoint under /api (the session cookie and the CSRF header apply).
         app.MapMethods("/" + MantisOAuth.AuthorizePath, ["GET", "POST"], ToConsentPage).AllowAnonymous().ExcludeFromDescription();
-        var consent = app.MapGroup("/" + MantisOAuth.AuthorizeApiPath).WithTags("OAuth").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        var consent = app.MapGroup("/" + MantisOAuth.AuthorizeApiPath).WithTags("OAuth").RequireAuthorization(AuthSetup.CookieOnlyPolicy);
         consent.MapGet("/", DescribeAuthorization);
         consent.MapPost("/", DecideAuthorization);
 
-        var verify = app.MapGroup("/api/oauth").WithTags("OAuth").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        var verify = app.MapGroup("/api/oauth").WithTags("OAuth").RequireAuthorization(AuthSetup.CookieOnlyPolicy);
         verify.MapGet("/verify", Describe).RequireRateLimiting(CodeRateLimitPolicy);
         verify.MapPost("/verify", Decide).RequireRateLimiting(CodeRateLimitPolicy);
         verify.MapGet("/verify/done", () => Results.Ok(new { ok = true }));
 
-        var devices = app.MapGroup("/api/me/devices").WithTags("OAuth").RequireAuthorization(AccessTokenSetup.CookieOnlyPolicy);
+        var devices = app.MapGroup("/api/me/devices").WithTags("OAuth").RequireAuthorization(AuthSetup.CookieOnlyPolicy);
         devices.MapGet("/", ListDevices);
         devices.MapDelete("/{id}", RevokeDevice);
     }
@@ -81,10 +81,23 @@ public static class OAuthEndpoints
         {
             userCode = request?.UserCode,
             clientName = await ClientNameAsync(apps, pending.App),
-            scopes = pending.Principal.GetScopes(),
+            scopes = DeviceScopes(pending),
+            mcpOnly = pending.ClientId == MantisOAuth.McpDeviceClientId,
             requestedAt = pending.Principal.GetCreationDate(),
             requestedFromIp = (string?)null,
         });
+    }
+
+    /// <summary>
+    /// The scopes a device code grants: what was asked. An MCP client without a browser (<see cref="MantisOAuth.McpDeviceClientId"/>)
+    /// that asks for no resource scope gets the MCP workflow, and always a refresh token, like the browser sign-in.
+    /// </summary>
+    private static string[] DeviceScopes(Pending pending)
+    {
+        var asked = pending.Principal.GetScopes().ToArray();
+        if (pending.ClientId != MantisOAuth.McpDeviceClientId) return asked;
+        var resource = asked.Where(MantisScopes.All.Contains).ToArray();
+        return [.. resource.Length > 0 ? resource : MantisScopes.McpWorkflow, OpenIddictConstants.Scopes.OfflineAccess];
     }
 
     /// <summary>Approve or deny (form post: <c>user_code</c>, <c>approve=true|false</c>). Both end with a redirect to <see cref="MantisOAuth.VerifyDonePath"/>.</summary>
@@ -96,7 +109,7 @@ public static class OAuthEndpoints
         var form = await http.Request.ReadFormAsync(ct);
         var approve = string.Equals(form["approve"], "true", StringComparison.OrdinalIgnoreCase);
         var properties = new AuthenticationProperties { RedirectUri = MantisOAuth.VerifyDonePath };
-        var scopes = pending.Principal.GetScopes();
+        var scopes = DeviceScopes(pending);
 
         if (!approve)
         {
@@ -108,6 +121,9 @@ public static class OAuthEndpoints
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Subject, user.Id.ToString()).SetClaim(Claims.Name, UserClaims.Actor(user));
         identity.SetScopes(scopes);
+        // A code sign-in for MCP: the tokens are bound to the MCP resource (RFC 8707), refused by /api.
+        if (pending.ClientId == MantisOAuth.McpDeviceClientId)
+            identity.SetResources(MantisOAuth.McpResource(http.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeOptions>>().Value));
         var principal = new ClaimsPrincipal(identity);
 
         // OpenIddict ties the device code (and every token it leads to) to an ad-hoc authorization created with the

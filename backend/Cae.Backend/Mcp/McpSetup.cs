@@ -13,7 +13,7 @@ namespace Cae.Backend.Mcp;
 
 /// <summary>
 /// MCP server at <c>/mcp</c> (planning/11): the same pipeline as the web UI, driven from a terminal, a harness or an AI
-/// client. Streamable HTTP, stateless, OAuth (or a personal token as the fallback; <see cref="McpAuthorization"/>),
+/// client. Streamable HTTP, stateless, OAuth only (<see cref="McpAuthorization"/>),
 /// rate-limited per caller.
 /// </summary>
 public static class McpSetup
@@ -60,10 +60,9 @@ public static class McpSetup
         app.MapProtectedResourceMetadata(cae);
     }
 
-    /// <summary>Rate-limit key: the personal token, else the OAuth grant (user + client), else the address.</summary>
+    /// <summary>Rate-limit key: the OAuth grant (user + client), else the address.</summary>
     private static string Caller(HttpContext ctx) =>
-        ctx.User.FindFirstValue(AccessTokenDefaults.TokenIdClaim)
-        ?? (ctx.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.Subject) is { } sub
+        (ctx.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.Subject) is { } sub
             ? $"{sub}:{ctx.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.ClientId)}" : null)
         ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
