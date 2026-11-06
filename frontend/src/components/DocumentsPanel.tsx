@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
-import { useUi } from '../store'
+import { effectivePipelineMode, useUi } from '../store'
 import { formatBytes } from '../hooks'
 import type { RunContainer, RunDocument } from '../types'
 import { DecisionBadge, fileIcon } from './common'
@@ -56,7 +56,8 @@ export default function DocumentsPanel({ container }: { container?: RunContainer
   const maxBytes = status.data?.limits?.maxDocumentBytes
   const maxFiles = status.data?.limits?.maxDocumentsPerUpload ?? 10
   const { selectedDocs, toggleDoc, setSelectedDocs, setExecutionId, setRightTab, policyProfile, useCopilot,
-    pipelineMode, models, setSettingsOpen, previewDocId, setPreviewDocId } = useUi()
+    pipelineMode: savedMode, models, setSettingsOpen, previewDocId, setPreviewDocId } = useUi()
+  const pipelineMode = effectivePipelineMode(savedMode, status.data?.models)
   const me = qc.getQueryData<{ authenticated: boolean; copilot?: { ok: boolean } | null }>(['me'])
   const [drag, setDrag] = useState(false)
   const [errors, setErrors] = useState<string[]>([])

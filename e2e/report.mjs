@@ -33,11 +33,35 @@ const areaOf = (s) => (AREAS.includes(s.area) ? s.area : 'Application')
 
 const capture = (c) => `<details class="cap ${esc(c.kind)}"${c.content.length < 2500 ? ' open' : ''}><summary>${c.kind === 'terminal' ? '⌨ ' : c.kind === 'json' ? '{ } ' : ''}${esc(c.title)}</summary><pre>${esc(c.content)}</pre></details>`
 
+/**
+ * Steps → Expected → Actual for one step. Steps without the structured fields (older results) fall back to the step
+ * name as the expectation and to the notes / error as the actual result.
+ */
+function caseTable(x) {
+  const verdict = x.status === 'fail' ? 'fail' : x.status === 'warn' ? 'warn' : 'pass'
+  const steps = x.steps?.length ? `<ol>${x.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : '<span class="muted">See the evidence below.</span>'
+  const expected = esc(x.expected || x.name)
+  const observed = []
+  if (x.status === 'fail') observed.push(`<pre class="err">${esc(x.error || 'Failed')}</pre>`)
+  if (x.actual?.length) observed.push(`<ul>${x.actual.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`)
+  else if (x.status !== 'fail' && !x.notes?.length) observed.push('<span class="muted">As expected.</span>')
+  else if (x.status !== 'fail') observed.push(`<ul>${x.notes.filter((n) => !n.startsWith('⚠')).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`)
+  const checks = x.checks ? `<span class="checks">${x.checks} check${x.checks === 1 ? '' : 's'} ${x.status === 'fail' ? 'evaluated (the last one failed)' : 'passed'}</span>` : ''
+  const result = x.status === 'fail' ? 'Not as expected' : x.status === 'warn' ? 'As expected, with a warning' : 'As expected'
+  return `<table class="case">
+    <tr><th>Steps</th><td>${steps}</td></tr>
+    <tr><th>Expected</th><td>${expected}</td></tr>
+    <tr><th>Actual</th><td>${observed.join('')}</td></tr>
+    <tr><th>Result</th><td><span class="verdict ${verdict}">${result}</span> ${checks}</td></tr>
+  </table>`
+}
+
 let toc = ''
 let body = findings.length
   ? `<section class="findings"><h3>Findings</h3>${findings.map((f) => `<div class="finding ${f.kind}"><span class="pill ${f.kind === 'fixed' ? 'pass' : f.kind === 'open' ? 'warn' : 'info'}">${esc(f.kind.toUpperCase())}</span> <strong>${esc(f.title)}</strong>${f.area ? ` <small class="area-tag">${esc(f.area)}</small>` : ''}<p>${esc(f.detail)}</p></div>`).join('')}</section>`
   : ''
 let sid = 0
+const scenarioRows = []
 for (const area of AREAS) {
   const areaSuites = suites.filter((s) => areaOf(s) === area)
   const steps = areaSuites.flatMap((s) => s.sections.flatMap((sec) => sec.steps))
@@ -57,6 +81,7 @@ for (const area of AREAS) {
       const resolved = st.filter((x) => x.status === 'fail' && x.resolution).length
       const warn = st.filter((x) => x.status === 'warn').length
       const badge = bad ? 'fail' : warn || resolved ? 'warn' : 'pass'
+      scenarioRows.push(`<tr><td>${esc(area)}</td><td><a href="#s${sid}"><span class="dot ${badge}"></span>${esc(sec.title)}</a></td><td class="n">${st.length}</td><td class="n">${st.length - bad - warn - resolved}</td><td class="n">${warn}</td><td class="n">${bad + resolved}</td></tr>`)
       toc += `<li><a href="#s${sid}"><span class="dot ${badge}"></span>${esc(sec.title)}</a> <small>${st.length - bad - warn - resolved}/${st.length}</small></li>`
       body += `<section id="s${sid}"><h3><span class="dot ${badge}"></span>${esc(sec.title)}</h3>${sec.description ? `<p class="desc">${esc(sec.description)}</p>` : ''}`
       for (const x of st) {
@@ -64,8 +89,9 @@ for (const area of AREAS) {
         body += `<article class="step ${label}">
           <header><span class="pill ${label}">${label === 'resolved' ? 'FAILED → RESOLVED' : label.toUpperCase()}</span><strong>${esc(x.name)}</strong><span class="dur">${fmtMs(x.durationMs ?? 0)}</span></header>
           ${x.resolution ? `<p class="resolution">${esc(x.resolution)}</p>` : ''}
-          ${x.error ? `<pre class="err">${esc(x.error)}</pre>` : ''}
-          ${x.notes?.length ? `<ul class="notes">${x.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+          ${caseTable(x)}
+          ${(() => { const notes = x.actual?.length || x.status === 'fail' ? x.notes ?? [] : (x.notes ?? []).filter((n) => n.startsWith('⚠')); return notes.length ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '' })()}
+          ${(x.captures ?? []).length ? `<div class="evidence-label">Evidence</div>` : ''}
           ${(x.captures ?? []).map(capture).join('')}
           ${x.screenshot ? `<a href="#" class="shot" onclick="zoom(this);return false"><img loading="lazy" src="${img(x.screenshot)}" alt="${esc(x.name)}"></a>` : ''}
         </article>`
@@ -74,6 +100,8 @@ for (const area of AREAS) {
     }
   }
 }
+
+body = `<section class="index"><h3>Scenarios</h3><p class="desc">Every scenario of the three parts. Each step below shows the steps taken, the expected result, the actual result and the evidence (terminal transcripts, API/tool calls, screenshots).</p><table class="scenarios"><tr><th>Part</th><th>Scenario</th><th>Steps</th><th>Passed</th><th>Warnings</th><th>Failed</th></tr>${scenarioRows.join('')}</table></section>` + body
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mantis — end-to-end test report</title>
@@ -107,6 +135,12 @@ nav li.area{margin-top:18px;font-weight:700;font-size:14px}nav li.area a{color:#
 .err{background:var(--badbg);color:var(--bad);padding:8px 10px;border-radius:6px;white-space:pre-wrap;margin:8px 0}
 .notes{margin:6px 0;color:var(--muted);font-size:13px}.shot img{display:block;max-width:100%;border:1px solid var(--border);border-radius:6px;margin-top:8px;cursor:zoom-in}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#lightbox img{max-width:96vw;max-height:94vh}
+.case{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.case th{width:110px;text-align:left;vertical-align:top;padding:6px 10px;background:#f1f5fb;color:#0b3d91;border:1px solid var(--border);font-weight:600}
+.case td{padding:6px 10px;border:1px solid var(--border);vertical-align:top}.case ol,.case ul{margin:0;padding-left:20px}.case .err{margin:0 0 6px}
+.verdict{font-weight:700}.verdict.pass{color:var(--ok)}.verdict.warn{color:var(--warn)}.verdict.fail{color:var(--bad)}.checks,.muted{color:var(--muted);font-size:12px}
+.evidence-label{margin:10px 0 2px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.scenarios{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.scenarios th,.scenarios td{border-top:1px solid var(--border);padding:5px 8px;text-align:left}.scenarios th{color:var(--muted);font-weight:600}
+.scenarios td.n{text-align:right;white-space:nowrap}.scenarios a{color:var(--text);text-decoration:none}.scenarios a:hover{color:var(--primary)}
 </style></head><body>
 <div class="top"><h1>Mantis — end-to-end test report</h1>
 <p>Application (Playwright, Microsoft Edge) · CLI (mantis command) · MCP (TypeScript MCP SDK) · ${esc(new Date(started).toLocaleString())} → ${esc(new Date(finished).toLocaleString())} · ${all.length} steps · ${all.filter((x) => x.screenshot).length} screenshots</p>

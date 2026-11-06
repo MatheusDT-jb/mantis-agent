@@ -1,7 +1,12 @@
 # End-to-end tests
 
 Three parts, one self-contained HTML report with screenshots and transcripts:
-[report/e2e-report.html](./report/e2e-report.html).
+[report/e2e-report.html](./report/e2e-report.html). It opens with a table of every scenario. Each step then shows:
+- **Steps**: what was done, in order.
+- **Expected**: the result that should be observed.
+- **Actual**: the values read during the run, or the error when the step failed.
+- **Result**: whether it matched, and how many checks passed.
+- **Evidence**: terminal transcripts, API and tool calls, and the screenshot.
 
 | Part | What is tested | How |
 |---|---|---|
@@ -21,7 +26,8 @@ $env:BASE_URL = 'http://localhost:5399'; $env:API_URL = 'http://localhost:5391'
 $env:COPILOT_GITHUB_TOKEN = '<fine-grained PAT with Copilot Requests>'   # links GitHub for the Copilot runs (app.mjs, -simple)
 $env:HEADLESS = '1'                                  # app.mjs opens a visible Edge window otherwise
 
-node app.mjs                     # 1. Application: the whole UI on an empty account (E2E_EMAIL=<new email> for a re-run)
+node app.mjs                     # 1. Application: the whole UI on an empty account. Run it first, or with
+                                 #    E2E_EMAIL=<new email> (features.mjs uses the same default account and fills it)
 node features.mjs                # 3. Application: first visit in pt-BR, EN/PT, welcome tour, review status, job rows
 node 4-accounts-runs.mjs         # 4. Application: sign-up/in/recovery, account window, runs, executions, archive, isolation
 node 5-cli.mjs                   # 5. CLI
@@ -47,6 +53,6 @@ stack (accounts only see their own data); the AI worker runs one pipeline execut
 | `6-mcp.mjs` | Every MCP tool, the remote and local execution paths, isolation, with the calls and results |
 | `recheck.mjs`, `recheck-cancel.mjs`, `recheck-record.mjs` | Re-runs of steps whose first attempt failed because of test-script defects; the first attempt is shown as *failed → resolved* |
 | `mcp-client.mjs` | Stand-alone MCP harness: the 8 samples through `execute-workflow`, delegated tasks answered deterministically, outputs written to `mcp-output/` and checked against `run_manifest.json` (`npm run mcp -- --token cae_pat_... --expect`) |
-| `lib.mjs`, `report.mjs` | Harness (suites with an area, steps, screenshots, transcripts with secrets redacted) and the report builder; `results/findings.json` feeds the Findings box |
+| `lib.mjs`, `report.mjs` | Harness (suites with an area, steps, screenshots, transcripts with secrets redacted) and the report builder; `results/findings.json` feeds the Findings box. A step is `suite.step(page, name, async (t) => { … }, { steps: [...], expected: '…' })`; inside it `t.actual(text)` records what was observed, `t.check` / `t.warn` verify (counted in the report), and `t.do` / `t.expect` set steps or the expectation at run time |
 | `stack.ps1` | The isolated stack used by the suites |
 | `find-frontend.ps1`, `wait-env.ps1` | For `env.mjs`: locate the frontend of a `start.ps1` environment and wait for a profile to be ready |

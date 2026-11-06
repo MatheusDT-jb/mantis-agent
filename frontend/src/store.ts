@@ -3,6 +3,14 @@ import { detectLang, type Lang } from './i18n'
 
 type RightTab = 'dashboard' | 'chat'
 export type PipelineMode = 'hybrid' | 'copilot'
+
+/**
+ * The mode a run uses here: an environment started without local models (`-Models Copilot`) can only run Copilot-only.
+ * That limit belongs to the environment, so it is applied here and never written over the user's saved choice (which
+ * the app and the mantis CLI share): back on local models, the saved mode applies again.
+ */
+export const effectivePipelineMode = (saved: PipelineMode, envModels?: string): PipelineMode =>
+  envModels === 'Copilot' ? 'copilot' : saved
 /** Copilot model ids for classify / extract / investigate / chat / review; Ollama model for local_extract */
 export interface ModelChoices { classify: string; extract: string; investigate: string; local_extract: string; chat: string; review: string }
 

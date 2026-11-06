@@ -47,16 +47,23 @@ export class Suite {
   /**
    * Run one step. `fn` receives a context with `check(cond, msg)` (hard), `warn(cond, msg)` (soft), `note(msg)` and
    * `capture(kind, title, content)` (kind: terminal | json | text; a transcript shown in the report, secrets redacted).
+   * The report shows each step as Steps → Expected → Actual → Evidence:
+   *   `steps` (option, or `t.do(text)` at run time): what is done, in order;
+   *   `expected` (option, or `t.expect(text)`): the result that should be observed;
+   *   `t.actual(text)`: what was observed (values read during the step). On a failure the error is the actual result.
    * A screenshot of `page` is taken after the step (`page` null or `shot: false`: none; `shot: locator`: that element).
    */
-  async step(page, name, fn, { shot = true, fullPage = false } = {}) {
-    const step = { name, status: 'pass', notes: [], startedAt: new Date().toISOString() }
+  async step(page, name, fn, { shot = true, fullPage = false, steps = [], expected } = {}) {
+    const step = { name, status: 'pass', notes: [], startedAt: new Date().toISOString(), steps: [...steps], expected: expected ?? null, actual: [], checks: 0 }
     this.section.steps.push(step)
     const t0 = Date.now()
     const ctx = {
-      check: (cond, msg) => { if (!cond) throw new Error(msg) },
-      warn: (cond, msg) => { if (!cond) { step.status = step.status === 'fail' ? 'fail' : 'warn'; step.notes.push(`⚠ ${msg}`) } },
+      check: (cond, msg) => { step.checks++; if (!cond) throw new Error(msg) },
+      warn: (cond, msg) => { step.checks++; if (!cond) { step.status = step.status === 'fail' ? 'fail' : 'warn'; step.notes.push(`⚠ ${msg}`) } },
       note: (msg) => step.notes.push(redact(msg)),
+      do: (text) => step.steps.push(redact(text)),
+      expect: (text) => { step.expected = redact(text) },
+      actual: (text) => step.actual.push(redact(text)),
       capture: (kind, title, content) => {
         const text = redact(typeof content === 'string' ? content : JSON.stringify(content, null, 2))
         ;(step.captures ??= []).push({ kind, title, content: text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (${text.length - 20_000} more characters)` : text })
