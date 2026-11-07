@@ -1,41 +1,20 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using Cae.Backend.Infrastructure;
-using Cae.Backend.Infrastructure.Email;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Data;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Cae.Backend.Tests;
 
-/// <summary>Accounts, password recovery, GitHub linking and the Mantis OAuth device flow (planning/12 U1 + U3).</summary>
+/// <summary>Accounts (no email of any kind), GitHub linking and the Mantis OAuth device flow (planning/12 U1 + U3).</summary>
 [Collection("api")]
 public class AccountTests
 {
     private const string Password = "a quiet harbor waits at seven";
-
-    private sealed class CapturedEmails : IEmailSender
-    {
-        public ConcurrentQueue<EmailMessage> Sent { get; } = new();
-        public bool DeliversEmail => true;
-        public Task SendAsync(EmailMessage message, CancellationToken ct = default) { Sent.Enqueue(message); return Task.CompletedTask; }
-
-        public async Task<EmailMessage> WaitForAsync(Func<EmailMessage, bool> match)
-        {
-            for (var i = 0; i < 100; i++)
-            {
-                if (Sent.FirstOrDefault(match) is { } m) return m;
-                await Task.Delay(50);
-            }
-            throw new TimeoutException("Email not sent");
-        }
-    }
 
     /// <summary>GitHub's /user endpoint: every token is the account with id 4242.</summary>
     private sealed class FakeGitHub : HttpMessageHandler
@@ -48,11 +27,8 @@ public class AccountTests
             });
     }
 
-    private static ApiHost Host(CapturedEmails? emails = null) => new(services: s =>
-    {
-        if (emails is not null) s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emails));
-        s.AddHttpClient<Infrastructure.GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeGitHub());
-    });
+    private static ApiHost Host() => new(services: s =>
+        s.AddHttpClient<Infrastructure.GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeGitHub()));
 
     /// <summary>A browser: keeps the session cookie and sends the UI's CSRF header.</summary>
     private static HttpClient Browser(ApiHost host)
@@ -162,62 +138,54 @@ public class AccountTests
         Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
     }
 
-    [Fact]
-    public async Task With_email_confirmation_sign_up_never_reveals_an_account_and_the_link_activates_it()
+    [Theory]
+    [InlineData("Dev")]
+    [InlineData("Prod")]
+    public async Task Accounts_need_no_email_sign_up_signs_in_at_once_and_nothing_is_ever_mailed(string mode)
     {
-        var emails = new CapturedEmails();
-        using var host = new ApiHost(new() { ["Cae__RequireEmailConfirmation"] = "true" },
-            services: s => s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emails)));
+        // Production-style used to refuse to start without an email sender; now no email setting exists at all.
+        using var host = new ApiHost(new() { ["Cae__Mode"] = mode, ["Cae__InternalKey"] = "a-random-test-internal-key-0123456789" },
+            services: s => s.AddHttpClient<Infrastructure.GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeGitHub()));
         const string email = "ana@example.com";
         using var c = Browser(host);
 
-        var first = await c.PostAsJsonAsync("/api/auth/signup", new { name = "Ana Souza", email, password = Password, lang = "en" });
-        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        var firstBody = await Json(first);
-        Assert.True(firstBody["pending"]!.GetValue<bool>());
+        var signUp = await c.PostAsJsonAsync("/api/auth/signup", new { name = "Ana Souza", email, password = Password, lang = "en" });
+        Assert.Equal(HttpStatusCode.OK, signUp.StatusCode);
+        var body = await Json(signUp);
+        Assert.Null(body["pending"]);
+        Assert.True(body["authenticated"]!.GetValue<bool>());
+        Assert.Equal(email, body["account"]!["email"]!.GetValue<string>());
+        Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/runs")).StatusCode);
+
+        // Sign out and back in with the password only: no confirmation step.
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/logout", new { })).StatusCode);
         Assert.False((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
-        await emails.WaitForAsync(m => m.To == email && m.Subject == "Mantis: confirm your email");
-
-        // Before confirming: the right password is refused, and a new link is sent.
-        var early = await c.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
-        Assert.Equal(HttpStatusCode.Forbidden, early.StatusCode);
-        Assert.Equal("email_not_confirmed", Code(await Json(early)));
-        await WaitForCountAsync(() => emails.Sent.Count(m => m.Subject == "Mantis: confirm your email"), 2);
-        var link = emails.Sent.Last(m => m.Subject == "Mantis: confirm your email").TextBody.Split('\n').Select(l => l.Trim())
-            .First(l => l.Contains("confirm=1"));
-        var q = QueryHelpers.ParseQuery(new Uri(link).Query);
-        Assert.Equal(email, q["email"].ToString());
-
-        // A wrong token and an unknown email get the same answer.
-        foreach (var (e, token) in new[] { (email, "not-a-token"), ("nobody@example.com", q["token"].ToString()) })
-        {
-            var bad = await c.PostAsJsonAsync("/api/auth/email/confirm", new { email = e, token });
-            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-            Assert.Equal("invalid_confirm_link", Code(await Json(bad)));
-        }
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/email/confirm", new { email, token = q["token"].ToString() })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/auth/login", new { email, password = Password })).StatusCode);
         Assert.True((await c.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
 
-        // Signing up again with that email: the same answer as a new account, the owner is told by email, no second account.
+        // The same email again: refused, and still one account.
         using var other = Browser(host);
-        var again = await other.PostAsJsonAsync("/api/auth/signup", new { name = "Someone Else", email, password = "another quiet harbor at night", lang = "en" });
-        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
-        Assert.Equal(firstBody.ToJsonString(), (await Json(again)).ToJsonString());
-        await emails.WaitForAsync(m => m.To == email && m.Subject == "Mantis: you already have an account");
-        Assert.False((await other.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+        var again = await other.PostAsJsonAsync("/api/auth/signup", new { name = "Someone Else", email, password = "another quiet harbor at night" });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("email_taken", Code(await Json(again)));
         using (var scope = host.Factory.Services.CreateScope())
             Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<CaeDbContext>().Users.CountAsync());
 
-        // Password rules are still reported, whatever the email.
-        var weak = await other.PostAsJsonAsync("/api/auth/signup", new { name = "Someone Else", email, password = "password1234" });
-        Assert.Equal("password_too_common", Code(await Json(weak)));
+        // No local mailbox either.
+        Assert.False(Directory.Exists(Path.Combine(host.DataDir, "dev-mail")));
     }
 
-    private static async Task WaitForCountAsync(Func<int> count, int atLeast)
+    [Theory]
+    [InlineData("/api/auth/password/forgot")]
+    [InlineData("/api/auth/password/reset")]
+    [InlineData("/api/auth/email/confirm")]
+    public async Task The_email_confirmation_and_password_recovery_endpoints_are_gone(string path)
     {
-        for (var i = 0; i < 100 && count() < atLeast; i++) await Task.Delay(50);
-        Assert.True(count() >= atLeast, $"expected at least {atLeast}, got {count()}");
+        using var host = Host();
+        using var c = await SignedUpAsync(host); // anonymous /api calls get 401 before routing
+        var r = await c.PostAsJsonAsync(path, new { email = "ana@example.com", token = "t", password = "a brand new sentence to remember" });
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
     }
 
     /// <summary>Identity's V3 hash: 0x01, PRF (uint32 BE), iteration count (uint32 BE), salt size, salt, subkey.</summary>
@@ -251,42 +219,9 @@ public class AccountTests
     }
 
     [Fact]
-    public async Task Password_reset_by_email_signs_out_everywhere_and_the_link_works_once()
-    {
-        var emails = new CapturedEmails();
-        using var host = Host(emails);
-        using var session = await SignedUpAsync(host);
-        using var anonymous = Browser(host);
-
-        Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsJsonAsync("/api/auth/password/forgot", new { email = "nobody@example.com" })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsJsonAsync("/api/auth/password/forgot", new { email = "ana@example.com", lang = "pt" })).StatusCode);
-        var mail = await emails.WaitForAsync(m => m.Subject.Contains("redefinir"));
-        Assert.Equal("ana@example.com", mail.To);
-        Assert.DoesNotContain(emails.Sent, m => m.To == "nobody@example.com");
-
-        var link = mail.TextBody.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("http://localhost:5173/?reset=1", StringComparison.Ordinal));
-        var q = QueryHelpers.ParseQuery(new Uri(link).Query);
-        var token = q["token"].ToString();
-        Assert.Equal("ana@example.com", q["email"].ToString());
-
-        var weak = await anonymous.PostAsJsonAsync("/api/auth/password/reset", new { email = "ana@example.com", token, password = "password1234" });
-        Assert.Equal("password_too_common", Code(await Json(weak)));
-        const string newPassword = "a brand new sentence to remember";
-        Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsJsonAsync("/api/auth/password/reset", new { email = "ana@example.com", token, password = newPassword, lang = "pt" })).StatusCode);
-        await emails.WaitForAsync(m => m.Subject.Contains("senha alterada"));
-
-        // The old browser session is gone (security stamp), the old password too, the link can't be reused.
-        Assert.False((await session.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = Password })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = newPassword })).StatusCode);
-        var reused = await anonymous.PostAsJsonAsync("/api/auth/password/reset", new { email = "ana@example.com", token, password = "yet another long sentence" });
-        Assert.Equal("invalid_token", Code(await Json(reused)));
-    }
-
-    [Fact]
     public async Task Changing_the_password_keeps_this_session_and_signs_out_the_others()
     {
-        using var host = Host(new CapturedEmails());
+        using var host = Host();
         using var first = await SignedUpAsync(host);
         using var second = Browser(host);
         Assert.Equal(HttpStatusCode.OK, (await second.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = Password })).StatusCode);
@@ -297,6 +232,8 @@ public class AccountTests
 
         Assert.True((await first.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
         Assert.False((await second.GetFromJsonAsync<JsonObject>("/api/auth/me"))!["authenticated"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await second.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await second.PostAsJsonAsync("/api/auth/login", new { email = "ana@example.com", password = "the next long sentence" })).StatusCode);
     }
 
     private sealed class Cli(ApiHost host) : IDisposable
@@ -428,7 +365,7 @@ public class AccountTests
     [Fact]
     public async Task Password_change_and_logout_revoke_cli_tokens()
     {
-        using var host = Host(new CapturedEmails());
+        using var host = Host();
         using var browser = await SignedUpAsync(host);
         using var cli = new Cli(host);
 

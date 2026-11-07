@@ -3,7 +3,6 @@ using System.Threading.RateLimiting;
 using Cae.Backend.Endpoints;
 using Cae.Backend.Infrastructure;
 using Cae.Backend.Infrastructure.Mcp;
-using Cae.Backend.Infrastructure.Email;
 using Cae.Backend.Infrastructure.Security;
 using Cae.Backend.Mcp;
 using Cae.Data;
@@ -66,7 +65,7 @@ builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.Cookies.Cooki
     Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
     o => o.Cookie.SecurePolicy = cae.SecureCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest);
 
-// Accounts (planning/12 §2): Identity for passwords, lockout and reset tokens; the session itself is our cookie.
+// Accounts (planning/12 §2): Identity for passwords and lockout; the session itself is our cookie. No email is ever sent.
 builder.Services.AddIdentityCore<User>(o =>
     {
         o.User.RequireUniqueEmail = true;
@@ -77,23 +76,15 @@ builder.Services.AddIdentityCore<User>(o =>
         o.Lockout.MaxFailedAccessAttempts = AccountRules.MaxFailedSignIns;
         o.Lockout.DefaultLockoutTimeSpan = AccountRules.Lockout;
         o.Lockout.AllowedForNewUsers = true;
-        o.Tokens.EmailConfirmationTokenProvider = AccountRules.ConfirmTokenProvider;
     })
     .AddEntityFrameworkStores<CaeDbContext>()
-    .AddDefaultTokenProviders()
-    .AddTokenProvider<ConfirmEmailTokenProvider>(AccountRules.ConfirmTokenProvider)
     .AddPasswordValidator<PasswordRules>();
-builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = AccountRules.ResetLinkLifetime);
 // Older hashes (fewer iterations) are upgraded on the next successful sign-in.
 builder.Services.Configure<PasswordHasherOptions>(o => o.IterationCount = AccountRules.HashIterations);
 builder.Services.AddMantisOAuth(cae, isDev, dataDir);
 builder.Services.AddScoped<ClientMetadataDocuments>();
 ClientMetadataDocuments.AddHttpClient(builder.Services);
-builder.Services.AddMantisEmail(builder.Configuration, isDev, dataDir);
-builder.Services.AddSingleton(sp => new EmailConfirmation(cae.RequireEmailConfirmation ?? (isDev || sp.GetRequiredService<IEmailSender>().DeliversEmail)));
-builder.Services.AddSingleton<EmailOutbox>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailOutbox>());
-// Sign-in, sign-up and recovery per client IP; device-code lookups per signed-in user (planning/12 §2.1, §4.2).
+// Sign-in, sign-up and password changes per client IP; device-code lookups per signed-in user (planning/12 §2.1, §4.2).
 var authPerMinute = builder.Configuration.GetValue("Cae:AuthRequestsPerMinute", 20);
 builder.Services.AddRateLimiter(o =>
 {

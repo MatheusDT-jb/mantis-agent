@@ -3,14 +3,9 @@
  *
  * Contract the backend implements (U1 + U3):
  *   GET    /api/auth/me                      → AccountMe (public; authenticated=false when signed out)
- *   POST   /api/auth/signup  {name,email,password,lang}   → AccountMe (signs in), or {pending,email} when the email
- *                                                          must be confirmed first (same answer for an existing email)
- *   POST   /api/auth/email/confirm {email,token}          → 200, or 400 invalid_confirm_link
- *   POST   /api/auth/login   {email,password,lang}        → AccountMe (signs in; 429 when locked out; 403
- *                                                          email_not_confirmed sends a new confirmation link)
+ *   POST   /api/auth/signup  {name,email,password,lang}   → AccountMe (signs in; 409 email_taken)
+ *   POST   /api/auth/login   {email,password,lang}        → AccountMe (signs in; 429 when locked out)
  *   POST   /api/auth/logout
- *   POST   /api/auth/password/forgot {email,lang}         → 200 always (no account discovery)
- *   POST   /api/auth/password/reset  {email,token,password}
  *   POST   /api/auth/password/change {currentPassword,newPassword}
  *   PUT    /api/auth/profile {name}
  *   DELETE /api/auth/account {password}
@@ -28,9 +23,6 @@ import { t } from '../i18n'
 import type { CopilotStatus, Me } from '../types'
 
 export type AccountMe = Me
-
-/** Sign-up answer when the email must be confirmed: nobody is signed in yet. */
-export interface SignUpPending { pending: true; email: string }
 
 export interface ConnectedDevice {
   id: string
@@ -90,13 +82,9 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const accountApi = {
   me: () => call<AccountMe>('GET', '/api/auth/me'),
   signUp: (name: string, email: string, password: string, lang: string) =>
-    call<AccountMe | SignUpPending>('POST', '/api/auth/signup', { name, email, password, lang }),
-  confirmEmail: (email: string, token: string) => call<void>('POST', '/api/auth/email/confirm', { email, token }),
+    call<AccountMe>('POST', '/api/auth/signup', { name, email, password, lang }),
   signIn: (email: string, password: string, lang?: string) => call<AccountMe>('POST', '/api/auth/login', { email, password, lang }),
   signOut: () => call<void>('POST', '/api/auth/logout'),
-  forgotPassword: (email: string, lang: string) => call<void>('POST', '/api/auth/password/forgot', { email, lang }),
-  resetPassword: (email: string, token: string, password: string, lang: string) =>
-    call<void>('POST', '/api/auth/password/reset', { email, token, password, lang }),
   changePassword: (currentPassword: string, newPassword: string, lang: string) =>
     call<void>('POST', '/api/auth/password/change', { currentPassword, newPassword, lang }),
   updateProfile: (name: string) => call<AccountMe>('PUT', '/api/auth/profile', { name }),
@@ -149,9 +137,6 @@ const ERROR_KEYS: Record<string, string> = {
   password_has_email: 'acct.err.passwordHasEmail',
   password_has_name: 'acct.err.passwordHasName',
   wrong_password: 'acct.err.wrongPassword',
-  invalid_token: 'acct.resetInvalid',
-  invalid_confirm_link: 'acct.confirmInvalid',
-  email_not_confirmed: 'acct.err.emailNotConfirmed',
   invalid_code: 'device.notFound',
   github_taken: 'acct.githubTakenElsewhere',
   github_rejected: 'acct.err.githubRejected',
