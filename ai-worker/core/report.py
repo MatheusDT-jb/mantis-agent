@@ -39,6 +39,12 @@ def _default(o):
     return str(o)
 
 
+def _csv_safe(v) -> str:
+    # File names and messages come from untrusted documents: stop Excel/Sheets from evaluating them as formulas (OWASP).
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def write_record(rec: CorporateActionRecord, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     name = rec.record_id.replace("#1", "") if rec.record_id.endswith("#1") else rec.record_id.replace("#", "__")
@@ -74,7 +80,7 @@ def write_exceptions(records: list[CorporateActionRecord], out_dir: Path, run_id
                                           "suggested_action"])
         w.writeheader()
         for row in rows:
-            w.writerow({k: row[k] for k in w.fieldnames})
+            w.writerow({k: _csv_safe(row[k]) for k in w.fieldnames})
     counts = Counter(r.routing.decision for r in records)
     md = [f"# Exceptions report — run `{run_id}`", "",
           f"Generated {datetime.now(timezone.utc).isoformat(timespec='seconds')} · golden records `{golden_summary.get('source')}` "
