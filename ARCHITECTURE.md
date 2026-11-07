@@ -85,7 +85,7 @@ An environment started with **`-Models Copilot`** has no local models at all: th
 
 ## AWS version
 
-Diagram: [aws-architecture.drawio](./docs/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps).
+Diagram: [aws-architecture.drawio](./docs/diagrams/aws-architecture.drawio) (page 1 runtime, page 2 delivery and how each local option maps). Each service and its role: [docs/aws-services.md](./docs/aws-services.md).
 
 ```
 Users ─► CloudFront + WAF ─► S3 (SPA)                 Cognito (corporate IdP)

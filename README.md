@@ -383,6 +383,23 @@ navegador.
 GitHub Copilot investigar. No modo só Copilot, todo aviso é enviado. O lote é sintético; uso real exige os termos de
 dados do provedor (retenção, região) e a classificação da informação.
 
+### Proteção de dados: camadas atuais e próximos passos
+
+O Mantis é um MVP: a proteção cobre o que importa para dados de eventos corporativos e deixa para depois o que só faz
+sentido numa implantação real.
+
+| Camada | Já existe | Próximo passo |
+|---|---|---|
+| **Código** | Documento tratado como dado não confiável; validação e normalização em código; consultas só pelo EF Core (sem SQL montado à mão); `subprocess` sem shell e com *timeout*; saída do modelo validada por schema (Pydantic); células do `exceptions_report.csv` que começam com `=`, `+`, `-` ou `@` são neutralizadas (injeção de fórmula em planilha) | Delimitadores explícitos em volta do texto do aviso nos prompts; alerta quando o modelo e as regras discordam; análise estática (CodeQL/Semgrep) no CI |
+| **Arquivos recebidos** | Limite único de 20 MB, formato pelos *magic bytes*, proteção contra ZIP-bomb, nomes internos reduzidos ao nome do arquivo (sem *path traversal*), PDF limitado a 300 páginas | Ler PDFs e imagens num processo isolado (sandbox com limite de memória e CPU); antivírus nos uploads |
+| **Identidade e acesso** | Conta obrigatória em toda rota; OAuth com PKCE e tokens presos ao recurso; escopos por endpoint; cada conta só enxerga os próprios dados (filtro global no banco); cookie `SameSite=Strict` + cabeçalho anti-CSRF; *rate limit* na entrada e no MCP | SSO corporativo (Entra ID / Cognito) com MFA; papéis (analista, revisor, admin) e segregação de funções na aprovação |
+| **Dados em repouso** | AES-256-GCM em blobs e colunas sensíveis; chave mestra fora de `data/`; senhas com PBKDF2 e hash também criptografado; duplicatas por HMAC | Chave mestra no AWS KMS (envelope encryption) com rotação automática; política de retenção e descarte por tipo de dado |
+| **Dados em trânsito** | Chave interna aleatória entre backend e worker (comparação em tempo constante); serviços só na rede local dos contêineres | TLS em todos os saltos (ALB/ACM na borda, mTLS ou rede privada entre serviços); `SecureCookies` ligado |
+| **Infraestrutura** | Contêineres sem root; `/tmp` do worker em memória; imagens de terceiros fixadas por *digest*; CSP, `X-Frame-Options` e `nosniff` no backend e no nginx | Segredos no Secrets Manager (hoje o S3 local usa credencial fixa); IAM por serviço no lugar de chaves; WAF na borda; VPC com sub-redes privadas e *endpoints* para S3/KMS |
+| **Cadeia de dependências** | Versões atuais do .NET, Python e React | Dependabot + `pip-audit`, `npm audit` e `dotnet list package --vulnerable` no CI; SBOM das imagens; *digest* também nas imagens base |
+| **Observabilidade e resposta** | Trilha de auditoria de uploads, execuções, revisões e conta | Logs centralizados e imutáveis (CloudWatch/S3 com Object Lock); alertas de acesso anômalo; plano de resposta a incidentes e testes de intrusão periódicos |
+| **Provedores de IA** | Modo Híbrido mantém a extração em massa na máquina; só os avisos incertos vão ao Copilot | Contrato com termos de retenção e região; mascarar dados pessoais antes de enviar; modelo hospedado na própria conta (Bedrock) para dados sensíveis |
+
 ### Testes e avaliação
 
 - **AI worker:** 145 testes em Python (regras, normalizadores, calibração do Laya, modo só Copilot, saneamento das
