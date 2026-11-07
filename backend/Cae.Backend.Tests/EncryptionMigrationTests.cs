@@ -32,6 +32,10 @@ public class EncryptionMigrationTests
         return sb.ToString();
     }
 
+    /// <summary>The password hashes as stored, bypassing the column converter.</summary>
+    internal static Task<List<string>> RawPasswordHashesAsync(CaeDbContext db) =>
+        db.Database.SqlQueryRaw<string>("SELECT \"PasswordHash\" AS \"Value\" FROM \"Users\" WHERE \"PasswordHash\" IS NOT NULL").ToListAsync();
+
     [Fact]
     public async Task Plaintext_data_is_encrypted_at_the_next_start_and_the_job_is_idempotent()
     {
@@ -54,6 +58,7 @@ public class EncryptionMigrationTests
                 var protector = scope.ServiceProvider.GetRequiredService<Cae.Backend.Infrastructure.TokenProtector>();
                 db.Credentials.Add(new Credential { UserId = (await db.Users.FirstAsync()).Id, Kind = "PAT", TokenEncrypted = protector.Protect("github_pat_example") });
                 await db.SaveChangesAsync();
+                Assert.All(await RawPasswordHashesAsync(db), h => Assert.False(FieldEncryption.IsEncrypted(h)));
             }
             var before = AllData(dir);
             Assert.Contains("AVISO AOS ACIONISTAS", before);
@@ -87,6 +92,10 @@ public class EncryptionMigrationTests
                 var cred = await db.Credentials.SingleAsync();
                 Assert.Null(cred.RevokedAt);
                 Assert.Equal("github_pat_example", scope.ServiceProvider.GetRequiredService<Cae.Backend.Infrastructure.TokenProtector>().Unprotect(cred.TokenEncrypted));
+                // The password hash was encrypted too, and the sign-in above (CreateTokenAsync) still verified it.
+                var hashes = await RawPasswordHashesAsync(db);
+                Assert.NotEmpty(hashes);
+                Assert.All(hashes, h => Assert.StartsWith(FieldEncryption.Prefix, h));
             }
 
             var wrong = Assert.ThrowsAny<Exception>(() => new ApiHost(new() { ["Cae__Encryption__MasterKey"] = EncryptionTests.Key + "-wrong" }, dir));

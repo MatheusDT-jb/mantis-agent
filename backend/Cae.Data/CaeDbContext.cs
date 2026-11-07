@@ -180,6 +180,8 @@ public class CaeDbContext : IdentityUserContext<User, Guid>
         Encrypt(b.Entity<ExecutionStep>().Property(x => x.Log), DataClass.Derived);
         Encrypt(b.Entity<AuditEvent>().Property(x => x.DataJson!), DataClass.Audit);
         Encrypt(b.Entity<Execution>().Property(x => x.WorkerStateJson!), DataClass.Mcp);
+        // Password hashes: a copy of the database alone can't be cracked offline without the master key.
+        Encrypt(b.Entity<User>().Property(x => x.PasswordHash!), DataClass.Accounts);
         foreach (var p in new[] { "PacketJson", "SnapshotJson", "AnswerJson", "ToolCallsJson" })
             b.Entity<DelegatedTask>().Property<string>(p).HasConversion(new EncryptedConverter(DataClass.Mcp));
     }
@@ -201,6 +203,7 @@ public class CaeDbContext : IdentityUserContext<User, Guid>
         (typeof(ExecutionStep), ["Log"]),
         (typeof(AuditEvent), ["DataJson"]),
         (typeof(DelegatedTask), ["PacketJson", "SnapshotJson", "AnswerJson", "ToolCallsJson"]),
+        (typeof(User), ["PasswordHash"]),
     ];
 }
 

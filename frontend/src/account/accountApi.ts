@@ -139,6 +139,7 @@ const ERROR_KEYS: Record<string, string> = {
   password_too_short: 'acct.passwordTooShort',
   password_too_common: 'acct.err.passwordTooCommon',
   password_has_email: 'acct.err.passwordHasEmail',
+  password_has_name: 'acct.err.passwordHasName',
   wrong_password: 'acct.err.wrongPassword',
   invalid_token: 'acct.resetInvalid',
   invalid_code: 'device.notFound',

@@ -79,6 +79,8 @@ builder.Services.AddIdentityCore<User>(o =>
     .AddDefaultTokenProviders()
     .AddPasswordValidator<PasswordRules>();
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = AccountRules.ResetLinkLifetime);
+// Older hashes (fewer iterations) are upgraded on the next successful sign-in.
+builder.Services.Configure<PasswordHasherOptions>(o => o.IterationCount = AccountRules.HashIterations);
 builder.Services.AddMantisOAuth(cae, isDev, dataDir);
 builder.Services.AddScoped<ClientMetadataDocuments>();
 ClientMetadataDocuments.AddHttpClient(builder.Services);
