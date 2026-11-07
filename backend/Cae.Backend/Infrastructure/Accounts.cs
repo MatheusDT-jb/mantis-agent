@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using System.Threading.Channels;
-using Cae.Backend.Infrastructure.Email;
 using Cae.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -11,7 +9,10 @@ using OpenIddict.Abstractions;
 
 namespace Cae.Backend.Infrastructure;
 
-/// <summary>Account rules of planning/12 §2.1–2.2.</summary>
+/// <summary>
+/// Account rules of planning/12 §2.1. The email is only the sign-in identifier: Mantis never sends email (no
+/// confirmation, no password recovery, no notices).
+/// </summary>
 public static class AccountRules
 {
     public const int MinPassword = 12;
@@ -22,34 +23,8 @@ public static class AccountRules
     /// <summary>PBKDF2-HMAC-SHA512 iterations (Identity's V3 format), the OWASP 2023 recommendation.</summary>
     public const int HashIterations = 210_000;
     public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(5);
-    public static readonly TimeSpan ResetLinkLifetime = TimeSpan.FromHours(1);
-    /// <summary>Email confirmation of a new account (its own token provider, so the link outlives a reset link).</summary>
-    public static readonly TimeSpan ConfirmLinkLifetime = TimeSpan.FromHours(24);
-    public const string ConfirmTokenProvider = "ConfirmEmail";
-    /// <summary>Reset emails per address per hour (on top of the per-IP limit).</summary>
-    public const int ResetEmailsPerHour = 3;
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
 }
-
-/// <summary>
-/// Whether new accounts confirm their email before signing in (Cae:RequireEmailConfirmation; by default on in
-/// Development and wherever real email is configured). Without it, sign-up would tell anyone which emails have accounts.
-/// </summary>
-public sealed record EmailConfirmation(bool Required);
-
-public sealed class ConfirmEmailTokenProviderOptions : DataProtectionTokenProviderOptions
-{
-    public ConfirmEmailTokenProviderOptions()
-    {
-        Name = AccountRules.ConfirmTokenProvider;
-        TokenLifespan = AccountRules.ConfirmLinkLifetime;
-    }
-}
-
-/// <summary>Email confirmation tokens: Data Protection, like reset tokens, but valid for 24 hours.</summary>
-public sealed class ConfirmEmailTokenProvider(Microsoft.AspNetCore.DataProtection.IDataProtectionProvider dataProtection,
-    Microsoft.Extensions.Options.IOptions<ConfirmEmailTokenProviderOptions> options, ILogger<DataProtectorTokenProvider<User>> log)
-    : DataProtectorTokenProvider<User>(dataProtection, options, log);
 
 /// <summary>The user behind a request: the cookie carries NameIdentifier, OAuth tokens carry "sub".</summary>
 public static class UserClaims
@@ -215,37 +190,12 @@ public static class AccountSession
 public static class AccountGrants
 {
     /// <summary>
-    /// Ends every device of an account: OAuth grants and their tokens (password change or reset, account deletion;
-    /// planning/12 §2.2, §4.5).
+    /// Ends every device of an account: OAuth grants and their tokens (password change, account deletion; planning/12 §4.5).
     /// </summary>
     public static async Task RevokeAllAsync(IServiceProvider sp, CaeDbContext db, Guid userId, CancellationToken ct)
     {
         var subject = userId.ToString();
         await sp.GetRequiredService<IOpenIddictAuthorizationManager>().RevokeBySubjectAsync(subject, ct);
         await sp.GetRequiredService<IOpenIddictTokenManager>().RevokeBySubjectAsync(subject, ct);
-    }
-}
-
-/// <summary>
-/// Sends account emails in the background, so a request takes the same time whether or not the email exists
-/// (no account discovery through timing) and an SMTP hiccup doesn't fail the request.
-/// </summary>
-public sealed class EmailOutbox(IEmailSender sender, ILogger<EmailOutbox> log) : BackgroundService
-{
-    private readonly Channel<EmailMessage> _queue =
-        Channel.CreateBounded<EmailMessage>(new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropWrite });
-
-    public void Enqueue(EmailMessage message)
-    {
-        if (!_queue.Writer.TryWrite(message)) log.LogWarning("Email outbox full: \"{Subject}\" dropped", message.Subject);
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await foreach (var m in _queue.Reader.ReadAllAsync(stoppingToken))
-        {
-            try { await sender.SendAsync(m, stoppingToken); }
-            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Could not send the email \"{Subject}\"", m.Subject); }
-        }
     }
 }

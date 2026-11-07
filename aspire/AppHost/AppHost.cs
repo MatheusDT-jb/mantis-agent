@@ -39,32 +39,6 @@ if (mode == "Prod") BuildProduction(); else BuildDevelopment();
 
 builder.Build().Run();
 
-// Account emails (planning/12 §2.2): Gmail when its parameters are in the user secrets. Otherwise Development writes them
-// (with their links) to the backend log and to data/dev-mail; Production-style starts anyway but sends nothing and never
-// logs a link: password recovery is off and new accounts work without confirming their email.
-//   dotnet user-secrets set "Parameters:gmail-address" "mantis.notices@gmail.com" --project aspire/AppHost
-//   dotnet user-secrets set "Parameters:gmail-app-password" "abcd efgh ijkl mnop" --project aspire/AppHost
-// Google Workspace mailboxes use XOAUTH2 instead of the App Password: gmail-oauth-client-id, -client-secret, -refresh-token.
-void ConfigureEmail<T>(IResourceBuilder<T> backend) where T : IResourceWithEnvironment
-{
-    if (string.IsNullOrWhiteSpace(builder.Configuration["Parameters:gmail-address"]))
-    {
-        Console.WriteLine(mode == "Prod"
-            ? "[cae] Account emails: not sent (no Gmail configured, see the README): no password recovery, no email confirmation"
-            : "[cae] Account emails: written to the backend log and data/dev-mail (no Gmail configured, see the README)");
-        if (mode == "Prod") backend.WithEnvironment("Email__AllowLogFallback", "true");
-        return;
-    }
-    backend.WithEnvironment("Email__Gmail__Address", builder.AddParameter("gmail-address"));
-    if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:gmail-oauth-refresh-token"]))
-        backend.WithEnvironment("Email__Gmail__OAuthClientId", builder.AddParameter("gmail-oauth-client-id"))
-            .WithEnvironment("Email__Gmail__OAuthClientSecret", builder.AddParameter("gmail-oauth-client-secret", secret: true))
-            .WithEnvironment("Email__Gmail__OAuthRefreshToken", builder.AddParameter("gmail-oauth-refresh-token", secret: true));
-    else
-        backend.WithEnvironment("Email__Gmail__AppPassword", builder.AddParameter("gmail-app-password", secret: true));
-    Console.WriteLine("[cae] Account emails (confirmation, password recovery): sent through Gmail");
-}
-
 void BuildDevelopment()
 {
     var ollamaUrl = builder.Configuration["OllamaUrl"] ?? "http://localhost:11434"; // Ollama for Windows/WSL on the host (GPU)
@@ -114,7 +88,6 @@ void BuildDevelopment()
     }
 
     worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
-    ConfigureEmail(backend);
 
     var frontend = builder.AddJavaScriptApp("frontend", "../../frontend", "start")
         .WithNpm(install: true)
@@ -124,7 +97,7 @@ void BuildDevelopment()
         .WithExternalHttpEndpoints();
     // Deep links returned to MCP clients (ui_url) point at the web UI.
     backend.WithEnvironment("Cae__Mcp__PublicBaseUrl", frontend.GetEndpoint("http"));
-    // Reset links and the device-flow page (/device) point at the web UI.
+    // The device-flow page (/device) points at the web UI.
     backend.WithEnvironment("Cae__PublicUrl", frontend.GetEndpoint("http"));
 }
 
@@ -192,7 +165,6 @@ void BuildProduction()
         .WithHttpHealthCheck("/alive");
 
     worker.WithEnvironment("CAE_BACKEND_URL", backend.GetEndpoint("http"));
-    ConfigureEmail(backend);
 
     builder.AddDockerfile("frontend", "../../frontend")
         .WithHttpEndpoint(port: 8088, targetPort: 80)

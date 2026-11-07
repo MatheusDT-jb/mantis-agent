@@ -157,9 +157,8 @@ O script de início:
 - para qualquer ambiente deste checkout que já esteja rodando;
 - prepara o projeto e sobe o **Aspire AppHost**.
 
-Abra o link do frontend no dashboard do Aspire (estilo Produção: http://localhost:8088) e crie a sua conta (confirme o
-email pelo link que chega; sem Gmail, no Desenvolvimento, ele está no log do backend e em `data/dev-mail/`, ou em
-`data/clean/<início>/dev-mail/` no perfil *Sem dados*). O tour de boas-vindas começa na primeira visita.
+Abra o link do frontend no dashboard do Aspire (estilo Produção: http://localhost:8088) e crie a sua conta (você já entra
+na hora, sem confirmação por email). O tour de boas-vindas começa na primeira visita.
 
 | Opção | Escolhas |
 |---|---|
@@ -167,13 +166,11 @@ email pelo link que chega; sem Gmail, no Desenvolvimento, ele está no log do ba
 | Modelos de IA (Desenvolvimento) | **Locais + Copilot** (`Local`: Laya e Llama via Ollama nesta máquina) · **Só Copilot** (`Copilot`: nada para baixar ou rodar localmente) |
 | Dados (Desenvolvimento) | **Sem dados** (`Clean`: ambiente vazio, zerado a cada início) · **Dados iniciais** (`Initial`: persistente, carregado uma vez com os 8 avisos de exemplo e os golden records padrão) |
 
-**Conta Mantis.** Cada pessoa entra com a **própria conta** (email e senha). Quem ainda não tem cria na tela de entrada
-e **confirma o email** pelo link que recebe (válido por 24 horas); a resposta do cadastro é sempre "veja o seu email",
-então ela não revela quem já tem conta (o dono da conta é avisado por email). "Esqueci a senha" manda um link por email
-(válido por 1 hora, uso único). Sem o Gmail configurado, no Desenvolvimento os emails (com os links) saem no log do
-backend (dashboard do Aspire) e em `data/dev-mail/`; no estilo Produção nada é enviado nem registrado em log, então não
-há recuperação de senha e as contas novas funcionam sem confirmar o email. No canto superior direito ficam a foto do GitHub
-vinculado (ou as iniciais) e o menu da conta: perfil, senha, GitHub e Copilot, dispositivos conectados e excluir a conta.
+**Conta Mantis.** Cada pessoa entra com a **própria conta** (email e senha). Quem ainda não tem cria na tela de entrada e
+já entra na hora. O email serve só para identificar a conta: o Mantis **nunca envia email** (sem confirmação de cadastro,
+sem recuperação de senha, sem avisos), então quem esquecer a senha precisa criar outra conta. No canto superior direito
+ficam a foto do GitHub vinculado (ou as iniciais) e o menu da conta: perfil, senha, GitHub e Copilot, dispositivos
+conectados e excluir a conta.
 Cada conta vê só os próprios dados: lotes, documentos, golden records, execuções, revisões e telemetria. Excluir a
 conta apaga tudo isso.
 
@@ -193,17 +190,6 @@ por vez.
   `GitHub:ClientId` ou o parâmetro do Aspire `github-client-id`.
 - Um **PAT fine-grained** (`github_pat_…`) com a permissão *Copilot Requests*. Tokens clássicos `ghp_…` são recusados
   pela API do Copilot.
-
-**Emails da conta (Gmail): confirmação do cadastro e recuperação de senha.** Uma conta Gmail com verificação em duas
-etapas e uma *senha de app*:
-
-```powershell
-dotnet user-secrets set "Parameters:gmail-address" "mantis.avisos@gmail.com" --project aspire/AppHost
-dotnet user-secrets set "Parameters:gmail-app-password" "abcd efgh ijkl mnop" --project aspire/AppHost
-```
-
-Em uma caixa do Google Workspace, o Google exige OAuth 2.0 (XOAUTH2) no lugar da senha de app:
-`gmail-oauth-client-id`, `gmail-oauth-client-secret` e `gmail-oauth-refresh-token`.
 
 ### O comando `mantis`
 
@@ -246,7 +232,7 @@ porta), `mantis -set-url <endereço>`; a ordem é `-url`, `$MANTIS_URL`, o ender
 estilo Produção. O `scripts\start.ps1` reinstala o comando `mantis` a cada início (assim ele sempre roda o código atual) e
 o `scripts\destroy.ps1` o desinstala (`-KeepCli` mantém). As *Run settings* ficam salvas por conta no app, então a interface e a CLI usam
 as mesmas escolhas. Cada `mantis -auth` aprovado aparece em *Sua conta → Dispositivos conectados*, onde pode ser
-revogado; trocar ou redefinir a senha desconecta todos os dispositivos.
+revogado; trocar a senha desconecta todos os dispositivos.
 
 <details>
 <summary><b>Usar via MCP</b> (terminal, IDE, harness)</summary>
@@ -386,8 +372,8 @@ navegador.
 | Cópia dos dados (`data/`, volumes, backups) | **Criptografia em repouso** (AES-256-GCM): documentos e saídas em blobs criptografados por arquivo; golden records, JSONs de saída e cópias derivadas (chat, correções, motivos, logs, auditoria) em colunas criptografadas. As senhas são guardadas só como hash PBKDF2-HMAC-SHA512 com sal por usuário e 210 mil iterações (hashes antigos são refeitos no próximo login), e o próprio hash também é criptografado: uma cópia do banco sozinha não permite tentar adivinhar senhas. A chave mestra fica nos *user secrets* do AppHost, nunca em `data/`, e o `destroy` a apaga (o que sobrar fica ilegível). Duplicatas são detectadas por HMAC, sem guardar o hash puro |
 | CSRF na API | Chamadas a `/api` com cookie que alteram estado exigem o cabeçalho `X-CAE-Client`; chamadas com token Bearer não levam credencial automática e dispensam o cabeçalho |
 | Callbacks falsos do worker | Os endpoints `/internal/*` exigem a chave interna (`X-Internal-Key`), sempre aleatória; sem ela, ou com a chave de desenvolvimento, o backend não sobe fora do ambiente de desenvolvimento (e o modo padrão, sem configuração, é o de Produção) |
-| Descobrir quem tem conta | Cadastro e "Esqueci a senha" respondem igual (e no mesmo tempo) para qualquer email; o `/api/status` público não mostra execuções nem detalhes dos modelos |
-| Links da conta em logs | Fora do Desenvolvimento, um email não enviado só vira uma linha de log com o endereço mascarado, nunca o link |
+| Descobrir quem tem conta | A entrada responde igual (e no mesmo tempo) para email desconhecido e senha errada; o `/api/status` público não mostra execuções nem detalhes dos modelos. O cadastro avisa quando o email já tem conta (sem email, não há como avisar só o dono) e fica limitado por IP |
+| Email como canal de ataque | O Mantis não envia nem recebe email: sem links de confirmação ou de redefinição de senha para interceptar, vazar em log ou falsificar (*phishing*), e nenhuma credencial de provedor de email para guardar |
 | Imagens de terceiros mudando sem aviso | As imagens do SeaweedFS e do `uv` estão fixadas por versão e *digest* |
 | Arquivos hostis ou enormes | **20 MB** por documento (um só limite para UI, API, worker e ZIP), conferido antes de enviar e antes de ler; ZIP com até 200 arquivos, 4× o limite descompactado, 2 níveis e razão de compressão limitada; PDF com até 300 páginas; CSV de golden records com até 5 MB / 50 mil linhas; formato pelos magic bytes |
 | Cópias temporárias | O worker apaga a pasta temporária de cada execução; no estilo Produção o `/tmp` do worker fica só em memória |
@@ -403,11 +389,11 @@ dados do provedor (retenção, região) e a classificação da informação.
   propostas do assistente, captura de uso, cancelamento, perfil de modelos, limites de tamanho, ZIP-bomb, limpeza das
   pastas temporárias, o comando `mantis` contra um backend simulado, delegação para clientes MCP: pausa, retomada,
   citação inventada, tarefa pulada; execução local verificada), mais o `python -m app.devtools eval` nos 8 avisos rotulados.
-- **Backend:** 107 testes (`dotnet test backend/Cae.Backend.Tests`): telemetria; eventos do worker → linhas de uso;
+- **Backend:** 96 testes (`dotnet test backend/Cae.Backend.Tests`): telemetria; eventos do worker → linhas de uso;
   validação das *Run settings* por usuário; criptografia (ida e volta nos limites de bloco, adulteração, blocos trocados
   ou truncados, leitura por faixa, rotação e chave errada); contas (regras de senha, hash criptografado e atualizado no
-  login, confirmação do email sem revelar quem tem conta, bloqueio, recuperação de senha, exclusão, links nunca em log
-  fora do Desenvolvimento); OAuth (código de dispositivo, PKCE, tokens presos ao recurso,
+  login, cadastro que já entra sem nenhum email nos dois modos, endpoints de confirmação e recuperação removidos,
+  bloqueio, troca de senha, exclusão); OAuth (código de dispositivo, PKCE, tokens presos ao recurso,
   revogação); API com escopos, uploads acima do limite (413) e a verificação de que nada legível fica em disco; chave
   interna de desenvolvimento recusada fora dele; `/api/status` público sem execuções; migração
   dos dados antigos para criptografados; lotes e execuções isolados por conta; servidor MCP (escopos, Origin, arquivos

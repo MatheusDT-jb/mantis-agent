@@ -12,11 +12,6 @@ public class CaeOptions
     public string DataDirectory { get; set; } = "../../data";
     /// <summary>Shared secret for backend ↔ worker calls. Set by the AppHost; empty, or the Development key, outside Development stops the startup (F7).</summary>
     public string InternalKey { get; set; } = "";
-    /// <summary>
-    /// New accounts confirm their email before signing in. Null: on in Development (the link goes to the log and to
-    /// the data folder's dev-mail) and wherever real email is configured; off when the server can't send email.
-    /// </summary>
-    public bool? RequireEmailConfirmation { get; set; }
     /// <summary>Base URL the worker uses to call back into this backend (internal network).</summary>
     public string? InternalBaseUrl { get; set; }
     public string GoldenSeedPath { get; set; } = "../../golden_records/golden records.csv";
@@ -45,8 +40,8 @@ public class CaeOptions
     /// <summary>Overrides the discovery file location (default: $MANTIS_HOME/app.json or ~/.mantis/app.json).</summary>
     public string? CliDiscoveryPath { get; set; }
     /// <summary>
-    /// The web UI's address as users see it (Aspire passes the frontend endpoint). Used for password reset links and the
-    /// device-flow page <c>{PublicUrl}/device</c>; never taken from request headers.
+    /// The web UI's address as users see it (Aspire passes the frontend endpoint). Used for the device-flow page
+    /// <c>{PublicUrl}/device</c>; never taken from request headers.
     /// </summary>
     public string PublicUrl { get; set; } = "http://localhost:5173";
     /// <summary>
