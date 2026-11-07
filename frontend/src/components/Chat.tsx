@@ -100,7 +100,11 @@ function Message({ m, onReview }: { m: ChatMessage; onReview: () => void }) {
       <div className="avatar"><i className={`codicon codicon-${m.role === 'user' ? 'account' : 'copilot'}`} /></div>
       <div className="bubble">
         <ReactMarkdown remarkPlugins={[remarkGfm]}
-          components={{ a: ({ href, children }) => <a href={href} target={href?.startsWith('/api/') ? '_self' : '_blank'} rel="noreferrer">{children}</a> }}>
+          components={{
+            a: ({ href, children }) => <a href={href} target={href?.startsWith('/api/') ? '_self' : '_blank'} rel="noreferrer">{children}</a>,
+            // Model text can be steered by a document: an image would load (and leak data to) any URL without a click.
+            img: ({ alt }) => <span className="muted">{alt ? `[${alt}]` : ''}</span>,
+          }}>
           {m.content}
         </ReactMarkdown>
         {(m.proposals ?? []).map((p, i) => (

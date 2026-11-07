@@ -86,21 +86,39 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, IHttpClientF
         [property: JsonPropertyName("error")] string? Error);
 }
 
-/// <summary>Development fallback when no email account is configured: the message (and its link) goes to the log.</summary>
-public sealed class LogEmailSender(ILogger<LogEmailSender> log) : IEmailSender
+/// <summary>
+/// Fallback when no email account is configured. Development: the message (and its link) goes to the log and to a
+/// file in <c>dev-mail/</c> of the data folder (a local mailbox). Elsewhere (the local Production-style fallback) only
+/// the fact that an email was not sent is logged: a reset or confirmation link in the logs would let anyone who reads
+/// them take over the account.
+/// </summary>
+public sealed class LogEmailSender(ILogger<LogEmailSender> log, bool development, string? devMailDirectory) : IEmailSender
 {
     public bool DeliversEmail => false;
 
-    public Task SendAsync(EmailMessage message, CancellationToken ct = default)
+    public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
+        if (!development)
+        {
+            log.LogWarning("Email sending is not configured: \"{Subject}\" to {To} was not sent (configure Gmail, see the README)",
+                message.Subject, SmtpEmailSender.Mask(message.To));
+            return;
+        }
         log.LogWarning("Email sending is not configured (Development): email to {To}, \"{Subject}\":\n{Body}",
             message.To, message.Subject, message.TextBody);
-        return Task.CompletedTask;
+        if (devMailDirectory is null) return;
+        Directory.CreateDirectory(devMailDirectory);
+        var safeTo = string.Concat(message.To.Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' or '_' ? c : '_'));
+        var file = Path.Combine(devMailDirectory, $"{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{safeTo}.txt");
+        await File.WriteAllTextAsync(file, $"To: {message.To}\nSubject: {message.Subject}\n\n{message.TextBody}\n", ct);
     }
 }
 
 public static class EmailSetup
 {
+    /// <summary>The Development mailbox under the data folder: one text file per email (the e2e suites read it).</summary>
+    public const string DevMailFolder = "dev-mail";
+
     /// <summary>Gmail | Smtp | Log, from the explicit provider or from what is configured.</summary>
     public static string ResolveProvider(EmailOptions o)
     {
@@ -126,10 +144,12 @@ public static class EmailSetup
     };
 
     /// <summary>
-    /// Registers the email sender. Development may fall back to the log; other modes must send real email
-    /// (planning/12-accounts-oauth.md §2.2), so a missing or incomplete configuration stops the start.
+    /// Registers the email sender. Development may fall back to the log (and <c>dev-mail/</c> under
+    /// <paramref name="dataDirectory"/>); other modes must send real email (planning/12-accounts-oauth.md §2.2), so a
+    /// missing or incomplete configuration stops the start, unless the local Production-style fallback allows it.
     /// </summary>
-    public static IServiceCollection AddMantisEmail(this IServiceCollection services, IConfiguration config, bool development)
+    public static IServiceCollection AddMantisEmail(this IServiceCollection services, IConfiguration config, bool development,
+        string? dataDirectory = null)
     {
         services.Configure<EmailOptions>(config.GetSection("Email"));
         var o = config.GetSection("Email").Get<EmailOptions>() ?? new EmailOptions();
@@ -140,7 +160,8 @@ public static class EmailSetup
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
         }
         else if ((development || o.AllowLogFallback) && ResolveProvider(o) == "Log")
-            services.AddSingleton<IEmailSender, LogEmailSender>();
+            services.AddSingleton<IEmailSender>(sp => new LogEmailSender(sp.GetRequiredService<ILogger<LogEmailSender>>(), development,
+                development && dataDirectory is not null ? Path.Combine(dataDirectory, DevMailFolder) : null));
         else
             throw new InvalidOperationException($"Email sending is required for password recovery: {problem} " +
                 "Set it with: dotnet user-secrets set \"Parameters:gmail-address\" <address> --project aspire/AppHost " +

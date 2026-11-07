@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Threading.RateLimiting;
 using Cae.Backend.Endpoints;
 using Cae.Backend.Infrastructure;
@@ -25,11 +26,13 @@ var isDev = cae.Mode.Equals("Dev", StringComparison.OrdinalIgnoreCase);
 var dataDir = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, cae.DataDirectory));
 Directory.CreateDirectory(dataDir);
 
-// Backend ↔ worker key (F7): the AppHost always sets a random one. A missing key is only tolerated in Development.
-if (string.IsNullOrWhiteSpace(cae.InternalKey))
+// Backend ↔ worker key (F7): the AppHost always sets a random one. Only Development may run without one (or with the
+// well-known Development key): the /internal endpoints read every account's documents.
+const string DevInternalKey = "dev-internal-key";
+if (string.IsNullOrWhiteSpace(cae.InternalKey) || cae.InternalKey == DevInternalKey)
 {
-    if (!isDev) throw new InvalidOperationException("Cae:InternalKey is not set (the AppHost provides it); refusing to start");
-    builder.Services.PostConfigure<CaeOptions>(o => o.InternalKey = "dev-internal-key");
+    if (!isDev) throw new InvalidOperationException("Cae:InternalKey is missing or is the Development key (the AppHost provides a random one); refusing to start");
+    builder.Services.PostConfigure<CaeOptions>(o => o.InternalKey = DevInternalKey);
 }
 
 // Database: SQLite (Dev) or PostgreSQL (Production-style, connection string injected by Aspire as "appdb").
@@ -74,9 +77,11 @@ builder.Services.AddIdentityCore<User>(o =>
         o.Lockout.MaxFailedAccessAttempts = AccountRules.MaxFailedSignIns;
         o.Lockout.DefaultLockoutTimeSpan = AccountRules.Lockout;
         o.Lockout.AllowedForNewUsers = true;
+        o.Tokens.EmailConfirmationTokenProvider = AccountRules.ConfirmTokenProvider;
     })
     .AddEntityFrameworkStores<CaeDbContext>()
     .AddDefaultTokenProviders()
+    .AddTokenProvider<ConfirmEmailTokenProvider>(AccountRules.ConfirmTokenProvider)
     .AddPasswordValidator<PasswordRules>();
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = AccountRules.ResetLinkLifetime);
 // Older hashes (fewer iterations) are upgraded on the next successful sign-in.
@@ -84,7 +89,8 @@ builder.Services.Configure<PasswordHasherOptions>(o => o.IterationCount = Accoun
 builder.Services.AddMantisOAuth(cae, isDev, dataDir);
 builder.Services.AddScoped<ClientMetadataDocuments>();
 ClientMetadataDocuments.AddHttpClient(builder.Services);
-builder.Services.AddMantisEmail(builder.Configuration, isDev);
+builder.Services.AddMantisEmail(builder.Configuration, isDev, dataDir);
+builder.Services.AddSingleton(sp => new EmailConfirmation(cae.RequireEmailConfirmation ?? (isDev || sp.GetRequiredService<IEmailSender>().DeliversEmail)));
 builder.Services.AddSingleton<EmailOutbox>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailOutbox>());
 // Sign-in, sign-up and recovery per client IP; device-code lookups per signed-in user (planning/12 §2.1, §4.2).
@@ -225,8 +231,18 @@ app.MapGet("/api/status", async (WorkerClient worker, IOptions<CaeOptions> o, Ht
         mcp = o.Value.Mcp.Enabled
             ? new { url = o.Value.Mcp.Url ?? $"{http.Request.Scheme}://{http.Request.Host}{McpSetup.Path}" }
             : null,
-        worker = await worker.HealthAsync(ct),
+        worker = WorkerStatus(await worker.HealthAsync(ct), http.User.Identity?.IsAuthenticated == true),
     })).AllowAnonymous();
+
+// Public status: never other accounts' execution ids (active_runs); model details only for a signed-in caller.
+static JsonObject? WorkerStatus(JsonObject? health, bool signedIn)
+{
+    if (health is null) return null;
+    if (!signedIn) return new JsonObject { ["status"] = health["status"]?.DeepClone(), ["local_models"] = health["local_models"]?.DeepClone() };
+    var copy = (JsonObject)health.DeepClone();
+    copy.Remove("active_runs");
+    return copy;
+}
 app.MapAuth();
 app.MapGitHub();
 app.MapOAuth();

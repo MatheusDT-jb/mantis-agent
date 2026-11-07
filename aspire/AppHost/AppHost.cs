@@ -39,8 +39,9 @@ if (mode == "Prod") BuildProduction(); else BuildDevelopment();
 
 builder.Build().Run();
 
-// Password recovery email (planning/12 §2.2): Gmail when its parameters are in the user secrets, otherwise the reset
-// links go to the backend log (Development always allows that; Production-style only through this local fallback).
+// Account emails (planning/12 §2.2): Gmail when its parameters are in the user secrets. Otherwise Development writes them
+// (with their links) to the backend log and to data/dev-mail; Production-style starts anyway but sends nothing and never
+// logs a link: password recovery is off and new accounts work without confirming their email.
 //   dotnet user-secrets set "Parameters:gmail-address" "mantis.notices@gmail.com" --project aspire/AppHost
 //   dotnet user-secrets set "Parameters:gmail-app-password" "abcd efgh ijkl mnop" --project aspire/AppHost
 // Google Workspace mailboxes use XOAUTH2 instead of the App Password: gmail-oauth-client-id, -client-secret, -refresh-token.
@@ -48,7 +49,9 @@ void ConfigureEmail<T>(IResourceBuilder<T> backend) where T : IResourceWithEnvir
 {
     if (string.IsNullOrWhiteSpace(builder.Configuration["Parameters:gmail-address"]))
     {
-        Console.WriteLine("[cae] Password recovery emails: written to the backend log (no Gmail configured, see the README)");
+        Console.WriteLine(mode == "Prod"
+            ? "[cae] Account emails: not sent (no Gmail configured, see the README): no password recovery, no email confirmation"
+            : "[cae] Account emails: written to the backend log and data/dev-mail (no Gmail configured, see the README)");
         if (mode == "Prod") backend.WithEnvironment("Email__AllowLogFallback", "true");
         return;
     }
@@ -59,7 +62,7 @@ void ConfigureEmail<T>(IResourceBuilder<T> backend) where T : IResourceWithEnvir
             .WithEnvironment("Email__Gmail__OAuthRefreshToken", builder.AddParameter("gmail-oauth-refresh-token", secret: true));
     else
         backend.WithEnvironment("Email__Gmail__AppPassword", builder.AddParameter("gmail-app-password", secret: true));
-    Console.WriteLine("[cae] Password recovery emails: sent through Gmail");
+    Console.WriteLine("[cae] Account emails (confirmation, password recovery): sent through Gmail");
 }
 
 void BuildDevelopment()
@@ -133,7 +136,9 @@ void BuildProduction()
 
     // S3-compatible object store (SeaweedFS, Apache-2.0). MinIO community images are no longer published on Docker Hub.
     // Same AWS SDK code path as Amazon S3 on AWS. Local-only container: anonymous S3 access inside the app network.
-    var s3 = builder.AddContainer("s3", "chrislusf/seaweedfs", "latest")
+    // Pinned (version and digest): a moved tag must not change what holds the encrypted documents.
+    var s3 = builder.AddContainer("s3", "chrislusf/seaweedfs", "4.50")
+        .WithImageSHA256("c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860")
         .WithArgs("server", "-s3", "-dir=/data", "-s3.port=8333")
         .WithHttpEndpoint(targetPort: 8333, name: "http")
         .WithVolume("cae-s3-data", "/data");

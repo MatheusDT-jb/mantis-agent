@@ -40,6 +40,8 @@ public sealed class ApiHost : IDisposable
             ["Worker__BaseUrl"] = "http://127.0.0.1:9",
             // Dev mode writes the mantis CLI discovery file: never over the user's ~/.mantis/app.json.
             ["Cae__CliDiscoveryPath"] = Path.Combine(DataDir, "app.json"),
+            // Sign-up signs in at once; AccountTests turns email confirmation on where it tests it.
+            ["Cae__RequireEmailConfirmation"] = "false",
         };
         foreach (var (k, v) in settings ?? []) env[k] = v;
         foreach (var (k, v) in env) { _previous[k] = Environment.GetEnvironmentVariable(k); Environment.SetEnvironmentVariable(k, v); }

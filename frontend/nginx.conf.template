@@ -45,10 +45,18 @@ server {
     # pdf.js worker is an ES module: browsers refuse module scripts not served as JavaScript.
     location ~* \.mjs$ {
         types { text/javascript mjs; }
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options nosniff always;
         try_files $uri =404;
     }
 
+    # The web app. Its Content-Security-Policy keeps images (and every request) on this origin, so text written by a
+    # model or found in a document can't send data elsewhere (GitHub avatars are the one exception). The /api, /hubs,
+    # /mcp and /oauth responses carry the backend's own, stricter headers.
     location / {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
         try_files $uri $uri/ /index.html;
     }
 }

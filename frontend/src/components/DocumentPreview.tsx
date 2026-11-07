@@ -78,7 +78,9 @@ function FetchedText({ url, ext, name }: { url: string; ext: string; name: strin
   const body = useMemo(() => {
     const t = q.data ?? ''
     if (HTML.includes(ext)) return <iframe className="preview-frame" sandbox="" srcDoc={t} title={name} />
-    if (ext === 'md' || ext === 'markdown') return <div className="preview-markdown"><ReactMarkdown>{t}</ReactMarkdown></div>
+    if (ext === 'md' || ext === 'markdown') return <div className="preview-markdown"><ReactMarkdown
+      // An uploaded document is untrusted: its images would load from any URL when the preview opens.
+      components={{ img: ({ alt }) => <span className="muted">{alt ? `[${alt}]` : ''}</span> }}>{t}</ReactMarkdown></div>
     if (ext === 'csv' || ext === 'tsv') return <CsvTable text={t} delimiter={ext === 'tsv' ? '\t' : sniffDelimiter(t)} />
     if (ext === 'json') return <pre className="preview-text">{prettyJson(t)}</pre>
     return <pre className="preview-text">{t}</pre>

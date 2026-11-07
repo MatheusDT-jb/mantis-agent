@@ -2,16 +2,21 @@ namespace Cae.Backend.Infrastructure;
 
 public class CaeOptions
 {
-    /// <summary>Dev | Prod (set by the Aspire AppHost).</summary>
-    public string Mode { get; set; } = "Dev";
+    /// <summary>Dev | Prod (set by the Aspire AppHost; Development's appsettings sets Dev, anything else defaults to Prod).</summary>
+    public string Mode { get; set; } = "Prod";
     /// <summary>Dev data profile: Clean (empty, wiped at every start) | Initial (sample documents + default golden set).</summary>
     public string DataProfile { get; set; } = "Initial";
     /// <summary>Models profile: Local (Ollama + Laya + Copilot) | Copilot (no local models: only the Copilot-only pipeline).</summary>
     public string ModelsProfile { get; set; } = "Local";
     public string DbProvider { get; set; } = "Sqlite";
     public string DataDirectory { get; set; } = "../../data";
-    /// <summary>Shared secret for backend ↔ worker calls. Set by the AppHost; empty outside Development stops the startup (F7).</summary>
+    /// <summary>Shared secret for backend ↔ worker calls. Set by the AppHost; empty, or the Development key, outside Development stops the startup (F7).</summary>
     public string InternalKey { get; set; } = "";
+    /// <summary>
+    /// New accounts confirm their email before signing in. Null: on in Development (the link goes to the log and to
+    /// the data folder's dev-mail) and wherever real email is configured; off when the server can't send email.
+    /// </summary>
+    public bool? RequireEmailConfirmation { get; set; }
     /// <summary>Base URL the worker uses to call back into this backend (internal network).</summary>
     public string? InternalBaseUrl { get; set; }
     public string GoldenSeedPath { get; set; } = "../../golden_records/golden records.csv";
