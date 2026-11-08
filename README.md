@@ -442,6 +442,26 @@ sentido numa implantação real.
   - SSO e papéis;
   - os adaptadores do Bedrock.
 
+## O que decidi não fazer (e por quê)
+
+Cada escolha do Mantis fechou outros caminhos possíveis. Estes são os principais, com o motivo e o que me faria mudar de ideia:
+
+| Não fiz | Motivo | Quando faria |
+|---|---|---|
+| **Só regras e regex, sem LLM** | Os avisos variam de layout, terminologia e qualidade (scans, tabelas, texto corrido). Um extrator por regex quebra a cada emissor novo e vira manutenção sem fim | Com um formato padronizado e estruturado na origem (ex.: um feed da B3/CVM) |
+| **Só LLM, deixando o modelo decidir** | A confiança que o modelo declara não é calibrada, e um valor plausível pode ser inventado. Uma decisão financeira precisa ser reproduzível e auditável, por isso o modelo lê e cita e o código julga | Nunca para a decisão final; o modelo pode ganhar mais etapas de leitura |
+| **Agente autônomo ou multiagente** | O fluxo é conhecido (ler, classificar, extrair, validar). Autonomia aumenta o custo e a variância e reduz a auditabilidade. O agente só aparece na investigação, com ferramentas de leitura contadas | Em tarefas abertas, sem roteiro definido |
+| **RAG / banco vetorial para os golden records** | A base tem 12 linhas, e ISIN e ticker exigem *match* exato. Similaridade semântica acharia o "parecido", que aqui é justamente o erro | Num catálogo grande e textual (ex.: regulamentos, histórico de avisos) |
+| **Fine-tuning de um modelo de extração** | Oito avisos rotulados não treinam nada com segurança. Um classificador calibrado, a cópia literal e as regras dão mais controle com poucos dados | Com milhares de avisos revisados por pessoas |
+| **Um serviço só (monólito em Python)** | Separar o dono do estado (backend .NET) da IA (worker Python) isola as dependências pesadas de ML, deixa o worker sem estado e escalável pela fila, e mantém o modelo longe do banco | Num protótipo descartável, ou se a equipe dominasse só uma linguagem |
+| **O modelo aplicar correções sozinho** | Assistente e chat só propõem. Uma correção passa por pessoa e revalidação, porque uma regra bloqueante não pode ser liberada por quem errou | Com aprovação por quatro olhos e histórico que mostre a precisão das propostas |
+| **Implantar na AWS / IaC** | Sem conta disponível para o case. O código já tem portas e adaptadores, e a [proposta](#proposta-na-aws) está desenhada | Antes de qualquer uso com dados reais |
+
+**Por que o código julga e o modelo só lê:** regras são baratas, determinísticas e testáveis, mas não leem um scan torto
+nem entendem "o pagamento ocorrerá em data a ser oportunamente divulgada". Modelos leem bem, mas erram com confiança.
+Dividir o trabalho dá o melhor dos dois: o modelo copia o texto literal, o código o reencontra no documento, interpreta
+(datas, `Decimal`, alíquotas) e aplica as regras; quando os dois discordam, quem decide é uma pessoa.
+
 ## Estrutura do repositório
 
 ```
